@@ -15,7 +15,10 @@ export async function putFiles(
   dest = '/workspace',
   opts: PutFilesOptions = {},
 ): Promise<void> {
-  const archive = Readable.from(pack(localDir, opts.ignore ? { ignore: opts.ignore } : {}));
+  // Windows stat reports directories without the search bit, so the sandbox user couldn't enter them.
+  const archive = Readable.from(
+    pack(localDir, { dmode: 0o111, ...(opts.ignore ? { ignore: opts.ignore } : {}) }),
+  );
   const res = await exec(
     ['sh', '-c', 'mkdir -p -- "$1" && exec tar -x -f - --no-same-owner -C "$1"', 'sh', dest],
     { stdin: archive, timeoutMs: opts.timeoutMs ?? DEFAULT_COPY_TIMEOUT_MS },
