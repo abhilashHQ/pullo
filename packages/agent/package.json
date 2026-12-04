@@ -1,0 +1,34 @@
+{
+  "name": "@pullo/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run --exclude '**/*.int.test.ts'",
+    "test:integration": "vitest run .int.test",
+    "demo": "node --env-file=../../.env scripts/demo.ts",
+    "eval": "node --env-file=../../.env eval/run.ts",
+    "eval:report": "node eval/report.ts"
+  },
+  "dependencies": {
+    "@pullo/llm": "workspace:*",
+    "@pullo/sandbox": "workspace:*",
+    "picomatch": "^4.0.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@pullo/checks": "workspace:*",
+    "@types/picomatch": "^4.0.3",
+    "@pullo/eslint-config": "workspace:*",
+    "@pullo/tsconfig": "workspace:*",
+    "eslint": "^10.13.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.5"
+  }
+}

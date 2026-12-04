@@ -1,0 +1,4 @@
+{
+  "extends": "@pullo/tsconfig/node.json",
+  "include": ["src", "test"]
+}

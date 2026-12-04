@@ -1,0 +1,18 @@
+import type { Db } from '@pullo/db';
+import type { LLMProvider } from '@pullo/llm';
+import type { LiveEntry, PublishJobData } from '@pullo/queue';
+
+export type LiveReader = {
+  read: (runId: string, after: string, blockMs: number) => Promise<LiveEntry[]>;
+  close: () => void;
+};
+
+export type AppDeps = {
+  db: Db;
+  enqueue: (runId: string) => Promise<void>;
+  enqueuePublish: (job: PublishJobData) => Promise<void>;
+  createLLM?: (config: Record<string, unknown>) => LLMProvider;
+  ready: () => Promise<Record<string, boolean>>;
+  live: () => LiveReader;
+  liveBlockMs?: number;
+};

@@ -1,0 +1,36 @@
+{
+  "name": "@pullo/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=../../.env --watch src/main.ts",
+    "start": "node src/main.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run --exclude '**/*.int.test.ts'",
+    "test:integration": "vitest run .int.test"
+  },
+  "dependencies": {
+    "@pullo/agent": "workspace:*",
+    "@pullo/db": "workspace:*",
+    "@pullo/checks": "workspace:*",
+    "@pullo/github": "workspace:*",
+    "@pullo/llm": "workspace:*",
+    "@pullo/queue": "workspace:*",
+    "@pullo/sandbox": "workspace:*",
+    "bullmq": "^6.3.17",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.10",
+    "@types/dockerode": "^4.0.2",
+    "@types/node": "^22.20.5",
+    "@pullo/eslint-config": "workspace:*",
+    "@pullo/tsconfig": "workspace:*",
+    "dockerode": "^5.0.1",
+    "eslint": "^10.13.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.5"
+  }
+}
