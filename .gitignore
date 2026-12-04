@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.next/
+.turbo/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+results/**/raw/
+
+packages/agent/eval/results/
+
+# keys
+*.pem

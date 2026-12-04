@@ -1,0 +1,3009 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pullo — pixel coop v3</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Pixelify+Sans:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --ink: #0b0b0d;
+        --s1: #131316;
+        --s2: #1a1a1e;
+        --s3: #232328;
+        --s4: #2c2c33;
+        --line: rgb(255 255 255 / 0.065);
+        --line2: rgb(255 255 255 / 0.12);
+        --fg: #eeeef1;
+        --muted: #9b9ba6;
+        --faint: #5f5f6a;
+        --yolk: #ffc531;
+        --yolk-hi: #ffe08a;
+        --yolk-d: #e89b0c;
+        --beak: #ff7a1a;
+        --shell: #fff3d6;
+        --live: #3ddc84;
+        --wait: #ff9f1a;
+        --off: #6b6b75;
+        --bad: #ff5d5d;
+        --night: #1d2147;
+        --shadow: 0 18px 40px -16px rgb(0 0 0 / 0.6);
+        --nav-bg: rgb(19 19 22 / 0.78);
+        --tray: #2a241b;
+        --tray-d: #1f1a13;
+        --foot: #10140d;
+        --diff-add: #9ff0c0;
+        --diff-del: #ffb0b0;
+        --ring: rgb(255 255 255 / 0.03);
+        --yolk-text: #ffc531;
+        --sans: 'General Sans', ui-sans-serif, system-ui, sans-serif;
+        --mono: 'Geist Mono', ui-monospace, Consolas, monospace;
+        --pixel: 'Pixelify Sans', var(--mono);
+      }
+      html[data-theme='light'] {
+        --ink: #fbfaf7;
+        --s1: #ffffff;
+        --s2: #f3f2ee;
+        --s3: #ebe9e3;
+        --s4: #dedcd5;
+        --line: rgb(20 20 24 / 0.07);
+        --line2: rgb(20 20 24 / 0.13);
+        --fg: #141417;
+        --muted: #5b5b64;
+        --faint: #9a9aa3;
+        --live: #10a760;
+        --wait: #d97706;
+        --bad: #dc2626;
+        --off: #a3a3ab;
+        --shadow: 0 18px 40px -16px rgb(0 0 0 / 0.22);
+        --nav-bg: rgb(255 255 255 / 0.8);
+        --tray: #ecdcbc;
+        --tray-d: #d9c39a;
+        --foot: #eef4e4;
+        --diff-add: #0b7a43;
+        --diff-del: #b42318;
+        --ring: rgb(0 0 0 / 0.02);
+        --yolk-text: #b97800;
+      }
+      html[data-theme='light'] .yolk-text {
+        color: #b97800;
+      }
+      .theme {
+        display: flex;
+        background: var(--s2);
+        border-radius: 999px;
+        padding: 3px;
+        font: 12px var(--mono);
+        border: 1px solid var(--line);
+      }
+      .theme button {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        padding: 4px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .theme button.on {
+        background: var(--s1);
+        color: var(--fg);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        background: var(--ink);
+        color: var(--fg);
+        font: 17px/1.75 var(--sans);
+        overflow-x: hidden;
+      }
+      svg.px,
+      canvas {
+        shape-rendering: crispEdges;
+        image-rendering: pixelated;
+        display: block;
+      }
+      .wrap {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 0 32px;
+      }
+      .eyebrow {
+        font: 500 12px var(--mono);
+        letter-spacing: 0.04em;
+        color: var(--muted);
+      }
+      .pill {
+        border-radius: 999px;
+        padding: 10px 18px;
+        font: 500 14px var(--sans);
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        white-space: nowrap;
+        border: 0;
+        cursor: pointer;
+      }
+      .pill.light {
+        background: var(--fg);
+        color: var(--ink);
+      }
+      .pill.ghost {
+        background: transparent;
+        border: 1px solid var(--line2);
+        color: var(--fg);
+      }
+      .pill.mono {
+        font-family: var(--mono);
+        font-size: 13px;
+        background: var(--s2);
+        color: var(--muted);
+        border: 1px solid var(--line);
+      }
+      .pill.mono b {
+        color: var(--fg);
+        font-weight: 500;
+      }
+      .h2 {
+        font: 500 60px/1 var(--sans);
+        letter-spacing: -0.05em;
+      }
+      .lede {
+        color: var(--muted);
+        font-size: 17px;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 48px;
+        align-items: end;
+        margin-bottom: 44px;
+      }
+      section.block {
+        padding-top: 140px;
+      }
+      @media (max-width: 860px) {
+        .split {
+          grid-template-columns: 1fr;
+          gap: 16px;
+        }
+        .h2 {
+          font-size: 40px;
+        }
+        section.block {
+          padding-top: 96px;
+        }
+      }
+
+      /* ---------- notes banner ---------- */
+      .notes {
+        border-bottom: 1px solid var(--line);
+        background: var(--s1);
+      }
+      .notes .wrap {
+        padding-top: 20px;
+        padding-bottom: 20px;
+        display: flex;
+        gap: 22px;
+        align-items: center;
+        flex-wrap: wrap;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+      .notes b {
+        color: var(--fg);
+        font-weight: 500;
+      }
+
+      /* ---------- nav + hero ---------- */
+      nav {
+        position: sticky;
+        top: 14px;
+        z-index: 50;
+        margin: 14px auto 0;
+        max-width: 1200px;
+        padding: 0 32px;
+      }
+      nav .in {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 10px 10px 18px;
+        border-radius: 999px;
+        background: var(--nav-bg);
+        backdrop-filter: blur(10px);
+        border: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        font: 600 19px var(--sans);
+        letter-spacing: -0.04em;
+      }
+      .links {
+        display: flex;
+        gap: 26px;
+        align-items: center;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      @media (max-width: 700px) {
+        .links > span:not(.pill):not(.theme) {
+          display: none;
+        }
+      }
+      .hero {
+        text-align: center;
+        padding: 96px 0 0;
+        position: relative;
+        z-index: 2;
+      }
+      .chips {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        border: 1px solid var(--line2);
+        border-radius: 999px;
+        padding: 5px 6px 5px 14px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .chips span {
+        color: var(--fg);
+        background: var(--s2);
+        border-radius: 999px;
+        padding: 2px 10px;
+        font: 12px var(--mono);
+      }
+      .h1 {
+        font: 500 104px/0.96 var(--sans);
+        letter-spacing: -0.058em;
+        margin: 28px 0 24px;
+      }
+      .h1 .in-sprite {
+        display: inline-block;
+        width: 0.82em;
+        height: 0.82em;
+        vertical-align: -0.06em;
+        margin: 0 0.02em;
+      }
+      .sub {
+        color: var(--muted);
+        max-width: 620px;
+        margin: 0 auto;
+        font-size: 18px;
+        line-height: 1.8;
+      }
+      .sub code {
+        font: 15px var(--mono);
+        color: var(--fg);
+        background: var(--s2);
+        padding: 2px 7px;
+        border-radius: 7px;
+      }
+      .ctas {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+        margin-top: 32px;
+        flex-wrap: wrap;
+      }
+      .micro {
+        font-size: 13px;
+        color: var(--faint);
+        margin-top: 14px;
+      }
+      @media (max-width: 860px) {
+        .h1 {
+          font-size: 58px;
+        }
+      }
+
+      /* ---------- scenes ---------- */
+      .band {
+        position: relative;
+        overflow: hidden;
+      }
+      .band canvas.layer {
+        position: absolute;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        top: 0;
+        object-fit: cover;
+        will-change: transform;
+      }
+      .grain::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 3;
+        opacity: 0.16;
+        mix-blend-mode: overlay;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+      }
+      .hero-band {
+        margin-top: 24px;
+        height: 900px;
+      }
+      .hero-band .stage {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+      }
+
+      /* ---------- app window ---------- */
+      .app {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        top: 230px;
+        width: min(1120px, calc(100% - 48px));
+        background: var(--s1);
+        border: 1px solid var(--line2);
+        border-radius: 24px;
+        box-shadow:
+          var(--shadow),
+          0 0 0 6px var(--ring);
+        display: grid;
+        grid-template-columns: 268px 1fr 300px;
+        grid-template-rows: auto 1fr;
+        height: 560px;
+        overflow: hidden;
+        z-index: 4;
+      }
+      @media (max-width: 980px) {
+        .app {
+          grid-template-columns: 1fr;
+          height: auto;
+        }
+        .app .col.r,
+        .app .col.l {
+          display: none;
+        }
+      }
+      .bar {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+        font: 12px var(--mono);
+        color: var(--faint);
+      }
+      .bar i {
+        width: 10px;
+        height: 10px;
+        border-radius: 99px;
+        background: var(--s4);
+        display: inline-block;
+      }
+      .bar .t {
+        margin: 0 auto;
+        color: var(--muted);
+      }
+      .col {
+        padding: 14px;
+        border-right: 1px solid var(--line);
+        min-width: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .col.r {
+        border-right: 0;
+      }
+      .tag {
+        font: 11.5px var(--mono);
+        color: var(--faint);
+        margin: 4px 0 8px;
+        display: flex;
+        justify-content: space-between;
+      }
+      .chat {
+        display: flex;
+        gap: 11px;
+        padding: 9px 10px;
+        border-radius: 14px;
+        align-items: center;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      .chat:hover {
+        background: rgb(255 255 255 / 0.03);
+      }
+      .chat.on {
+        background: var(--s2);
+      }
+      .ava {
+        position: relative;
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: var(--s3);
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      .ava .dot {
+        position: absolute;
+        top: -2px;
+        right: -2px;
+        width: 11px;
+        height: 11px;
+        border-radius: 99px;
+        border: 2.5px solid var(--s1);
+      }
+      .chat.on .ava .dot {
+        border-color: var(--s2);
+      }
+      .chat .n {
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .chat .s {
+        font-size: 12.5px;
+        line-height: 1.4;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .s.wait {
+        color: var(--wait);
+      }
+      .s.live {
+        color: var(--live);
+      }
+      .newchat {
+        margin-top: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 10px;
+        border-radius: 14px;
+        border: 1px dashed var(--line2);
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+      .thread {
+        flex: 1;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .msg {
+        background: var(--s2);
+        border-radius: 16px;
+        padding: 12px 15px;
+        font-size: 14.5px;
+        line-height: 1.6;
+        max-width: 540px;
+      }
+      .msg.me {
+        background: transparent;
+        border: 1px solid var(--line2);
+        margin-left: auto;
+        max-width: 440px;
+      }
+      .log {
+        font: 13px/1.95 var(--mono);
+        color: var(--muted);
+      }
+      .log div {
+        display: flex;
+        gap: 12px;
+        white-space: nowrap;
+      }
+      .log .k {
+        color: var(--faint);
+        width: 50px;
+        flex: none;
+      }
+      .ok {
+        color: var(--live);
+      }
+      .no {
+        color: var(--bad);
+      }
+      .y {
+        color: var(--yolk-text);
+      }
+      .caret {
+        display: inline-block;
+        width: 7px;
+        height: 14px;
+        background: var(--yolk);
+        vertical-align: -2px;
+        animation: blink 1s steps(2) infinite;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+      .composer {
+        margin-top: 12px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        border: 1px solid var(--line2);
+        border-radius: 16px;
+        padding: 10px 10px 10px 14px;
+        font-size: 14px;
+        color: var(--faint);
+      }
+      .composer .mode {
+        margin-left: auto;
+        display: flex;
+        background: var(--s2);
+        border-radius: 999px;
+        padding: 3px;
+        font: 12px var(--mono);
+      }
+      .composer .mode span {
+        padding: 4px 10px;
+        border-radius: 999px;
+      }
+      .composer .mode span.on {
+        background: var(--s4);
+        color: var(--fg);
+      }
+      .files div {
+        display: flex;
+        justify-content: space-between;
+        font: 13px/2.05 var(--mono);
+        color: var(--muted);
+      }
+      .a {
+        color: var(--live);
+      }
+      .d {
+        color: var(--bad);
+      }
+      .diff {
+        margin: 10px 0;
+        font: 12px/1.75 var(--mono);
+        background: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 8px 0;
+        overflow: hidden;
+      }
+      .diff div {
+        padding: 0 12px;
+        white-space: pre;
+      }
+      .diff .p {
+        background: rgb(61 220 132 / 0.1);
+        color: var(--diff-add);
+      }
+      .diff .m {
+        background: rgb(255 93 93 / 0.1);
+        color: var(--diff-del);
+      }
+      .carton {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 2px;
+        padding: 8px 8px 10px;
+        border-radius: 12px;
+        background: var(--tray);
+        box-shadow: inset 0 -4px 0 var(--tray-d);
+      }
+      .carton svg {
+        width: 100%;
+        height: auto;
+      }
+      .seal {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin: 12px 0 8px;
+        font-size: 13.5px;
+        line-height: 1.4;
+      }
+      .seal b {
+        display: block;
+        font-weight: 500;
+      }
+      .seal span {
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .act {
+        display: flex;
+        gap: 8px;
+        margin-top: auto;
+      }
+      .act .pill {
+        padding: 9px 15px;
+        font-size: 13px;
+        flex: 1;
+        justify-content: center;
+      }
+
+      /* ---------- statement ---------- */
+      .statement {
+        font: 500 54px/1.18 var(--sans);
+        letter-spacing: -0.045em;
+        max-width: 1040px;
+      }
+      .statement .w {
+        opacity: 0.16;
+        transition: opacity 0.25s;
+      }
+      .statement .w.on {
+        opacity: 1;
+      }
+      .statement svg {
+        display: inline-block;
+        width: 0.9em;
+        height: 0.9em;
+        vertical-align: -0.12em;
+      }
+      @media (max-width: 860px) {
+        .statement {
+          font-size: 34px;
+        }
+      }
+
+      /* ---------- fence ---------- */
+      .fence {
+        height: 440px;
+        border-radius: 28px;
+      }
+      .station {
+        position: absolute;
+        z-index: 4;
+        transform: translateX(-50%);
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+      }
+      .station .lbl {
+        font: 700 14px var(--pixel);
+        color: #fff3d6;
+        letter-spacing: 0.06em;
+        text-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
+        opacity: 0.55;
+        transition: opacity 0.2s;
+      }
+      .station.on .lbl {
+        opacity: 1;
+        color: var(--yolk);
+      }
+      .walker {
+        position: absolute;
+        z-index: 5;
+        transform: translateX(-50%);
+        transition: left 0.12s linear;
+      }
+      .speech {
+        position: absolute;
+        z-index: 6;
+        background: var(--fg);
+        color: var(--ink);
+        font: 500 12.5px var(--mono);
+        padding: 6px 12px;
+        border-radius: 999px;
+        white-space: nowrap;
+        transform: translateX(-50%);
+        box-shadow: 0 8px 18px -8px rgb(0 0 0 / 0.7);
+        transition: left 0.12s linear;
+      }
+      .speech::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: -5px;
+        width: 8px;
+        height: 8px;
+        background: inherit;
+        transform: translateX(-50%) rotate(45deg);
+      }
+
+      /* ---------- bento ---------- */
+      .bento {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 14px;
+      }
+      .tile {
+        background: var(--s1);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        padding: 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-height: 300px;
+        overflow: hidden;
+        position: relative;
+      }
+      .tile h3 {
+        font: 500 20px/1.2 var(--sans);
+        letter-spacing: -0.03em;
+      }
+      .tile p {
+        font-size: 14.5px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      .tile .viz {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        border-radius: 16px;
+        background: var(--ink);
+        border: 1px solid var(--line);
+        position: relative;
+        overflow: hidden;
+        min-height: 150px;
+      }
+      .c2 {
+        grid-column: span 2;
+      }
+      .c3 {
+        grid-column: span 3;
+      }
+      .c4 {
+        grid-column: span 4;
+      }
+      @media (max-width: 980px) {
+        .bento {
+          grid-template-columns: 1fr;
+        }
+        .c2,
+        .c3,
+        .c4 {
+          grid-column: auto;
+        }
+      }
+      .race {
+        width: 86%;
+        display: grid;
+        gap: 14px;
+        font: 12.5px var(--mono);
+        color: var(--muted);
+      }
+      .race .row {
+        display: grid;
+        grid-template-columns: 96px 1fr 46px;
+        gap: 10px;
+        align-items: center;
+      }
+      .race .track {
+        height: 14px;
+        background: var(--s2);
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .race .fill {
+        height: 100%;
+        width: 0;
+        background-image: repeating-linear-gradient(90deg, var(--c) 0 6px, transparent 6px 8px);
+      }
+      .net {
+        width: 88%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .wire {
+        flex: 1;
+        height: 2px;
+        background-image: repeating-linear-gradient(
+          90deg,
+          var(--faint) 0 6px,
+          transparent 6px 10px
+        );
+        position: relative;
+      }
+      .wire i {
+        position: absolute;
+        top: -3px;
+        width: 8px;
+        height: 8px;
+        background: var(--yolk);
+      }
+      .netchip {
+        position: absolute;
+        bottom: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        font: 12px var(--mono);
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--s2);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .models {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+        padding: 18px;
+      }
+      .models span {
+        font: 13px var(--mono);
+        padding: 7px 12px;
+        border-radius: 999px;
+        background: var(--s2);
+        border: 1px solid var(--line);
+        color: var(--fg);
+      }
+      .models span.on {
+        border-color: var(--yolk);
+        color: var(--yolk-text);
+      }
+      .pr {
+        width: 92%;
+        background: var(--s1);
+        border: 1px solid var(--line2);
+        border-radius: 14px;
+        padding: 14px;
+        font-size: 13.5px;
+        line-height: 1.5;
+      }
+      .pr .tt {
+        font-weight: 500;
+        font-size: 15px;
+      }
+      .pr .tt span {
+        color: var(--faint);
+        font-weight: 400;
+      }
+      .pr .by {
+        color: var(--muted);
+        font-size: 12.5px;
+        margin: 4px 0 10px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .pr .badge {
+        background: var(--live);
+        color: #062a14;
+        font: 600 11.5px var(--sans);
+        padding: 2px 9px;
+        border-radius: 999px;
+      }
+      .pr .chk {
+        font: 12.5px/1.9 var(--mono);
+        color: var(--muted);
+      }
+
+      /* ---------- evals ---------- */
+      .evals {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 980px) {
+        .evals {
+          grid-template-columns: 1fr;
+        }
+      }
+      .bignum {
+        background: var(--s1);
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        padding: 30px;
+        display: grid;
+        gap: 18px;
+      }
+      .stats {
+        display: grid;
+        gap: 14px;
+      }
+      .stat {
+        background: var(--s1);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        padding: 22px;
+      }
+      .stat b {
+        font: 500 34px var(--sans);
+        letter-spacing: -0.04em;
+        display: block;
+      }
+      .stat span {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .foot {
+        font: 12px var(--mono);
+        color: var(--faint);
+      }
+
+      /* ---------- run it (pricing-ish) ---------- */
+      .plans {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+      @media (max-width: 980px) {
+        .plans {
+          grid-template-columns: 1fr;
+        }
+      }
+      .plan {
+        background: var(--s1);
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        padding: 10px 10px 24px;
+        position: relative;
+      }
+      .plan .head {
+        height: 150px;
+        border-radius: 20px;
+        overflow: hidden;
+        position: relative;
+      }
+      .plan .head canvas {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .plan .body {
+        padding: 18px 14px 0;
+        display: grid;
+        gap: 8px;
+      }
+      .plan h4 {
+        font: 500 22px var(--sans);
+        letter-spacing: -0.03em;
+      }
+      .plan .price {
+        font: 500 46px/1 var(--sans);
+        letter-spacing: -0.05em;
+        margin: 8px 0;
+      }
+      .plan .price span {
+        font-size: 14px;
+        color: var(--muted);
+        letter-spacing: 0;
+      }
+      .plan ul {
+        list-style: none;
+        padding: 0;
+        font-size: 14px;
+        color: var(--muted);
+        line-height: 1.9;
+      }
+      .plan li::before {
+        content: '■ ';
+        color: var(--yolk);
+        font-size: 10px;
+        vertical-align: 2px;
+      }
+      .plan .pill {
+        margin-top: 12px;
+        justify-content: center;
+      }
+      .sleeper {
+        position: absolute;
+        top: -34px;
+        left: 24px;
+        z-index: 3;
+      }
+      .zz {
+        position: absolute;
+        font: 700 14px var(--pixel);
+        color: var(--shell);
+        animation: zz 2.4s steps(6) infinite;
+      }
+      @keyframes zz {
+        0% {
+          transform: translate(0, 0);
+          opacity: 0;
+        }
+        20% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate(14px, -26px);
+          opacity: 0;
+        }
+      }
+
+      /* ---------- surfaces ---------- */
+      .surfaces {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+      }
+      @media (max-width: 980px) {
+        .surfaces {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      .surf {
+        background: var(--s1);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        padding: 18px;
+        display: grid;
+        gap: 12px;
+      }
+      .surf .viz {
+        height: 190px;
+        border-radius: 16px;
+        background: var(--ink);
+        border: 1px solid var(--line);
+        display: grid;
+        place-items: center;
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+      }
+      .surf .cap {
+        font: 12px var(--mono);
+        color: var(--faint);
+      }
+      .wobble {
+        animation: wob 1.2s steps(4) infinite;
+        transform-origin: 50% 90%;
+      }
+      @keyframes wob {
+        0%,
+        100% {
+          transform: rotate(0);
+        }
+        25% {
+          transform: rotate(-8deg);
+        }
+        75% {
+          transform: rotate(8deg);
+        }
+      }
+      .bob {
+        animation: bob 1.4s steps(2) infinite;
+      }
+      @keyframes bob {
+        50% {
+          transform: translateY(-3px);
+        }
+      }
+      .toast {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        background: var(--s2);
+        border: 1px solid var(--line2);
+        border-radius: 14px;
+        padding: 10px 14px 10px 10px;
+        font-size: 13.5px;
+        text-align: left;
+        box-shadow: var(--shadow);
+      }
+      .toast b {
+        font-weight: 500;
+        display: block;
+      }
+      .toast span {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .og {
+        width: 92%;
+        aspect-ratio: 1200/630;
+        background: var(--ink);
+        border: 1px solid var(--line2);
+        border-radius: 10px;
+        position: relative;
+        overflow: hidden;
+        text-align: left;
+      }
+      .og canvas {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        height: 45%;
+      }
+      .og .t {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        font: 500 15px/1.05 var(--sans);
+        letter-spacing: -0.04em;
+      }
+
+      /* ---------- tokens ---------- */
+      .tokens {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 980px) {
+        .tokens {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        background: var(--s1);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        padding: 22px;
+      }
+      .sw {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .sw i {
+        display: block;
+        height: 44px;
+        border-radius: 12px;
+        border: 1px solid var(--line2);
+      }
+      .sw span {
+        display: block;
+        font: 10.5px/1.4 var(--mono);
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .rules {
+        font-size: 14px;
+        color: var(--muted);
+        line-height: 1.75;
+        padding-left: 18px;
+        margin-top: 12px;
+      }
+      .rules b {
+        color: var(--fg);
+        font-weight: 500;
+      }
+
+      /* ---------- cta + footer ---------- */
+      .cta {
+        margin-top: 160px;
+        height: 640px;
+      }
+      .cta .copy {
+        position: absolute;
+        z-index: 4;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        align-content: center;
+        gap: 18px;
+        padding-bottom: 120px;
+      }
+      .cta h2 {
+        font: 500 96px/0.98 var(--sans);
+        letter-spacing: -0.058em;
+        color: #fff;
+        text-shadow: 0 2px 0 rgb(0 0 0 / 0.08);
+      }
+      .cta p {
+        color: #0f2a63;
+        font-size: 18px;
+        font-weight: 500;
+      }
+      .cta .pill.light {
+        background: #141417;
+        color: #fff;
+      }
+      .cta .pill.ghost {
+        background: rgb(255 255 255 / 0.92);
+        color: #141417;
+        border: 0;
+      }
+      @media (max-width: 860px) {
+        .cta h2 {
+          font-size: 52px;
+        }
+      }
+      footer {
+        background: var(--foot);
+      }
+      footer .grid {
+        display: grid;
+        grid-template-columns: 2fr repeat(3, 1fr);
+        gap: 24px;
+        padding: 40px 0 30px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      footer .grid b {
+        color: var(--fg);
+        font-weight: 500;
+        display: block;
+        margin-bottom: 6px;
+      }
+      footer .bottom {
+        font: 12px var(--mono);
+        color: var(--faint);
+        padding: 18px 0 32px;
+        border-top: 1px solid var(--line);
+      }
+      @media (max-width: 860px) {
+        footer .grid {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="notes">
+      <div class="wrap">
+        <span><b>pullo / direction A, v3</b></span>
+        <span>24×24 shaded chick for big sizes, 16×16 hinted chick for ≤32px</span>
+        <span
+          >props mean things: worms are bugs, the crate is the sandbox, eggs are tests, the mailbox
+          is the PR</span
+        >
+        <span>dithered canvas scenes, 4 parallax layers</span>
+        <span>click the chats in the demo</span>
+      </div>
+    </div>
+
+    <nav>
+      <div class="in">
+        <div class="brand"><svg class="px" data-s16="head" width="26" height="26"></svg>pullo</div>
+        <div class="links">
+          <span>how it works</span><span>evals</span><span>docs</span><span>github</span
+          ><span class="theme" id="theme"
+            ><button data-t="light">light</button><button data-t="dark">dark</button></span
+          ><span class="pill light" style="padding: 8px 16px">sign in</span>
+        </div>
+      </div>
+    </nav>
+
+    <div class="hero wrap">
+      <div class="chips">
+        runs on <span>claude</span><span>gpt</span><span>gemini</span><span>openrouter</span>
+      </div>
+      <div class="h1">
+        point <svg class="px in-sprite" data-chick="idle" data-anim="blink"></svg> at a repo.<br />get
+        a PR back.
+      </div>
+      <p class="sub">
+        a coding agent that works in its own sealed sandbox, reruns your tests with
+        <code>only its diff</code> applied, and opens the pull request once they pass.
+      </p>
+      <div class="ctas">
+        <span class="pill light">start a chat</span
+        ><span class="pill mono">$ <b>pullo new</b> acme/shop</span>
+      </div>
+      <div class="micro">free to self-host. bring your own model key.</div>
+    </div>
+
+    <div class="band grain hero-band" id="heroBand">
+      <canvas class="layer" data-k="0"></canvas>
+      <canvas class="layer" data-k="0.06"></canvas>
+      <canvas class="layer" data-k="0.14"></canvas>
+      <canvas class="layer" data-k="0.24"></canvas>
+      <div class="app" id="app">
+        <div class="bar">
+          <i></i><i></i><i></i><span class="t">pullo · acme/shop · main</span
+          ><span>click a chat</span>
+        </div>
+        <div class="col l">
+          <div class="tag"><span>chats</span><span>4</span></div>
+          <div id="chats"></div>
+          <div class="newchat">
+            <svg class="px" data-s16="egg" width="22" height="22"></svg>new chat
+          </div>
+        </div>
+        <div class="col">
+          <div class="thread" id="thread"></div>
+          <div class="composer">
+            follow up, or ask something<span class="mode"
+              ><span>ask</span><span class="on">code</span></span
+            >
+          </div>
+        </div>
+        <div class="col r" id="side"></div>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <section class="block">
+        <div class="statement" id="statement"></div>
+      </section>
+
+      <section class="block" id="how">
+        <div class="split">
+          <div class="h2">every turn walks<br />the same fence.</div>
+          <p class="lede">
+            clone, seal the box, work, verify, ship. the chick only reaches the mailbox if your own
+            tests pass in a fresh sandbox with nothing but its diff applied. scroll to walk it.
+          </p>
+        </div>
+        <div class="band grain fence" id="fence">
+          <canvas class="layer" data-k="0"></canvas>
+          <canvas class="layer" data-k="0.05"></canvas>
+          <canvas class="layer" data-k="0.1"></canvas>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="split">
+          <div class="h2">built so you can<br />trust the PR.</div>
+          <p class="lede">
+            the boring guarantees, drawn honestly. every tile shows what the product actually does.
+          </p>
+        </div>
+        <div class="bento">
+          <div class="tile c3">
+            <div class="viz" id="cartonViz">
+              <div style="width: 78%"><div class="carton" id="carton"></div></div>
+            </div>
+            <h3>tests have the final say.</h3>
+            <p>
+              your tests rerun in a clean box with only the diff applied. one red egg and nothing
+              gets committed or published.
+            </p>
+          </div>
+          <div class="tile c3">
+            <div class="viz">
+              <div class="net" id="net">
+                <svg class="px" data-obj="nest" width="64" height="64"></svg>
+                <div class="wire" id="wire"></div>
+                <svg class="px" data-obj="crate" width="64" height="64"></svg>
+              </div>
+              <span class="netchip" id="netchip">network: on · installing deps</span>
+            </div>
+            <h3>a sealed box per chat.</h3>
+            <p>
+              deps install with network, then the cable gets cut. the agent works offline,
+              unprivileged, with memory, processes and disk capped.
+            </p>
+          </div>
+          <div class="tile c2">
+            <div class="viz">
+              <div class="race">
+                <div class="row">
+                  <span>first turn</span>
+                  <div class="track">
+                    <div class="fill" id="raceA" style="--c: var(--faint)"></div>
+                  </div>
+                  <span id="raceAt">0s</span>
+                </div>
+                <div class="row">
+                  <span>follow-up</span>
+                  <div class="track">
+                    <div class="fill" id="raceB" style="--c: var(--yolk)"></div>
+                  </div>
+                  <span id="raceBt">0s</span>
+                </div>
+              </div>
+            </div>
+            <h3>follow-ups in about a second.</h3>
+            <p>
+              installed deps become copy-on-write layers and the chat keeps its box. 639 MB of
+              node_modules, 55s down to ~1s.
+            </p>
+          </div>
+          <div class="tile c2">
+            <div class="viz"><div class="log" id="tileLog" style="width: 86%"></div></div>
+            <h3>watch every step.</h3>
+            <p>
+              the reply streams as the model writes it. every tool call shows up live and each turn
+              is saved as a trace.
+            </p>
+          </div>
+          <div class="tile c2">
+            <div class="viz">
+              <div class="models" id="models">
+                <span>claude</span><span>gpt</span><span>gemini</span><span>openrouter</span
+                ><span>mock</span>
+              </div>
+            </div>
+            <h3>any model you pay for.</h3>
+            <p>
+              anthropic, openai, gemini or openrouter. bring your own key. finds code with grep,
+              glob and reading files, no index.
+            </p>
+          </div>
+          <div class="tile c4">
+            <div class="viz">
+              <div class="pr">
+                <div class="tt">fix lru eviction on get() <span>#12</span></div>
+                <div class="by">
+                  <span class="badge">open</span
+                  ><svg class="px" data-s16="head" width="16" height="16"></svg
+                  ><b style="font-weight: 500; color: var(--fg)">pullo[bot]</b> wants to merge 2
+                  commits into <code style="font-family: var(--mono)">main</code> from
+                  <code style="font-family: var(--mono)">pullo/fix-lru-eviction</code>
+                </div>
+                <div class="chk">
+                  <span class="ok">✓</span> verified in a clean sandbox · 14/14<br /><span
+                    class="ok"
+                    >✓</span
+                  >
+                  no secrets, no workflow edits<br /><span class="ok">✓</span> commit message
+                  drafted, edited by you
+                </div>
+              </div>
+            </div>
+            <h3>ships as its own bot.</h3>
+            <p>
+              a GitHub App pushes the branch with short-lived tokens scoped to one repo. they never
+              enter the sandbox. later commits land on the same PR.
+            </p>
+          </div>
+          <div class="tile c2">
+            <div class="viz">
+              <div style="display: grid; justify-items: center; gap: 8px">
+                <svg class="px" data-chick="eat" data-anim="eat" width="104" height="104"></svg
+                ><span class="eyebrow">ask mode: read-only</span>
+              </div>
+            </div>
+            <h3>ask without edits.</h3>
+            <p>
+              questions run read-only. the eval caught the agent editing a test to answer a
+              question, so ask mode exists.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="split">
+          <div class="h2">measured on<br />every change.</div>
+          <p class="lede">
+            17 tasks in the real sandbox: questions, bug fixes, features, follow-ups, and traps
+            where the right move is to change nothing. graded by code, including hidden tests the
+            agent never saw.
+          </p>
+        </div>
+        <div class="evals">
+          <div class="bignum">
+            <canvas id="bignum" style="width: 100%; height: auto"></canvas>
+            <div class="eyebrow">
+              of runs pass · 32/34 · gemini-3.1-flash-lite · two runs per task
+            </div>
+          </div>
+          <div class="stats">
+            <div class="stat"><b>$0.005</b><span>per task at list price, 23s median</span></div>
+            <div class="stat">
+              <b>16/16</b
+              ><span
+                >question-style tasks in ask mode, against 12–14 in code mode, at about half the
+                tokens</span
+              >
+            </div>
+            <div class="stat">
+              <b>0</b><span>replies claiming changes that were never made</span>
+            </div>
+          </div>
+        </div>
+        <p class="foot" style="margin-top: 14px">
+          numbers from weft's eval runs before the fork. we rerun them on every agent change.
+        </p>
+      </section>
+
+      <section class="block">
+        <div class="split">
+          <div class="h2">run it where<br />you want.</div>
+          <p class="lede">it's open source. your laptop, one small VM, or (later) ours.</p>
+        </div>
+        <div class="plans">
+          <div class="plan">
+            <div class="sleeper">
+              <svg class="px" data-chick="sleep" width="64" height="64"></svg
+              ><span class="zz" style="left: 46px; top: -6px">z</span
+              ><span class="zz" style="left: 54px; top: -14px; animation-delay: 0.8s">z</span>
+            </div>
+            <div class="head"><canvas data-mini="night"></canvas></div>
+            <div class="body">
+              <h4>on your laptop</h4>
+              <p class="lede" style="font-size: 14px">docker, node and a free model key.</p>
+              <div class="price">$0 <span>forever</span></div>
+              <ul>
+                <li>every feature</li>
+                <li>neon free tier + gemini key</li>
+                <li>sleeps when your laptop does</li>
+              </ul>
+              <span class="pill ghost">read the setup</span>
+            </div>
+          </div>
+          <div class="plan">
+            <div class="head"><canvas data-mini="dusk"></canvas></div>
+            <div class="body">
+              <h4>on one VM</h4>
+              <p class="lede" style="font-size: 14px">docker compose behind caddy. one box.</p>
+              <div class="price">~$15 <span>a month on a small vm</span></div>
+              <ul>
+                <li>always on, ships while you sleep</li>
+                <li>images built by CI on every push</li>
+                <li>a runbook, step by step</li>
+              </ul>
+              <span class="pill light">deploy it</span>
+            </div>
+          </div>
+          <div class="plan">
+            <div class="head"><canvas data-mini="day"></canvas></div>
+            <div class="body">
+              <h4>pullo cloud</h4>
+              <p class="lede" style="font-size: 14px">we run the boxes. you bring repos.</p>
+              <div class="price">soon <span>join the list</span></div>
+              <ul>
+                <li>nothing to host</li>
+                <li>team chats and shared runs</li>
+                <li>placeholder: this part is unbuilt</li>
+              </ul>
+              <span class="pill ghost">get notified</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="split">
+          <div class="h2">the small screens.</div>
+          <p class="lede">
+            the same chick carries the product's quiet moments, so it never looks like two brands.
+          </p>
+        </div>
+        <div class="surfaces">
+          <div class="surf">
+            <div class="viz">
+              <div style="display: grid; justify-items: center; gap: 10px">
+                <svg class="px" data-chick="sleep" width="96" height="96"></svg>
+                <div style="font-size: 14px">no chats yet.</div>
+                <div style="font-size: 12.5px; color: var(--muted)">point it at a repo.</div>
+              </div>
+            </div>
+            <div class="cap">empty state</div>
+          </div>
+          <div class="surf">
+            <div class="viz">
+              <div style="display: grid; justify-items: center; gap: 12px">
+                <svg class="px wobble" data-chick="egg" width="88" height="88"></svg>
+                <div style="font: 12.5px var(--mono); color: var(--muted)">
+                  cloning acme/shop<span class="caret" style="margin-left: 4px"></span>
+                </div>
+              </div>
+            </div>
+            <div class="cap">loading</div>
+          </div>
+          <div class="surf">
+            <div class="viz">
+              <div style="display: grid; justify-items: center; gap: 10px">
+                <svg class="px" data-obj="shell" width="96" height="96"></svg>
+                <div style="font: 500 26px var(--pixel); color: var(--yolk-text)">404</div>
+                <div style="font-size: 12.5px; color: var(--muted)">this one didn't hatch.</div>
+              </div>
+            </div>
+            <div class="cap">404</div>
+          </div>
+          <div class="surf">
+            <div class="viz">
+              <div class="toast">
+                <svg class="px" data-chick="done" width="40" height="40"></svg>
+                <div><b>PR #12 opened</b><span>acme/shop · 14/14 tests</span></div>
+              </div>
+            </div>
+            <div class="cap">toast</div>
+          </div>
+          <div class="surf">
+            <div class="viz">
+              <div style="display: flex; gap: 16px; align-items: end">
+                <svg class="px" data-s16="tile" width="64" height="64"></svg
+                ><svg class="px" data-s16="tile" width="32" height="32"></svg
+                ><svg class="px" data-s16="tile" width="16" height="16"></svg>
+              </div>
+            </div>
+            <div class="cap">favicon, 16×16 grid</div>
+          </div>
+          <div class="surf">
+            <div class="viz">
+              <div class="og">
+                <div class="t">
+                  point
+                  <svg
+                    class="px"
+                    data-chick="idle"
+                    width="15"
+                    height="15"
+                    style="display: inline-block; vertical-align: -2px"
+                  ></svg>
+                  at a repo.<br />get a PR back.
+                </div>
+                <canvas data-mini="og"></canvas>
+              </div>
+            </div>
+            <div class="cap">social card</div>
+          </div>
+          <div class="surf">
+            <div class="viz">
+              <div style="display: grid; justify-items: center; gap: 10px">
+                <svg class="px" data-chick="wait" width="88" height="88"></svg>
+                <div style="font-size: 13px; color: var(--wait)">2 tests fail on node 18</div>
+                <div style="display: flex; gap: 6px">
+                  <span class="pill light" style="padding: 6px 12px; font-size: 12.5px">retry</span
+                  ><span class="pill ghost" style="padding: 6px 12px; font-size: 12.5px">hold</span>
+                </div>
+              </div>
+            </div>
+            <div class="cap">needs you</div>
+          </div>
+          <div class="surf">
+            <div class="viz">
+              <div style="display: flex; gap: 6px; align-items: end">
+                <svg class="px" data-chick="idle" width="44" height="44"></svg
+                ><svg class="px" data-chick="work" width="44" height="44"></svg
+                ><svg class="px" data-chick="wait" width="44" height="44"></svg
+                ><svg class="px" data-chick="done" width="44" height="44"></svg>
+              </div>
+            </div>
+            <div class="cap">poses, 24×24 grid</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="split">
+          <div class="h2">tokens.</div>
+          <p class="lede">
+            chrome is ink and gray. yolk is spent on the chick and the scenes, almost never on
+            buttons. scenes are dithered, never smooth gradients.
+          </p>
+        </div>
+        <div class="tokens">
+          <div class="card">
+            <div class="eyebrow">palette</div>
+            <div class="sw" id="swatches"></div>
+          </div>
+          <div class="card">
+            <div class="eyebrow">type</div>
+            <div style="font: 500 48px/1 var(--sans); letter-spacing: -0.058em; margin: 16px 0 6px">
+              General Sans
+            </div>
+            <div style="color: var(--muted); font-size: 13.5px">
+              display 104 / 500 / -0.058em · body 17 / 1.75
+            </div>
+            <div style="font: 500 20px var(--mono); margin: 18px 0 4px">Geist Mono</div>
+            <div style="color: var(--muted); font-size: 13.5px">
+              logs, labels, ids, the install line
+            </div>
+            <div style="font: 700 24px var(--pixel); margin: 18px 0 4px; color: var(--yolk-text)">
+              Pixelify Sans
+            </div>
+            <div style="color: var(--muted); font-size: 13.5px">
+              accent only: scene labels, 404, big pixel numbers
+            </div>
+          </div>
+          <div class="card">
+            <div class="eyebrow">rules</div>
+            <ul class="rules">
+              <li><b>radii</b> 999 pills · 24–28 cards · 12–16 inner</li>
+              <li><b>one shadow</b> 0 18px 40px -16px</li>
+              <li><b>chick</b> 24-grid for ≥40px, 16-grid hinted below</li>
+              <li><b>shading</b> light from top-left, 4 yolk tones</li>
+              <li><b>scenes</b> bayer-dithered bands, 3–4 parallax layers, grain</li>
+              <li><b>props</b> worm = bug, crate = sandbox, egg = test, mailbox = PR</li>
+              <li><b>no</b> glow, gradient text, glass, stock icons</li>
+              <li><b>copy</b> lowercase, dry, specific</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="band grain cta" id="cta">
+      <canvas class="layer" data-k="0"></canvas>
+      <canvas class="layer" data-k="0.08"></canvas>
+      <canvas class="layer" data-k="0.16"></canvas>
+      <div class="copy">
+        <h2>ship it by morning.</h2>
+        <p>hand it the bug tonight. wake up to a PR with green tests.</p>
+        <div class="ctas" style="margin-top: 6px">
+          <span class="pill light">start a chat</span><span class="pill ghost">star on github</span>
+        </div>
+      </div>
+    </div>
+    <footer>
+      <div class="wrap">
+        <div class="grid">
+          <div>
+            <div class="brand" style="margin-bottom: 10px">
+              <svg class="px" data-s16="head" width="24" height="24"></svg>pullo
+            </div>
+            a coding agent that hatches PRs.<br />forked from weft by avichal-08.
+          </div>
+          <div><b>product</b>how it works<br />evals<br />changelog</div>
+          <div><b>run it</b>local setup<br />deploy runbook<br />github app</div>
+          <div><b>source</b>github<br />decisions<br />license</div>
+        </div>
+        <div class="bottom">
+          made at night. the chicks did most of it. every chat, number and PR on this page is a
+          sample.
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      /* ================= palette ================= */
+      const P = {
+        H: '#ffe08a',
+        Y: '#ffc531',
+        S: '#e89b0c',
+        D: '#c97a00',
+        O: '#ff7a1a',
+        o: '#d9560b',
+        K: '#141417',
+        W: '#ffffff',
+        B: '#ff9d7a',
+        G: '#4a4a55',
+        g: '#6a6a78',
+        T: '#2f2f37',
+        L: '#ffc531',
+        C: '#7cc8ff',
+        E: '#fff3d6',
+        e: '#e6d6b0',
+        M: '#ff6fa0',
+        m: '#d94f82',
+        R: '#3ddc84',
+        r: '#1fa85e',
+        X: '#ff5d5d',
+        A: '#ff9f1a',
+        n: '#8a5a2b',
+        N: '#b07a3f',
+        b: '#7a5230',
+        w: '#a8743f',
+        l: '#9aa0ab',
+        k: '#6b707a',
+        U: '#5a7bd6',
+        u: '#3f5bb0',
+        V: '#c9ccd3',
+      };
+
+      /* ================= 24x24 procedural chick ================= */
+      function chick(pose, frame = 0) {
+        const px = new Map();
+        const set = (x, y, c) => px.set(x + ',' + y, c);
+        const del = (x, y) => px.delete(x + ',' + y);
+        const cx = 12,
+          cy = 13,
+          rx = 9.3,
+          ry = 8.7;
+        for (let y = 0; y < 24; y++)
+          for (let x = 0; x < 24; x++) {
+            const nx = (x + 0.5 - cx) / rx,
+              ny = (y + 0.5 - cy) / ry,
+              r = nx * nx + ny * ny;
+            if (r > 1) continue;
+            const v = nx * 0.5 + ny * 0.82 + (r > 0.82 ? 0.18 : 0);
+            set(x, y, v < -0.48 ? 'H' : v < 0.32 ? 'Y' : v < 0.72 ? 'S' : 'D');
+          }
+        [
+          [12, 3, 'Y'],
+          [11, 3, 'Y'],
+          [11, 2, 'H'],
+          [12, 1, 'H'],
+          [13, 1, 'Y'],
+          [13, 4, 'Y'],
+        ].forEach(([x, y, c]) => set(x, y, c));
+        [
+          [4, 16, 'S'],
+          [5, 17, 'S'],
+          [5, 18, 'D'],
+          [6, 19, 'D'],
+          [19, 16, 'S'],
+          [18, 17, 'D'],
+          [18, 18, 'D'],
+          [17, 19, 'D'],
+        ].forEach(([x, y, c]) => set(x, y, c));
+        [
+          [5, 14],
+          [6, 14],
+          [17, 14],
+          [18, 14],
+        ].forEach(([x, y]) => set(x, y, 'B'));
+        const eyes = {
+          open() {
+            [7, 8, 15, 16].forEach((x) => [11, 12, 13].forEach((y) => set(x, y, 'K')));
+            set(7, 11, 'W');
+            set(15, 11, 'W');
+          },
+          blink() {
+            [7, 8, 15, 16].forEach((x) => set(x, 12, 'K'));
+          },
+          happy() {
+            [
+              [6, 12],
+              [7, 11],
+              [8, 11],
+              [9, 12],
+              [14, 12],
+              [15, 11],
+              [16, 11],
+              [17, 12],
+            ].forEach(([x, y]) => set(x, y, 'K'));
+          },
+          closed() {
+            [
+              [6, 12],
+              [7, 13],
+              [8, 13],
+              [9, 12],
+              [14, 12],
+              [15, 13],
+              [16, 13],
+              [17, 12],
+            ].forEach(([x, y]) => set(x, y, 'K'));
+          },
+          down() {
+            [7, 8, 15, 16].forEach((x) => [12, 13].forEach((y) => set(x, y, 'K')));
+          },
+        };
+        const beak = () => {
+          [10, 11, 12].forEach((x) => set(x, 14, 'O'));
+          set(13, 14, 'o');
+          set(11, 15, 'o');
+          set(12, 15, 'o');
+        };
+        const feet = () =>
+          [
+            [9, 22, 'o'],
+            [8, 23, 'O'],
+            [9, 23, 'O'],
+            [10, 23, 'O'],
+            [14, 22, 'o'],
+            [13, 23, 'O'],
+            [14, 23, 'O'],
+            [15, 23, 'O'],
+          ].forEach(([x, y, c]) => set(x, y, c));
+
+        if (pose === 'idle') {
+          (frame ? eyes.blink : eyes.open)();
+          beak();
+          feet();
+        }
+        if (pose === 'done') {
+          eyes.happy();
+          beak();
+          feet();
+          [
+            [2, 5, 'H'],
+            [21, 4, 'H'],
+            [20, 7, 'Y'],
+            [3, 8, 'Y'],
+          ].forEach(([x, y, c]) => set(x, y, c));
+        }
+        if (pose === 'sleep') {
+          eyes.closed();
+          beak();
+          feet();
+        }
+        if (pose === 'wait') {
+          (frame ? eyes.blink : eyes.open)();
+          beak();
+          feet();
+          [
+            [6, 9],
+            [7, 9],
+            [8, 8],
+            [15, 8],
+            [16, 9],
+            [17, 9],
+          ].forEach(([x, y]) => set(x, y, 'K'));
+          [
+            [20, 7],
+            [19, 8],
+            [20, 8],
+            [20, 9],
+          ].forEach(([x, y]) => set(x, y, 'C'));
+        }
+        if (pose === 'work') {
+          eyes.down();
+          beak();
+          feet();
+          for (let x = 5; x <= 18; x++)
+            for (let y = 16; y <= 20; y++) set(x, y, y === 16 ? 'g' : 'G');
+          set(11, 18, frame ? 'H' : 'L');
+          set(12, 18, frame ? 'H' : 'L');
+          for (let x = 3; x <= 20; x++) set(x, 21, 'T');
+          [
+            [4, 15, 'S'],
+            [19, 15, 'S'],
+          ].forEach(([x, y, c]) => set(x, y, c));
+        }
+        if (pose === 'eat') {
+          eyes.happy();
+          feet();
+          [10, 11, 12].forEach((x) => set(x, 14, 'O'));
+          set(13, 14, 'o');
+          set(11, 15, 'K');
+          set(12, 15, 'K');
+          [10, 11, 12, 13].forEach((x) => set(x, 16, 'o'));
+          const w = frame
+            ? [
+                [14, 15],
+                [15, 16],
+                [15, 17],
+                [16, 18],
+                [16, 19],
+              ]
+            : [
+                [14, 15],
+                [15, 15],
+                [16, 16],
+                [16, 17],
+                [17, 18],
+              ];
+          w.forEach(([x, y], i) => set(x, y, i % 2 ? 'm' : 'M'));
+        }
+        if (pose === 'egg') {
+          eyes.open();
+          beak();
+          for (let y = 15; y < 24; y++) for (let x = 0; x < 24; x++) del(x, y);
+          for (let y = 14; y < 24; y++)
+            for (let x = 0; x < 24; x++) {
+              const nx = (x + 0.5 - 12) / 9.6,
+                ny = (y + 0.5 - 15) / 8.6;
+              if (nx * nx + ny * ny > 1 || y > 22) continue;
+              const zig = x % 4 < 2 ? 15 : 16;
+              if (y < zig) continue;
+              set(x, y, nx * 0.6 + ny * 0.6 > 0.35 ? 'e' : 'E');
+            }
+        }
+        return px;
+      }
+
+      /* ================= 16x16 hinted sprites (small sizes) ================= */
+      const S16 = {
+        head: [
+          '................',
+          '.......YY.......',
+          '......YY........',
+          '.....YYYYYY.....',
+          '....YYYYYYYY....',
+          '...HYYYYYYYYY...',
+          '..HYYKYYYYKYYY..',
+          '..YYYKYYYYKYYS..',
+          '..YBYYYOOYYYBS..',
+          '..YYYYYooYYYYS..',
+          '...YYYYYYYYYS...',
+          '....SSSSSSSS....',
+          '................',
+          '................',
+          '................',
+          '................',
+        ],
+        tile: [
+          'KKKKKKKKKKKKKKKK',
+          'KKKKKKKYYKKKKKKK',
+          'KKKKKKYYKKKKKKKK',
+          'KKKKKYYYYYYKKKKK',
+          'KKKKYYYYYYYYKKKK',
+          'KKKHYYYYYYYYYKKK',
+          'KKHYYKYYYYKYYYKK',
+          'KKYYYKYYYYKYYSKK',
+          'KKYBYYYOOYYYBSKK',
+          'KKYYYYYooYYYYSKK',
+          'KKKYYYYYYYYYSKKK',
+          'KKKKSSSSSSSSKKKK',
+          'KKKKKOKKKKOKKKKK',
+          'KKKKOOKKKKOOKKKK',
+          'KKKKKKKKKKKKKKKK',
+          'KKKKKKKKKKKKKKKK',
+        ],
+        egg: [
+          '................',
+          '................',
+          '.......YY.......',
+          '......YY........',
+          '.....YYYYYY.....',
+          '....YYYYYYYY....',
+          '...YYKYYYYKYY...',
+          '...YYKYYYYKYY...',
+          '...YYYYOOYYYY...',
+          '..EYEYYYYYYEYE..',
+          '..EEEEEEEEEEEE..',
+          '..EEEEEEEEEEee..',
+          '..EEEEEEEEEEee..',
+          '...EEEEEEEEee...',
+          '....eeeeeeee....',
+          '................',
+        ],
+        idle: [
+          '................',
+          '.......YY.......',
+          '......YY........',
+          '.....YYYYYY.....',
+          '....YYYYYYYY....',
+          '...HYYYYYYYYY...',
+          '...YYKYYYYKYY...',
+          '...YYKYYYYKYS...',
+          '..YYYYYOOYYYYS..',
+          '..YBYYYooYYYBS..',
+          '..YSYYYYYYYYSD..',
+          '..YSSYYYYYYSSD..',
+          '...YYYYYYYYYS...',
+          '....SSSSSSSS....',
+          '.....O....O.....',
+          '....OO....OO....',
+        ],
+      };
+      S16.done = S16.idle.map((r, i) =>
+        i === 6
+          ? '...YYKYYYYKYY...'
+          : i === 7
+            ? '...YKYKYYKYKYS..'
+            : i === 0
+              ? '.............R..'
+              : i === 1
+                ? '.......YY...R...'
+                : i === 2
+                  ? '......YY...R....'
+                  : r,
+      );
+      S16.wait = S16.idle.map((r, i) =>
+        i === 5
+          ? '...KKYYYYYKKY...'
+          : i === 0
+            ? '..............A.'
+            : i === 1
+              ? '.......YY.....A.'
+              : i === 2
+                ? '......YY......A.'
+                : i === 4
+                  ? '....YYYYYYYY..A.'
+                  : r,
+      );
+      S16.sleep = S16.idle.map((r, i) =>
+        i === 6
+          ? '...YYYYYYYYYY...'
+          : i === 7
+            ? '...YKKYYYYKKYS..'
+            : i === 0
+              ? '...........Z.ZZ.'
+              : i === 1
+                ? '.......YY...Z.Z.'
+                : i === 2
+                  ? '......YY...Z..Z.'
+                  : r,
+      );
+      S16.work = S16.idle.map((r, i) =>
+        i === 6
+          ? '...YYYYYYYYYY...'
+          : i === 10
+            ? '..YSGGGGGGGGSD..'
+            : i === 11
+              ? '..YSGLLLLLLGSD..'
+              : i === 12
+                ? '...YGLLLLLLGS...'
+                : i === 13
+                  ? '..TTTTTTTTTTTT..'
+                  : r,
+      );
+      P.Z = '#c9c9d6';
+
+      /* ================= props (16x16) ================= */
+      const OBJ = {
+        crate: [
+          '................',
+          '................',
+          '..wwwwwwwwwwww..',
+          '..wbbbbbbbbbbw..',
+          '..wwwwwwwwwwww..',
+          '..wbwwwwwwwwbw..',
+          '..wbwwwVVwwwbw..',
+          '..wbwwVkkVwwbw..',
+          '..wbwwVVVVwwbw..',
+          '..wbwwVkVVwwbw..',
+          '..wbwwVVVVwwbw..',
+          '..wwwwwwwwwwww..',
+          '..wbbbbbbbbbbw..',
+          '..wwwwwwwwwwww..',
+          '................',
+          '................',
+        ],
+        nest: [
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '.....EE...EE....',
+          '....EEEE.EEeE...',
+          '....EEeE.EEeE...',
+          '..nNnNnNnNnNnN..',
+          '.NnNnNnNnNnNnNn.',
+          '..NnNnNnNnNnNn..',
+          '...nNnNnNnNnN...',
+          '................',
+          '................',
+          '................',
+        ],
+        mail: [
+          '................',
+          '.........kRR....',
+          '.........kRRR...',
+          '.........k......',
+          '..UUUUUU.k......',
+          '.UuuuuuUUk......',
+          '.UuKKKKuUk......',
+          '.UuuuuuuUk......',
+          '.UUUUUUUUU......',
+          '.....b..........',
+          '.....b..........',
+          '.....b..........',
+          '.....b..........',
+          '.....b..........',
+          '....bbb.........',
+          '................',
+        ],
+        carton: [
+          '................',
+          '................',
+          '................',
+          '................',
+          '....EEE..EEE....',
+          '...EEEEeEEEEe...',
+          '...EEEEeEEEEe...',
+          '..NNNNNNNNNNNN..',
+          '..NnNnNnNnNnNn..',
+          '..NNNNNNNNNNNN..',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+        ],
+        shell: [
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '....E.E..E.E....',
+          '...EeEEeEEeEE...',
+          '..EEEEEEEEEEeE..',
+          '..EEEEEEEEEEeE..',
+          '..EEEEEEEEEeeE..',
+          '...EEEEEEEeeE...',
+          '....eeeeeeee....',
+          '................',
+          '..e.........e...',
+          '................',
+          '................',
+        ],
+        worm: [
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '.........MK.....',
+          '........MMM.....',
+          '.......m........',
+          '......M.........',
+          '.....m..........',
+          '....M...........',
+          '...mM...........',
+          '................',
+          '................',
+          '................',
+        ],
+      };
+      const EGG = {
+        pass: [
+          '...EEEE...',
+          '..EEEEEE..',
+          '.EEEEEEEE.',
+          '.EEEEEERE.',
+          'EEEEEERREe',
+          'EERREREEEe',
+          'EEERRREEEe',
+          '.EEERREEe.',
+          '.EEEEEEEe.',
+          '..eEEEEe..',
+          '...eeee...',
+          '..........',
+        ],
+        fail: [
+          '...EEEE...',
+          '..EEEEEE..',
+          '.EEEEXEEE.',
+          '.EEEXEEEE.',
+          'EEEEEXEEEe',
+          'EEEEXXEEEe',
+          'EEEXEEXEEe',
+          '.EEEEEEEe.',
+          '.EEEEEEEe.',
+          '..eEEEEe..',
+          '...eeee...',
+          '..........',
+        ],
+        wait: [
+          '...EEEE...',
+          '..EEEEEE..',
+          '.EEEEEEEE.',
+          '.EEEEEEEE.',
+          'EEEEEEEEEe',
+          'EEEEEEEEEe',
+          'EEEEEEEEEe',
+          '.EEEEEEEe.',
+          '.EEEEEEEe.',
+          '..eEEEEe..',
+          '...eeee...',
+          '..........',
+        ],
+      };
+      P.R = '#2fbf6e';
+
+      function rectsFromRows(rows) {
+        let o = '';
+        rows.forEach((row, y) =>
+          [...row].forEach((c, x) => {
+            if (c !== '.' && P[c])
+              o += `<rect x="${x}" y="${y}" width="1.04" height="1.04" fill="${P[c]}"/>`;
+          }),
+        );
+        return o;
+      }
+      function rectsFromMap(map) {
+        let o = '';
+        map.forEach((c, k) => {
+          const [x, y] = k.split(',');
+          o += `<rect x="${x}" y="${y}" width="1.04" height="1.04" fill="${P[c]}"/>`;
+        });
+        return o;
+      }
+      function paintChick(svg, frame = 0) {
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.innerHTML = rectsFromMap(chick(svg.dataset.chick, frame));
+      }
+      function paintAll(root = document) {
+        root.querySelectorAll('svg[data-chick]').forEach((s) => paintChick(s));
+        root.querySelectorAll('svg[data-s16]').forEach((s) => {
+          s.setAttribute('viewBox', s.dataset.s16 === 'head' ? '0 0 16 13' : '0 0 16 16');
+          s.innerHTML = rectsFromRows(S16[s.dataset.s16]);
+        });
+        root.querySelectorAll('svg[data-obj]').forEach((s) => {
+          s.setAttribute('viewBox', '0 0 16 16');
+          s.innerHTML = rectsFromRows(OBJ[s.dataset.obj]);
+        });
+      }
+
+      /* sprite animation loop */
+      let tick = 0;
+      setInterval(() => {
+        tick++;
+        document
+          .querySelectorAll('svg[data-anim="blink"]')
+          .forEach((s) => paintChick(s, tick % 18 === 0 ? 1 : 0));
+        document
+          .querySelectorAll('svg[data-anim="eat"]')
+          .forEach((s) => paintChick(s, tick % 4 < 2 ? 1 : 0));
+        document.querySelectorAll('svg[data-anim="work"]').forEach((s) => paintChick(s, tick % 2));
+      }, 180);
+
+      /* ================= canvas scene kit ================= */
+      const BAYER = [
+        [0, 8, 2, 10],
+        [12, 4, 14, 6],
+        [3, 11, 1, 9],
+        [15, 7, 13, 5],
+      ];
+      function rng(seed) {
+        let s = seed;
+        return () => (s = (s * 16807) % 2147483647) / 2147483647;
+      }
+      function kit(cv, w, h) {
+        cv.width = w;
+        cv.height = h;
+        const c = cv.getContext('2d');
+        c.imageSmoothingEnabled = false;
+        const k = {
+          c,
+          w,
+          h,
+          px(x, y, col) {
+            c.fillStyle = col;
+            c.fillRect(x | 0, y | 0, 1, 1);
+          },
+          rect(x, y, ww, hh, col) {
+            c.fillStyle = col;
+            c.fillRect(x | 0, y | 0, ww | 0, hh | 0);
+          },
+          grad(y0, y1, cols) {
+            for (let y = y0; y < y1; y++) {
+              const t = ((y - y0) / Math.max(1, y1 - y0 - 1)) * (cols.length - 1);
+              const i = Math.min(cols.length - 2, Math.floor(t));
+              const f = t - i;
+              for (let x = 0; x < w; x++)
+                k.px(x, y, f * 16 > BAYER[y % 4][x % 4] + 0.5 ? cols[i + 1] : cols[i]);
+            }
+          },
+          hills(base, amp, f, ph, col, rim, rnd) {
+            const tops = [];
+            for (let x = 0; x < w; x++) {
+              const t = Math.round(
+                base +
+                  amp * Math.sin(x * f + ph) +
+                  amp * 0.45 * Math.sin(x * f * 2.7 + ph * 1.9) +
+                  (rnd ? (rnd() < 0.08 ? -1 : 0) : 0),
+              );
+              tops.push(t);
+              k.rect(x, t, 1, h - t, col);
+              if (rim) k.px(x, t, rim);
+            }
+            return tops;
+          },
+          disc(cx, cy, r, col) {
+            for (let y = -r; y <= r; y++)
+              for (let x = -r; x <= r; x++)
+                if (x * x + y * y <= r * r + r * 0.6) k.px(cx + x, cy + y, col);
+          },
+          halo(cx, cy, r0, r1, col) {
+            for (let y = -r1; y <= r1; y++)
+              for (let x = -r1; x <= r1; x++) {
+                const d = Math.sqrt(x * x + y * y);
+                if (d <= r0 || d > r1) continue;
+                const f = 1 - (d - r0) / (r1 - r0);
+                if (f * 16 > BAYER[(cy + y) & 3][(cx + x) & 3] + 0.5 + 6) k.px(cx + x, cy + y, col);
+              }
+          },
+          sprite(rows, x0, y0, pal = P) {
+            rows.forEach((row, y) =>
+              [...row].forEach((ch, x) => {
+                if (ch !== '.' && pal[ch]) k.px(x0 + x, y0 + y, pal[ch]);
+              }),
+            );
+          },
+        };
+        return k;
+      }
+      function stars(k, n, maxY, col, seed, twinkle = 0) {
+        const r = rng(seed);
+        for (let i = 0; i < n; i++) {
+          const x = Math.floor(r() * k.w),
+            y = Math.floor(r() * maxY),
+            big = r() < 0.12,
+            on = (i + twinkle) % 7 !== 0;
+          if (!on) continue;
+          k.px(x, y, col);
+          if (big) {
+            k.px(x - 1, y, col + '99');
+            k.px(x + 1, y, col + '99');
+            k.px(x, y - 1, col + '99');
+            k.px(x, y + 1, col + '99');
+          }
+        }
+      }
+      function coop(k, x, y, day = false) {
+        const [wood, woodd, roof, roofd] = day
+          ? ['#d2513f', '#a93c30', '#7a2b28', '#5e201e']
+          : ['#5b3f3a', '#47302d', '#8a3b3b', '#6d2c2c'];
+        for (let r = 0; r < 7; r++)
+          k.rect(x + 6 - r, y - 18 + r, r * 2 + 2, 1, r % 2 ? roofd : roof);
+        k.rect(x, y - 11, 14, 11, wood);
+        for (let yy = y - 9; yy < y; yy += 3) k.rect(x, yy, 14, 1, woodd);
+        k.rect(x + 2, y - 9, 4, 4, '#ffc531');
+        k.rect(x + 3, y - 9, 1, 4, '#c97a00');
+        k.rect(x + 2, y - 7, 4, 1, '#c97a00');
+        k.rect(x + 9, y - 6, 3, 6, '#241d1c');
+        k.rect(x + 12, y - 1, 5, 1, woodd);
+        k.rect(x + 15, y, 4, 1, woodd);
+      }
+      function fence(k, y, col, colD, step = 8) {
+        k.rect(0, y, k.w, 1, col);
+        k.rect(0, y + 3, k.w, 1, colD);
+        for (let x = 2; x < k.w; x += step) {
+          k.rect(x, y - 2, 2, 8, col);
+          k.px(x + 1, y - 2, colD);
+        }
+      }
+      function grass(k, tops, col, seed) {
+        const r = rng(seed);
+        tops.forEach((t, x) => {
+          if (r() < 0.22) k.px(x, t - 1, col);
+          if (r() < 0.05) {
+            k.px(x, t - 2, col);
+          }
+        });
+      }
+      function flowers(k, tops, seed, cols) {
+        const r = rng(seed);
+        tops.forEach((t, x) => {
+          if (r() < 0.025) {
+            const c = cols[Math.floor(r() * cols.length)];
+            k.px(x, t + 2 + Math.floor(r() * 5), c);
+          }
+        });
+      }
+      function cloud(k, x, y, s, col, under) {
+        k.rect(x, y, 10 * s, 2 * s, col);
+        k.rect(x + 2 * s, y - 2 * s, 5 * s, 2 * s, col);
+        k.rect(x + 6 * s, y - 1 * s, 3 * s, 1 * s, col);
+        k.rect(x + s, y + 2 * s, 9 * s, s, under);
+      }
+
+      /* scene: hero night (4 layers) */
+      function heroNight(cvs, twinkle = 0) {
+        const W = 300,
+          H = 160;
+        const s = kit(cvs[0], W, H);
+        s.grad(0, H, [
+          '#0b0b0d',
+          '#0b0b0d',
+          '#0b0d24',
+          '#11143a',
+          '#191c4c',
+          '#262764',
+          '#3a3275',
+          '#55407f',
+        ]);
+        stars(s, 150, 80, '#fff3d6', 3, twinkle);
+        s.halo(232, 30, 8, 20, '#2a2d66');
+        s.halo(232, 30, 8, 14, '#3a3c7a');
+        s.disc(232, 30, 8, '#fff3d6');
+        s.disc(229, 28, 2, '#e6d6b0');
+        s.disc(236, 33, 1, '#e6d6b0');
+        s.px(234, 26, '#e6d6b0');
+        const a = kit(cvs[1], W, H);
+        a.hills(106, 6, 0.035, 1.2, '#232765', '#2d3277', rng(5));
+        a.grad(146, H, ['#232765', '#0b0b0d']);
+        const b = kit(cvs[2], W, H);
+        const tb = b.hills(122, 5, 0.05, 3.1, '#181b47', '#222659', rng(6));
+        coop(b, 52, tb[58] + 1);
+        b.rect(70, tb[70] - 1, 1, 1, '#ffc531');
+        b.grad(146, H, ['#181b47', '#0b0b0d']);
+        const c = kit(cvs[3], W, H);
+        const tc = c.hills(142, 3, 0.07, 0.4, '#0f1128', '#1b1e3f', rng(7));
+        grass(c, tc, '#1b1e3f', 9);
+        fence(c, 138, '#2a2a45', '#1d1d33', 9);
+        c.grad(148, H, ['#0f1128', '#0b0b0d']);
+      }
+      /* scene: dusk fence (3 layers) */
+      function duskFence(cvs) {
+        const W = 300,
+          H = 110;
+        const s = kit(cvs[0], W, H);
+        s.grad(0, H, [
+          '#1d1b46',
+          '#3a2a63',
+          '#6b3a72',
+          '#a8487a',
+          '#e2667a',
+          '#ff8f6b',
+          '#ffb36b',
+          '#ffd38a',
+        ]);
+        stars(s, 40, 30, '#fff3d6', 11);
+        s.disc(240, 70, 11, '#ffc531');
+        s.halo(240, 70, 11, 18, '#ffb36b');
+        const a = kit(cvs[1], W, H);
+        a.hills(72, 5, 0.04, 2, '#4b2f63', '#5b3a72', rng(12));
+        const b = kit(cvs[2], W, H);
+        const t = b.hills(88, 2, 0.06, 1, '#2a1f3d', '#3a2b52', rng(13));
+        grass(b, t, '#3a2b52', 4);
+        b.rect(0, 96, W, 14, '#1d1729');
+        fence(b, 84, '#e6d6b0', '#b59f7a', 12);
+      }
+      /* scene: sunrise CTA */
+      function sunrise(cvs) {
+        const W = 300,
+          H = 160;
+        const s = kit(cvs[0], W, H);
+        s.grad(0, H, [
+          '#2a6fdb',
+          '#3f8fea',
+          '#62acf2',
+          '#8fc8f5',
+          '#c4dff2',
+          '#ffd9a8',
+          '#ffc27a',
+          '#ffb066',
+        ]);
+        cloud(s, 14, 40, 2, '#ffffff', '#ffd6e7');
+        cloud(s, 236, 30, 2, '#ffffff', '#ffd6e7');
+        cloud(s, 262, 64, 1, '#ffffff', '#ffd6e7');
+        s.halo(150, 122, 16, 30, '#ffe08a');
+        s.disc(150, 122, 16, '#ffc531');
+        const a = kit(cvs[1], W, H);
+        a.hills(112, 7, 0.03, 0.8, '#7fcf5a', '#9be15d', rng(21));
+        const b = kit(cvs[2], W, H);
+        const t = b.hills(128, 4, 0.05, 2.2, '#3fb35c', '#58c96e', rng(22));
+        grass(b, t, '#58c96e', 23);
+        flowers(b, t, 24, ['#ff6fa0', '#ffffff', '#ffc531']);
+      }
+      /* small headers */
+      function mini(cv, kind) {
+        const W = 120,
+          H = 60,
+          k = kit(cv, W, H);
+        if (kind === 'night' || kind === 'og') {
+          k.grad(0, H, ['#0b0d24', '#11143a', '#1d2147', '#3a3275']);
+          stars(k, 40, 34, '#fff3d6', 31);
+          k.disc(96, 14, 5, '#fff3d6');
+          const t = k.hills(46, 3, 0.08, 1, '#181b47', '#222659');
+          if (kind === 'night') coop(k, 20, t[24] + 1);
+        }
+        if (kind === 'dusk') {
+          k.grad(0, H, ['#3a2a63', '#a8487a', '#ff8f6b', '#ffd38a']);
+          k.disc(84, 40, 7, '#ffc531');
+          k.hills(44, 3, 0.07, 2, '#4b2f63', '#5b3a72');
+          k.hills(52, 2, 0.1, 1, '#2a1f3d', '#3a2b52');
+          fence(k, 50, '#e6d6b0', '#b59f7a', 8);
+        }
+        if (kind === 'day') {
+          k.grad(0, H, ['#62acf2', '#8fc8f5', '#c4dff2', '#e8f4ff']);
+          cloud(k, 12, 14, 1, '#ffffff', '#ffd6e7');
+          cloud(k, 70, 9, 1, '#ffffff', '#ffd6e7');
+          k.hills(40, 4, 0.06, 0.5, '#9be15d', '#b8f07a');
+          const t = k.hills(49, 2, 0.1, 2, '#3fb35c', '#58c96e');
+          flowers(k, t, 5, ['#ff6fa0', '#ffffff', '#ffc531']);
+        }
+      }
+
+      /* ================= app demo ================= */
+      const CHATS = [
+        {
+          id: 'lru',
+          name: 'fix lru eviction',
+          pose: 'done',
+          dot: 'var(--live)',
+          status: 'PR #12 opened · 14/14',
+          cls: 'live',
+        },
+        {
+          id: 'cap',
+          name: 'add capitalize util',
+          pose: 'work',
+          dot: 'var(--yolk)',
+          status: 'rerunning tests in a clean box',
+          cls: '',
+        },
+        {
+          id: 'exp',
+          name: 'bump express to 5',
+          pose: 'wait',
+          dot: 'var(--wait)',
+          status: 'waiting for you: 2 tests fail',
+          cls: 'wait',
+        },
+        {
+          id: 'ask',
+          name: 'why is the cache slow?',
+          pose: 'sleep',
+          dot: 'var(--off)',
+          status: 'answered · ask mode · no edits',
+          cls: '',
+        },
+      ];
+      const eggs = (pass, fail = 0, wait = 0) => [
+        ...Array(pass).fill('pass'),
+        ...Array(fail).fill('fail'),
+        ...Array(wait).fill('wait'),
+      ];
+      const eggSvg = (t) => `<svg class="px" viewBox="0 0 10 12">${rectsFromRows(EGG[t])}</svg>`;
+      const carton = (list) => `<div class="carton">${list.map(eggSvg).join('')}</div>`;
+      const VIEW = {
+        lru: {
+          thread: `<div class="msg me">get() doesn't refresh recency, so hot keys get evicted. fix it and add a test</div>
+      <div class="log"><div><span class="k">read</span>src/cache.js</div><div><span class="k">grep</span>"evict" → 3 hits in 2 files</div><div><span class="k">edit</span>src/cache.js <span class="ok">+6</span> <span class="no">−2</span></div><div><span class="k">edit</span>test/cache.test.js <span class="ok">+18</span></div><div><span class="k">verify</span>fresh box, only the diff applied</div><div><span class="k"></span><span class="ok">npm test → 14 passed</span></div></div>
+      <div class="msg">get() now moves the key to the front before returning it. added a test that reads a key, fills the cache and checks the hot key survived.</div>`,
+          side: `<div class="tag"><span>changes</span><span>2 files</span></div><div class="files"><div><span>src/cache.js</span><span><span class="a">+6</span> <span class="d">−2</span></span></div><div><span>test/cache.test.js</span><span class="a">+18</span></div></div>
+      <div class="diff"><div class="m">-   return this.map.get(key);</div><div class="p">+   const v = this.map.get(key);</div><div class="p">+   this.map.delete(key);</div><div class="p">+   this.map.set(key, v);</div><div class="p">+   return v;</div></div>
+      <div class="tag" style="margin-top:6px"><span>tests</span><span class="ok">14/14</span></div>${carton(eggs(14))}
+      <div class="seal"><svg class="px" data-chick="done" width="40" height="40"></svg><div><b>verified in a clean box</b><span>23s · gemini-3.1-flash-lite</span></div></div>
+      <div class="act"><span class="pill ghost">commit</span><span class="pill light">view PR #12</span></div>`,
+        },
+        cap: {
+          thread: `<div class="msg me">add a capitalize(str) helper to src/text.js with tests</div><div class="log" id="streamLog"></div>`,
+          side: `<div class="tag"><span>changes</span><span>so far</span></div><div class="files"><div><span>src/text.js</span><span class="a">+7</span></div><div><span>test/text.test.js</span><span class="a">+12</span></div></div>
+      <div class="tag" style="margin-top:14px"><span>tests</span><span class="y">running</span></div><div id="liveCarton">${carton(eggs(0, 0, 14))}</div>
+      <div class="seal"><svg class="px" data-chick="work" data-anim="work" width="40" height="40"></svg><div><b>verifying</b><span>clean box, diff only</span></div></div>
+      <div class="act"><span class="pill ghost">stop</span></div>`,
+        },
+        exp: {
+          thread: `<div class="msg me">bump express to 5 and fix whatever breaks</div>
+      <div class="log"><div><span class="k">edit</span>package.json <span class="ok">+1</span> <span class="no">−1</span></div><div><span class="k">edit</span>src/server.js <span class="ok">+4</span> <span class="no">−3</span></div><div><span class="k">verify</span>fresh box, only the diff applied</div><div><span class="k"></span><span class="no">2 failed</span> · <span class="ok">12 passed</span></div></div>
+      <div class="msg">express 5 drops <code style="font-family:var(--mono)">req.param()</code>. i fixed the routes, but two tests rely on node 18's fetch quirks. want me to update those tests, or hold?</div>`,
+          side: `<div class="tag"><span>tests</span><span class="no">12/14</span></div>${carton(eggs(12, 2))}
+      <div class="seal"><svg class="px" data-chick="wait" width="40" height="40"></svg><div><b style="color:var(--wait)">needs you</b><span>nothing gets committed while tests fail</span></div></div>
+      <div class="act"><span class="pill ghost">hold</span><span class="pill light">update tests</span></div>`,
+        },
+        ask: {
+          thread: `<div class="msg me">why is the cache slow under load?</div>
+      <div class="log"><div><span class="k">read</span>src/cache.js</div><div><span class="k">grep</span>"JSON.stringify" → 4 hits</div><div><span class="k">mode</span>ask · read-only, no edits</div></div>
+      <div class="msg">every get() serialises the key with JSON.stringify, and keys are nested objects. at 10k req/s that's most of the time. hashing the key once on set() would fix it. switch to code mode and i'll do it.</div>`,
+          side: `<div class="tag"><span>changes</span><span>none</span></div><div style="flex:1;display:grid;place-items:center;text-align:center;gap:10px"><div><svg class="px" data-chick="sleep" width="88" height="88" style="margin:0 auto"></svg><div style="font-size:13px;color:var(--muted);margin-top:8px">ask mode never edits.<br />the box stays parked for follow-ups.</div></div></div>`,
+        },
+      };
+      let streamTimer;
+      function openChat(id) {
+        document
+          .querySelectorAll('.chat')
+          .forEach((c) => c.classList.toggle('on', c.dataset.id === id));
+        document.getElementById('thread').innerHTML = VIEW[id].thread;
+        document.getElementById('side').innerHTML = VIEW[id].side;
+        paintAll(document.getElementById('app'));
+        clearInterval(streamTimer);
+        if (id === 'cap') {
+          const lines = [
+            ['read', 'src/text.js'],
+            ['grep', '"export" → 6 hits'],
+            ['edit', 'src/text.js <span class="ok">+7</span>'],
+            ['edit', 'test/text.test.js <span class="ok">+12</span>'],
+            ['verify', 'fresh box, only the diff applied'],
+          ];
+          const log = document.getElementById('streamLog');
+          let i = 0,
+            e = 0;
+          streamTimer = setInterval(() => {
+            if (i < lines.length) {
+              log.insertAdjacentHTML(
+                'beforeend',
+                `<div><span class="k">${lines[i][0]}</span>${lines[i][1]}</div>`,
+              );
+              i++;
+              return;
+            }
+            const lc = document.getElementById('liveCarton');
+            if (!lc) return;
+            if (e < 14) {
+              e++;
+              lc.innerHTML = carton(eggs(e, 0, 14 - e));
+              return;
+            }
+            e = 0;
+            i = 0;
+            log.innerHTML = '';
+            lc.innerHTML = carton(eggs(0, 0, 14));
+          }, 420);
+        }
+      }
+      document.getElementById('chats').innerHTML = CHATS.map(
+        (c) =>
+          `<div class="chat" data-id="${c.id}"><div class="ava"><svg class="px" data-s16="${c.pose}" width="28" height="28"></svg><i class="dot" style="background:${c.dot}"></i></div><div style="min-width:0"><div class="n">${c.name}</div><div class="s ${c.cls}">${c.status}</div></div></div>`,
+      ).join('');
+      document
+        .querySelectorAll('.chat')
+        .forEach((c) => c.addEventListener('click', () => openChat(c.dataset.id)));
+
+      /* ================= statement (scroll reveal with inline sprites) ================= */
+      const words =
+        'pullo [chick:eat] eats bugs [obj:worm] for breakfast. it reads your repo [obj:nest] the way you would, works inside a sealed box [obj:crate] and won’t ship until your own tests [egg:pass] say so. then it drops the PR in your mailbox [obj:mail]';
+      document.getElementById('statement').innerHTML = words
+        .split(' ')
+        .map((w) => {
+          const m = w.match(/^\[(\w+):(\w+)\]$/);
+          if (!m) return `<span class="w">${w}</span>`;
+          if (m[1] === 'chick')
+            return `<span class="w"><svg class="px" data-chick="${m[2]}" data-anim="eat"></svg></span>`;
+          if (m[1] === 'egg')
+            return `<span class="w"><svg class="px" viewBox="0 0 10 12">${rectsFromRows(EGG[m[2]])}</svg></span>`;
+          return `<span class="w"><svg class="px" data-obj="${m[2]}"></svg></span>`;
+        })
+        .join(' ');
+
+      /* ================= fence walk ================= */
+      const STATIONS = [
+        ['nest', 'clone', 'cloned acme/shop'],
+        ['crate', 'sandbox', 'network cut. offline now'],
+        ['worm', 'agent', 'found the bug in src/cache.js'],
+        ['carton', 'verify', 'clean box: 14/14'],
+        ['mail', 'PR', 'PR #12 is in your mailbox'],
+      ];
+      const fenceEl = document.getElementById('fence');
+      STATIONS.forEach(([obj, lbl], i) =>
+        fenceEl.insertAdjacentHTML(
+          'beforeend',
+          `<div class="station" data-i="${i}" style="left:${10 + i * 20}%;bottom:40px"><svg class="px" data-obj="${obj}" width="88" height="88"></svg><span class="lbl">${lbl}</span></div>`,
+        ),
+      );
+      fenceEl.insertAdjacentHTML(
+        'beforeend',
+        `<svg class="px walker" id="walker" data-chick="idle" width="84" height="84" style="bottom:150px;left:10%"></svg><span class="speech" id="speech" style="bottom:250px;left:10%">cloned acme/shop</span>`,
+      );
+
+      /* ================= bento animations ================= */
+      const cartonEl = document.getElementById('carton');
+      let ce = 0;
+      setInterval(() => {
+        ce = (ce + 1) % 22;
+        const n = Math.min(14, ce);
+        cartonEl.innerHTML = eggs(n, 0, 14 - n)
+          .map(eggSvg)
+          .join('');
+      }, 260);
+      const wire = document.getElementById('wire'),
+        netchip = document.getElementById('netchip');
+      let nt = 0;
+      setInterval(() => {
+        nt = (nt + 1) % 40;
+        if (nt < 24) {
+          wire.style.opacity = 1;
+          wire.innerHTML = `<i style="left:${(nt * 4) % 96}%"></i><i style="left:${(nt * 4 + 48) % 96}%"></i>`;
+          netchip.textContent = 'network: on · installing deps';
+          netchip.style.color = 'var(--muted)';
+        } else {
+          wire.innerHTML = '';
+          wire.style.opacity = 0.15;
+          netchip.textContent = 'network: off · agent works offline';
+          netchip.style.color = 'var(--yolk-text)';
+        }
+      }, 120);
+      let rt = 0;
+      const ra = document.getElementById('raceA'),
+        rb = document.getElementById('raceB'),
+        rat = document.getElementById('raceAt'),
+        rbt = document.getElementById('raceBt');
+      setInterval(() => {
+        rt = (rt + 1) % 80;
+        const a = Math.min(55, rt * 0.9),
+          b = Math.min(1, rt * 0.9);
+        ra.style.width = (a / 55) * 100 + '%';
+        rb.style.width = (b / 55) * 100 + '%';
+        rat.textContent = Math.round(a) + 's';
+        rbt.textContent = (b >= 1 ? '~1' : b.toFixed(1)) + 's';
+      }, 80);
+      const tl = document.getElementById('tileLog');
+      const tlLines = [
+        '<span class="k">read</span>src/cache.js',
+        '<span class="k">grep</span>"evict" → 3 hits',
+        '<span class="k">edit</span>src/cache.js <span class="ok">+6</span> <span class="no">−2</span>',
+        '<span class="k">run</span>npm test',
+        '<span class="k"></span><span class="ok">14 passed</span>',
+        '<span class="k">reply</span>get() now refreshes recency<span class="caret"></span>',
+      ];
+      let ti = 0;
+      setInterval(() => {
+        ti = (ti + 1) % (tlLines.length + 4);
+        tl.innerHTML = tlLines
+          .slice(0, Math.min(ti, tlLines.length))
+          .map((l) => `<div>${l}</div>`)
+          .join('');
+      }, 520);
+      const ms = document.querySelectorAll('#models span');
+      let mi = 0;
+      setInterval(() => {
+        ms.forEach((m, i) => m.classList.toggle('on', i === mi));
+        mi = (mi + 1) % ms.length;
+      }, 900);
+
+      /* ================= big pixel numbers ================= */
+      const FONT = {
+        9: ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+        4: ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+        '%': ['11001', '11010', '00010', '00100', '01000', '01011', '10011'],
+      };
+      function bigText(cv, text, shadow) {
+        const cols = text.length * 6 - 1,
+          k = kit(cv, cols + 2, 9);
+        [...text].forEach((ch, i) =>
+          FONT[ch].forEach((row, y) =>
+            [...row].forEach((b, x) => {
+              if (b === '1') {
+                k.px(i * 6 + x + 1, y + 1, shadow);
+              }
+            }),
+          ),
+        );
+        [...text].forEach((ch, i) =>
+          FONT[ch].forEach((row, y) =>
+            [...row].forEach((b, x) => {
+              if (b === '1') {
+                const col = y < 2 ? '#ffe08a' : y < 5 ? '#ffc531' : '#e89b0c';
+                k.px(i * 6 + x, y, col);
+              }
+            }),
+          ),
+        );
+      }
+
+      /* ================= swatches ================= */
+      const BRAND = [
+        ['yolk-hi', '#ffe08a'],
+        ['yolk', '#ffc531'],
+        ['yolk-d', '#e89b0c'],
+        ['beak', '#ff7a1a'],
+        ['shell', '#fff3d6'],
+      ];
+      const SW = {
+        dark: [
+          ['ink', '#0b0b0d'],
+          ['surface', '#131316'],
+          ['surface-3', '#232328'],
+          ['fg', '#eeeef1'],
+          ...BRAND,
+          ['verified', '#3ddc84'],
+          ['needs you', '#ff9f1a'],
+          ['failed', '#ff5d5d'],
+          ['night', '#11143a'],
+          ['dusk', '#e2667a'],
+          ['meadow', '#3fb35c'],
+        ],
+        light: [
+          ['page', '#fbfaf7'],
+          ['surface', '#ffffff'],
+          ['surface-3', '#ebe9e3'],
+          ['fg', '#141417'],
+          ...BRAND,
+          ['verified', '#10a760'],
+          ['needs you', '#d97706'],
+          ['failed', '#dc2626'],
+          ['sky', '#94d1ff'],
+          ['yolk text', '#b97800'],
+          ['meadow', '#3fb35c'],
+        ],
+      };
+      const renderSwatches = (t) => {
+        document.getElementById('swatches').innerHTML = SW[t]
+          .map(([n, c]) => `<div><i style="background:${c}"></i><span>${n}<br />${c}</span></div>`)
+          .join('');
+      };
+
+      /* ================= boot ================= */
+      paintAll();
+      openChat('lru');
+      const heroCvs = [...document.querySelectorAll('#heroBand canvas')];
+      function heroDay(cvs) {
+        const W = 300,
+          H = 160,
+          PAGE = '#fbfaf7';
+        const s = kit(cvs[0], W, H);
+        s.grad(0, H, [
+          PAGE,
+          PAGE,
+          '#e6f4ff',
+          '#c9e9ff',
+          '#addcff',
+          '#94d1ff',
+          '#a3dcff',
+          '#c4ecff',
+        ]);
+        s.halo(232, 34, 9, 22, '#fff1c2');
+        s.halo(232, 34, 9, 15, '#ffe08a');
+        s.disc(232, 34, 9, '#ffc531');
+        s.disc(229, 31, 3, '#ffe08a');
+        cloud(s, 30, 52, 2, '#ffffff', '#ffd6e7');
+        cloud(s, 150, 40, 1, '#ffffff', '#ffd6e7');
+        cloud(s, 262, 70, 1, '#ffffff', '#ffd6e7');
+        const a = kit(cvs[1], W, H);
+        a.hills(106, 6, 0.035, 1.2, '#b6e27a', '#cdee98', rng(5));
+        a.grad(146, H, ['#b6e27a', PAGE]);
+        const b = kit(cvs[2], W, H);
+        const tb = b.hills(122, 5, 0.05, 3.1, '#7fcf5a', '#9be15d', rng(6));
+        flowers(b, tb, 8, ['#ffffff', '#ff6fa0']);
+        coop(b, 52, tb[58] + 1, true);
+        b.grad(146, H, ['#7fcf5a', PAGE]);
+        const c = kit(cvs[3], W, H);
+        const tc = c.hills(142, 3, 0.07, 0.4, '#3fb35c', '#58c96e', rng(7));
+        grass(c, tc, '#58c96e', 9);
+        flowers(c, tc, 10, ['#ff6fa0', '#ffffff', '#ffc531']);
+        fence(c, 138, '#fff3d6', '#d9c7a0', 9);
+        c.grad(148, H, ['#3fb35c', PAGE]);
+      }
+      let tw = 0,
+        theme = 'light';
+      function setTheme(t) {
+        theme = t;
+        document.documentElement.dataset.theme = t;
+        document
+          .querySelectorAll('#theme button')
+          .forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+        (t === 'light' ? heroDay : heroNight)(heroCvs);
+        bigText(document.getElementById('bignum'), '94%', t === 'light' ? '#f1d796' : '#4a3200');
+        renderSwatches(t);
+      }
+      document
+        .querySelectorAll('#theme button')
+        .forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.t)));
+      setTheme('light');
+      setInterval(() => {
+        if (theme !== 'dark') return;
+        tw++;
+        const s = kit(heroCvs[0], 300, 160);
+        s.grad(0, 160, [
+          '#0b0b0d',
+          '#0b0b0d',
+          '#0b0d24',
+          '#11143a',
+          '#191c4c',
+          '#262764',
+          '#3a3275',
+          '#55407f',
+        ]);
+        stars(s, 150, 80, '#fff3d6', 3, tw);
+        s.halo(232, 30, 8, 20, '#2a2d66');
+        s.halo(232, 30, 8, 14, '#3a3c7a');
+        s.disc(232, 30, 8, '#fff3d6');
+        s.disc(229, 28, 2, '#e6d6b0');
+        s.disc(236, 33, 1, '#e6d6b0');
+        s.px(234, 26, '#e6d6b0');
+      }, 900);
+      duskFence([...document.querySelectorAll('#fence canvas')]);
+      sunrise([...document.querySelectorAll('#cta canvas')]);
+      document.querySelectorAll('canvas[data-mini]').forEach((c) => mini(c, c.dataset.mini));
+      document.getElementById('bignum').style.aspectRatio = '18 / 9';
+      ['idle', 'done', 'work', 'eat'].forEach((pose, i) =>
+        document
+          .getElementById('cta')
+          .insertAdjacentHTML(
+            'beforeend',
+            `<svg class="px bob" data-chick="${pose}" ${pose === 'work' ? 'data-anim="work"' : pose === 'eat' ? 'data-anim="eat"' : ''} width="72" height="72" style="position:absolute;z-index:4;bottom:${46 + (i % 2) * 10}px;left:${18 + i * 20}%;animation-delay:${i * 0.3}s"></svg>`,
+          ),
+      );
+      paintAll(document.getElementById('cta'));
+
+      /* ================= scroll: parallax, statement, fence walk ================= */
+      const bands = [...document.querySelectorAll('.band')];
+      const wordsEls = [...document.querySelectorAll('#statement .w')];
+      const stationEls = [...document.querySelectorAll('.station')];
+      const walker = document.getElementById('walker'),
+        speech = document.getElementById('speech');
+      const POSES = ['egg', 'idle', 'work', 'work', 'done'];
+      let lastStep = -1;
+      function onScroll() {
+        const vh = innerHeight;
+        bands.forEach((b) => {
+          const r = b.getBoundingClientRect();
+          if (r.bottom < 0 || r.top > vh) return;
+          b.querySelectorAll('canvas.layer').forEach((c) => {
+            const k = +c.dataset.k || 0;
+            c.style.transform = `translateY(${(r.top - vh / 2) * k}px) scale(${1 + k})`;
+          });
+        });
+        const st = document.getElementById('statement').getBoundingClientRect();
+        const p = Math.min(1, Math.max(0, (vh * 0.85 - st.top) / (st.height + vh * 0.35)));
+        wordsEls.forEach((w, i) => w.classList.toggle('on', i / wordsEls.length < p));
+        const fr = fenceEl.getBoundingClientRect();
+        const fp = Math.min(1, Math.max(0, (vh * 0.8 - fr.top) / (fr.height + vh * 0.2)));
+        const x = 10 + fp * 80;
+        walker.style.left = x + '%';
+        speech.style.left = x + '%';
+        const step = Math.min(4, Math.round(fp * 4));
+        stationEls.forEach((s, i) => s.classList.toggle('on', i <= step));
+        if (step !== lastStep) {
+          lastStep = step;
+          walker.dataset.chick = POSES[step];
+          paintChick(walker);
+          speech.textContent = STATIONS[step][2];
+        }
+      }
+      addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,328 @@
+export const PAL: Record<string, string> = {
+  H: '#ffe08a',
+  Y: '#ffc531',
+  S: '#e89b0c',
+  D: '#c97a00',
+  O: '#ff7a1a',
+  o: '#d9560b',
+  K: '#141417',
+  W: '#ffffff',
+  B: '#ff9d7a',
+  G: '#4a4a55',
+  g: '#6a6a78',
+  T: '#2f2f37',
+  L: '#ffc531',
+  C: '#7cc8ff',
+  E: '#fff3d6',
+  e: '#e6d6b0',
+  M: '#ff6fa0',
+  m: '#d94f82',
+  R: '#2fbf6e',
+  X: '#ff5d5d',
+  A: '#ff9f1a',
+  Z: '#c9c9d6',
+  n: '#8a5a2b',
+  N: '#b07a3f',
+  b: '#7a5230',
+  w: '#a8743f',
+  k: '#6b707a',
+  U: '#5a7bd6',
+  u: '#3f5bb0',
+  V: '#c9ccd3',
+};
+
+export type Grid = readonly string[];
+
+const idle: Grid = [
+  '................',
+  '.......YY.......',
+  '......YY........',
+  '.....YYYYYY.....',
+  '....YYYYYYYY....',
+  '...HYYYYYYYYY...',
+  '...YYKYYYYKYY...',
+  '...YYKYYYYKYS...',
+  '..YYYYYOOYYYYS..',
+  '..YBYYYooYYYBS..',
+  '..YSYYYYYYYYSD..',
+  '..YSSYYYYYYSSD..',
+  '...YYYYYYYYYS...',
+  '....SSSSSSSS....',
+  '.....O....O.....',
+  '....OO....OO....',
+];
+
+function patch(base: Grid, rows: Record<number, string>): Grid {
+  return base.map((r, i) => rows[i] ?? r);
+}
+
+export const S16 = {
+  head: [
+    '................',
+    '.......YY.......',
+    '......YY........',
+    '.....YYYYYY.....',
+    '....YYYYYYYY....',
+    '...HYYYYYYYYY...',
+    '..HYYKYYYYKYYY..',
+    '..YYYKYYYYKYYS..',
+    '..YBYYYOOYYYBS..',
+    '..YYYYYooYYYYS..',
+    '...YYYYYYYYYS...',
+    '....SSSSSSSS....',
+    '................',
+  ],
+  tile: [
+    'KKKKKKKKKKKKKKKK',
+    'KKKKKKKYYKKKKKKK',
+    'KKKKKKYYKKKKKKKK',
+    'KKKKKYYYYYYKKKKK',
+    'KKKKYYYYYYYYKKKK',
+    'KKKHYYYYYYYYYKKK',
+    'KKHYYKYYYYKYYYKK',
+    'KKYYYKYYYYKYYSKK',
+    'KKYBYYYOOYYYBSKK',
+    'KKYYYYYooYYYYSKK',
+    'KKKYYYYYYYYYSKKK',
+    'KKKKSSSSSSSSKKKK',
+    'KKKKKOKKKKOKKKKK',
+    'KKKKOOKKKKOOKKKK',
+    'KKKKKKKKKKKKKKKK',
+    'KKKKKKKKKKKKKKKK',
+  ],
+  egg: [
+    '................',
+    '................',
+    '.......YY.......',
+    '......YY........',
+    '.....YYYYYY.....',
+    '....YYYYYYYY....',
+    '...YYKYYYYKYY...',
+    '...YYKYYYYKYY...',
+    '...YYYYOOYYYY...',
+    '..EYEYYYYYYEYE..',
+    '..EEEEEEEEEEEE..',
+    '..EEEEEEEEEEee..',
+    '..EEEEEEEEEEee..',
+    '...EEEEEEEEee...',
+    '....eeeeeeee....',
+    '................',
+  ],
+  idle,
+  done: patch(idle, {
+    0: '.............R..',
+    1: '.......YY...R...',
+    2: '......YY...R....',
+    6: '...YYKYYYYKYY...',
+    7: '...YKYKYYKYKYS..',
+  }),
+  wait: patch(idle, {
+    0: '..............A.',
+    1: '.......YY.....A.',
+    2: '......YY......A.',
+    4: '....YYYYYYYY..A.',
+    5: '...KKYYYYYKKY...',
+  }),
+  sleep: patch(idle, {
+    0: '...........Z.ZZ.',
+    1: '.......YY...Z.Z.',
+    2: '......YY...Z..Z.',
+    6: '...YYYYYYYYYY...',
+    7: '...YKKYYYYKKYS..',
+  }),
+  work: patch(idle, {
+    6: '...YYYYYYYYYY...',
+    10: '..YSGGGGGGGGSD..',
+    11: '..YSGLLLLLLGSD..',
+    12: '...YGLLLLLLGS...',
+    13: '..TTTTTTTTTTTT..',
+  }),
+} satisfies Record<string, Grid>;
+
+export type SmallSprite = keyof typeof S16;
+
+export const PROPS = {
+  crate: [
+    '................',
+    '................',
+    '..wwwwwwwwwwww..',
+    '..wbbbbbbbbbbw..',
+    '..wwwwwwwwwwww..',
+    '..wbwwwwwwwwbw..',
+    '..wbwwwVVwwwbw..',
+    '..wbwwVkkVwwbw..',
+    '..wbwwVVVVwwbw..',
+    '..wbwwVkVVwwbw..',
+    '..wbwwVVVVwwbw..',
+    '..wwwwwwwwwwww..',
+    '..wbbbbbbbbbbw..',
+    '..wwwwwwwwwwww..',
+    '................',
+    '................',
+  ],
+  nest: [
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '.....EE...EE....',
+    '....EEEE.EEeE...',
+    '....EEeE.EEeE...',
+    '..nNnNnNnNnNnN..',
+    '.NnNnNnNnNnNnNn.',
+    '..NnNnNnNnNnNn..',
+    '...nNnNnNnNnN...',
+    '................',
+    '................',
+    '................',
+  ],
+  mail: [
+    '................',
+    '.........kRR....',
+    '.........kRRR...',
+    '.........k......',
+    '..UUUUUU.k......',
+    '.UuuuuuUUk......',
+    '.UuKKKKuUk......',
+    '.UuuuuuuUk......',
+    '.UUUUUUUUU......',
+    '.....b..........',
+    '.....b..........',
+    '.....b..........',
+    '.....b..........',
+    '.....b..........',
+    '....bbb.........',
+    '................',
+  ],
+  carton: [
+    '................',
+    '................',
+    '................',
+    '................',
+    '....EEE..EEE....',
+    '...EEEEeEEEEe...',
+    '...EEEEeEEEEe...',
+    '..NNNNNNNNNNNN..',
+    '..NnNnNnNnNnNn..',
+    '..NNNNNNNNNNNN..',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  shell: [
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '....E.E..E.E....',
+    '...EeEEeEEeEE...',
+    '..EEEEEEEEEEeE..',
+    '..EEEEEEEEEEeE..',
+    '..EEEEEEEEEeeE..',
+    '...EEEEEEEeeE...',
+    '....eeeeeeee....',
+    '................',
+    '..e.........e...',
+    '................',
+    '................',
+  ],
+  worm: [
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+    '.........MK.....',
+    '........MMM.....',
+    '.......m........',
+    '......M.........',
+    '.....m..........',
+    '....M...........',
+    '...mM...........',
+    '................',
+    '................',
+    '................',
+  ],
+} satisfies Record<string, Grid>;
+
+export type PropName = keyof typeof PROPS;
+
+export const EGGS = {
+  pass: [
+    '...EEEE...',
+    '..EEEEEE..',
+    '.EEEEEEEE.',
+    '.EEEEEERE.',
+    'EEEEEERREe',
+    'EERREREEEe',
+    'EEERRREEEe',
+    '.EEERREEe.',
+    '.EEEEEEEe.',
+    '..eEEEEe..',
+    '...eeee...',
+    '..........',
+  ],
+  fail: [
+    '...EEEE...',
+    '..EEEEEE..',
+    '.EEEEXEEE.',
+    '.EEEXEEEE.',
+    'EEEEEXEEEe',
+    'EEEEXXEEEe',
+    'EEEXEEXEEe',
+    '.EEEEEEEe.',
+    '.EEEEEEEe.',
+    '..eEEEEe..',
+    '...eeee...',
+    '..........',
+  ],
+  wait: [
+    '...EEEE...',
+    '..EEEEEE..',
+    '.EEEEEEEE.',
+    '.EEEEEEEE.',
+    'EEEEEEEEEe',
+    'EEEEEEEEEe',
+    'EEEEEEEEEe',
+    '.EEEEEEEe.',
+    '.EEEEEEEe.',
+    '..eEEEEe..',
+    '...eeee...',
+    '..........',
+  ],
+} satisfies Record<string, Grid>;
+
+export type EggState = keyof typeof EGGS;
+
+export const PIXEL_FONT: Record<string, Grid> = {
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  '%': ['11001', '11010', '00010', '00100', '01000', '01011', '10011'],
+};
+
+export type Rect = { x: number; y: number; w: number; fill: string };
+
+/** Merge horizontal runs of one colour so a 24×24 sprite is ~120 rects, not ~400. */
+export function toRects(rows: Grid): Rect[] {
+  const out: Rect[] = [];
+  rows.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const c = row[x]!;
+      let end = x + 1;
+      while (end < row.length && row[end] === c) end++;
+      const fill = PAL[c];
+      if (c !== '.' && fill) out.push({ x, y, w: end - x, fill });
+      x = end;
+    }
+  });
+  return out;
+}
