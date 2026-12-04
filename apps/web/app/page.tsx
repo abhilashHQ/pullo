@@ -11,6 +11,7 @@ import {
 } from '@/components/landing/bento-anims';
 import { DemoApp } from '@/components/landing/demo-app';
 import { FenceWalk } from '@/components/landing/fence-walk';
+import { MeadowBackdrop } from '@/components/landing/meadow-backdrop';
 import { Statement } from '@/components/landing/statement';
 import { Logo } from '@/components/logo';
 import { AnimatedChick } from '@/components/pixel/animated-chick';
@@ -210,7 +211,7 @@ export default function Landing() {
       </header>
 
       <section className="relative mt-6 h-[760px] lg:h-[900px]">
-        <Scene light="hero-day" dark="hero-night" parallax className="absolute inset-0" />
+        <MeadowBackdrop className="absolute inset-0" />
         <div className="absolute top-[150px] left-1/2 z-[4] w-[min(1120px,calc(100%-32px))] -translate-x-1/2 lg:top-[230px]">
           <DemoApp />
         </div>

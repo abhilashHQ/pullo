@@ -105,10 +105,18 @@ Backgrounds are pixel scenes drawn on canvas at low resolution (300×160, 300×1
 
 | scene                       | where                         | light / dark                         |
 | --------------------------- | ----------------------------- | ------------------------------------ |
-| `hero`                      | landing hero band             | day meadow + red barn / night + moon |
+| `hero`                      | login (landing uses painted)  | day meadow + red barn / night + moon |
 | `dusk`                      | the fence walk                | same in both                         |
 | `sunrise`                   | closing CTA                   | same in both                         |
 | `night`, `dusk`, `day` mini | plan headers, login, new chat | fixed per use                        |
+
+The landing hero is the one exception: a painted meadow, not a pixel scene.
+`components/landing/meadow-backdrop.tsx` renders `assets/bg/meadow-day.webp` (light) and
+`meadow-night.webp` (dark) through next/image, swapped by CSS on `data-theme`
+(`.only-light` / `.only-dark`). It fades into the page at the top and bottom with a mask and has
+no parallax. Pixel scenes stay everywhere else. Don't add more painted backgrounds without
+updating this section. The license on the source images (a Figma community file) is unconfirmed,
+so check it before the repo goes public.
 
 Respect `prefers-reduced-motion`: no parallax, no sprite animation, no twinkle.
 
