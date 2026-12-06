@@ -59,6 +59,10 @@ services:
       <<: *llm
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       REDIS_URL: redis://redis:6379
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY_PATH: ${GITHUB_APP_ID:+/run/secrets/github-app}
+    secrets:
+      - github-app
     depends_on:
       redis:
         condition: service_healthy

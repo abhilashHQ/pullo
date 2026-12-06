@@ -64,7 +64,7 @@ async function finish(runId: string, outcome: CompleteRunInput) {
 }
 
 async function turn(sessionId: string, message: string) {
-  const added = await addTurn(db, sessionId, message);
+  const added = await addTurn(db, sessionId, message, 'auto');
   if (!added.ok) throw new Error('turn refused');
   return added.run;
 }
@@ -74,7 +74,11 @@ const deps = () => ({ db, allowFileRepos: true });
 describe('publishSession', () => {
   it('pushes the saved commits with their messages, and remembers each sha', async () => {
     const { bare, url, diff } = await repo();
-    const { session, run } = await createSession(db, { repoUrl: url, message: 'Make a two' });
+    const { session, run } = await createSession(db, {
+      mode: 'auto',
+      repoUrl: url,
+      message: 'Make a two',
+    });
     await finish(run.id, { status: 'succeeded', diff: await diff('export const a = 2;\n') });
     await createCommit(db, { sessionId: session.id, turn: 1, message: 'Set a to 2' });
 
@@ -105,7 +109,11 @@ describe('publishSession', () => {
 
   it('pushes nothing while no commit is waiting, even if turns changed files', async () => {
     const { bare, url, diff } = await repo();
-    const { session, run } = await createSession(db, { repoUrl: url, message: 'Not yet' });
+    const { session, run } = await createSession(db, {
+      mode: 'auto',
+      repoUrl: url,
+      message: 'Not yet',
+    });
     await finish(run.id, { status: 'succeeded', diff: await diff('export const a = 2;\n') });
 
     expect(await publishSession(deps(), session.id)).toBeNull();
@@ -114,7 +122,11 @@ describe('publishSession', () => {
 
   it('continues a branch pushed before commits existed, from the turn it last pushed', async () => {
     const { bare, url, diff } = await repo();
-    const { session, run } = await createSession(db, { repoUrl: url, message: 'Old chat' });
+    const { session, run } = await createSession(db, {
+      mode: 'auto',
+      repoUrl: url,
+      message: 'Old chat',
+    });
     const two = await diff('export const a = 2;\n');
     await finish(run.id, { status: 'succeeded', diff: two });
     const branch = 'pullo/old-chat-1';
@@ -143,7 +155,7 @@ describe('publishSession', () => {
 
   it('refuses repositories that are not on GitHub', async () => {
     const { url, diff } = await repo();
-    const { session, run } = await createSession(db, { repoUrl: url, message: 'x' });
+    const { session, run } = await createSession(db, { mode: 'auto', repoUrl: url, message: 'x' });
     await finish(run.id, { status: 'succeeded', diff: await diff('export const a = 2;\n') });
     await createCommit(db, { sessionId: session.id, turn: 1, message: 'x' });
 

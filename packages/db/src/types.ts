@@ -1,6 +1,6 @@
 import type { Finding } from '@pullo/checks';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import type { commits, runEvents, runs, schema, sessions } from './schema.ts';
+import type { approvals, commits, runEvents, runs, schema, sessions } from './schema.ts';
 
 export type Schema = typeof schema;
 export type Db = PgDatabase<PgQueryResultHKT, Schema>;
@@ -36,13 +36,28 @@ export type CompleteRunInput = Partial<RunUsage> & {
   failureDetail?: string;
   timings?: PhaseTiming[];
   checks?: Finding[];
+  verify?: VerifyResult;
+};
+
+export type VerifyResult = {
+  command: string;
+  exitCode: number;
+  ms: number;
+  clean: boolean;
+  passed?: number;
+  failed?: number;
+  skipped?: number;
 };
 
 export type PhaseTiming = { phase: string; ms: number };
 
 export type PublishState = 'queued' | 'pushing' | 'pushed' | 'failed';
 
-export type RunMode = 'code' | 'ask';
+export type RunMode = 'plan' | 'confirm' | 'edits' | 'auto';
+
+export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired';
+
+export type Settings = { provider?: string; model?: string };
 
 export type RunEvent = typeof runEvents.$inferSelect;
 export type RunEventType = RunEvent['type'];
@@ -63,7 +78,7 @@ export type ListRunEventsOptions = {
 export type Session = typeof sessions.$inferSelect;
 
 export type CreateSessionInput = {
-  repoUrl: string;
+  repoUrl?: string;
   message: string;
   baseRef?: string;
   testCommand?: string;
@@ -77,6 +92,8 @@ export type SessionSummary = Session & {
 };
 
 export type Commit = typeof commits.$inferSelect;
+
+export type Approval = typeof approvals.$inferSelect;
 
 export type SessionWithTurns = Session & { turns: Run[]; commits: Commit[] };
 

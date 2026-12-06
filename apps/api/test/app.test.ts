@@ -232,7 +232,7 @@ describe('sessions', () => {
     expect(next).toMatchObject({ status: 201, body: { run: { turn: 2, task: 'Now fix it' } } });
     expect(queued).toEqual([run!.id, next.body.run!.id]);
 
-    expect(next.body.run).toMatchObject({ mode: 'code' });
+    expect(next.body.run).toMatchObject({ mode: 'confirm' });
 
     const full = await api(`/sessions/${session!.id}`);
     expect((full.body.session!.turns as ApiRun[]).map((t) => [t.turn, t.status])).toEqual([
@@ -254,6 +254,24 @@ describe('sessions', () => {
     ]);
   });
 
+  it("refuses approval modes the Codex engine can't enforce, and defaults it to auto", async () => {
+    const codex = { ...start, config: { engine: 'codex' } };
+    const refused = await post('/sessions', { ...codex, mode: 'confirm' });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ error: 'mode_unsupported' });
+
+    const res = await post('/sessions', codex);
+    expect(res.status).toBe(201);
+    expect(res.body.run).toMatchObject({ mode: 'auto' });
+    await finish(res.body.run!.id);
+    const id = res.body.session!.id;
+    expect((await post(`/sessions/${id}/messages`, { message: 'go', mode: 'edits' })).status).toBe(
+      400,
+    );
+    const next = await post(`/sessions/${id}/messages`, { message: 'go' });
+    expect(next.body.run).toMatchObject({ mode: 'auto' });
+  });
+
   it('validates input and reports unknown sessions', async () => {
     expect((await post('/sessions', { ...start, message: '  ' })).status).toBe(400);
     expect((await post('/sessions', { repoUrl: valid.repoUrl })).status).toBe(400);
@@ -262,7 +280,7 @@ describe('sessions', () => {
     expect((await post(`/sessions/${unknown}/messages`, { message: 'hi' })).status).toBe(404);
     expect((await post(`/sessions/${unknown}/messages`, {})).status).toBe(400);
     expect(
-      (await post(`/sessions/${unknown}/messages`, { message: 'hi', mode: 'plan' })).status,
+      (await post(`/sessions/${unknown}/messages`, { message: 'hi', mode: 'yolo' })).status,
     ).toBe(400);
   });
 

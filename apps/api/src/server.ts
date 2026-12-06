@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { createDb } from '@pullo/db';
+import { githubApp } from '@pullo/github';
 import { createProvider, loadLLMConfig } from '@pullo/llm';
 import {
   createPublishQueue,
@@ -23,8 +25,17 @@ const ok = (p: Promise<unknown>) =>
     () => false,
   );
 
+const github =
+  env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY_PATH
+    ? githubApp({
+        appId: env.GITHUB_APP_ID,
+        privateKey: readFileSync(env.GITHUB_APP_PRIVATE_KEY_PATH, 'utf8'),
+      })
+    : undefined;
+
 const app = createApp({
   db,
+  ...(github ? { github } : {}),
   enqueue: (runId) => enqueueRun(queue, runId),
   enqueuePublish: (job) => enqueuePublish(publishQueue, job),
   createLLM: (config) =>

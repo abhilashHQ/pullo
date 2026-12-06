@@ -1,4 +1,5 @@
-import { LogOut, UserRound } from 'lucide-react';
+import { LogOut, Settings, UserRound } from 'lucide-react';
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { logoutAction } from '@/app/login/actions';
 import { listSessions } from '@/lib/api';
@@ -37,7 +38,7 @@ async function SessionList() {
               key={s.id}
               href={`/sessions/${s.id}`}
               title={s.title}
-              repo={repoName(s.repoUrl).split('/').at(-1) ?? ''}
+              repo={s.repoUrl ? (repoName(s.repoUrl).split('/').at(-1) ?? '') : ''}
               when={ago(s.updatedAt)}
               status={s.lastStatus}
             />
@@ -69,6 +70,14 @@ function Account() {
           <span className="block text-[13px] leading-4 font-medium">Owner</span>
           <span className="block text-[11px] text-faint">Signed in</span>
         </span>
+        <Link
+          href="/settings"
+          title="Settings"
+          aria-label="Settings"
+          className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
+        >
+          <Settings className="size-4" />
+        </Link>
         <button
           title="Sign out"
           aria-label="Sign out"

@@ -5,6 +5,7 @@ export {
   type GitHubApp,
   type GitHubAppConfig,
   type Identity,
+  type InstalledRepo,
   type NewPullRequest,
   type PullRequest,
 } from './app.ts';

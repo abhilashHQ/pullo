@@ -17,6 +17,7 @@ beforeEach(async () => {
 
 async function chat(diff = 'diff --git a/a b/a\n', status: 'succeeded' | 'failed' = 'succeeded') {
   const { session, run } = await createSession(db, {
+    mode: 'auto',
     repoUrl,
     message: 'Fix the cache',
     testCommand: 'npm test',

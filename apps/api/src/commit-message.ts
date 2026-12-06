@@ -78,7 +78,7 @@ export async function draftCommitMessage(
 
   const since = session.commits.at(-1)?.turn ?? 0;
   const asked = session.turns
-    .filter((t) => t.turn! > since && t.mode !== 'ask')
+    .filter((t) => t.turn! > since && t.mode !== 'plan')
     .map((t) => `- ${t.task}`)
     .join('\n');
   try {

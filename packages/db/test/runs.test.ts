@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApproval, getApproval } from '../src/approvals.ts';
 import {
   cancelRun,
   claimRun,
@@ -62,6 +63,17 @@ describe('claimRun', () => {
     await claimRun(db, run.id, 'worker-a');
     expect(await claimRun(db, run.id, 'worker-b')).toBe(2);
     expect((await getRun(db, run.id))?.workerId).toBe('worker-b');
+  });
+
+  it('expires approvals left pending by the attempt that died', async () => {
+    const run = await createRun(db, input);
+    await claimRun(db, run.id, 'worker-a');
+    const call = { runId: run.id, callId: 'c', tool: 'write_file', args: {} };
+    const stale = await createApproval(db, { ...call, attempt: 1 });
+    await claimRun(db, run.id, 'worker-b');
+    const live = await createApproval(db, { ...call, attempt: 2 });
+    expect((await getApproval(db, stale.id))?.status).toBe('expired');
+    expect((await getApproval(db, live.id))?.status).toBe('pending');
   });
 
   it('never hands out the same attempt twice, even concurrently', async () => {

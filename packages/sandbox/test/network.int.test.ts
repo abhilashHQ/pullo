@@ -34,6 +34,28 @@ describe('setup network', () => {
     }
   });
 
+  it('can rejoin the network after setup and leave it again', async () => {
+    const box = await createSandbox({ image, network: 'bridge' });
+    try {
+      await box.disconnectNetwork();
+      await box.connectNetwork();
+      expect((await box.exec(reach, { timeoutMs: 30_000 })).stdout).toBe('200\n');
+      await box.disconnectNetwork();
+      expect((await box.exec(reach, { timeoutMs: 20_000 })).exitCode).toBe(7);
+    } finally {
+      await box.destroy();
+    }
+  });
+
+  it('refuses to connect a sandbox created offline', async () => {
+    const box = await createSandbox({ image });
+    try {
+      await expect(box.connectNetwork()).rejects.toThrow(/without a network/);
+    } finally {
+      await box.destroy();
+    }
+  });
+
   it('can disconnect twice without failing', async () => {
     const box = await createSandbox({ image, network: 'bridge' });
     try {

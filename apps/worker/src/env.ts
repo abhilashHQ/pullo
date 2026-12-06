@@ -23,6 +23,8 @@ const envSchema = z.object({
     .int()
     .min(1000)
     .default(10 * 60_000),
+  CODEX_AUTH_PATH: z.string().default(join(homedir(), '.codex', 'auth.json')),
+  CODEX_MODEL: z.string().min(1).optional(),
   GITHUB_APP_ID: z.string().optional(),
   GITHUB_APP_PRIVATE_KEY_PATH: z.string().optional(),
 });

@@ -1,4 +1,5 @@
 ARG BUN_VERSION=1.3.6
+ARG CODEX_VERSION=0.172.0
 
 FROM oven/bun:${BUN_VERSION}-slim AS bun
 
@@ -26,6 +27,11 @@ RUN export COREPACK_HOME=/opt/corepack \
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s bun /usr/local/bin/bunx && bun --version >/dev/null
+
+ARG CODEX_VERSION
+RUN npm install -g --no-audit --no-fund @openai/codex@${CODEX_VERSION} \
+  && codex --version >/dev/null \
+  && npm cache clean --force
 
 COPY --chmod=755 pullo-init.sh /usr/local/bin/pullo-init
 ENV COREPACK_HOME=/tmp/corepack

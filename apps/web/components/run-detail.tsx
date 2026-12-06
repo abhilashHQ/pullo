@@ -43,7 +43,7 @@ export async function RunDetail({ params }: { params: Promise<{ id: string }> })
             {run.task}
           </h1>
           <p className="mt-1 font-mono text-xs break-all text-muted sm:text-sm">
-            {repoName(run.repoUrl)} · {run.testCommand}
+            {run.repoUrl ? repoName(run.repoUrl) : 'no repo'} · {run.testCommand}
             {run.config.model ? ` · ${run.config.model}` : ''}
           </p>
         </div>

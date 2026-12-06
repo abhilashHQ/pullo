@@ -4,11 +4,15 @@ import {
   cancelRun,
   createRun,
   createSession,
+  decideApproval,
+  getApproval,
   getRun,
   commitRefusal,
   createCommit,
   getSession,
+  getSettings,
   pullRequestRefusal,
+  saveSettings,
   setPublishState,
   listRunEvents,
   listRuns,
@@ -19,18 +23,33 @@ import { ZodError } from 'zod';
 import {
   commitBody,
   createRunBody,
+  decisionBody,
   createSessionBody,
   definedOnly,
   listEventsQuery,
   listRunsQuery,
   listSessionsQuery,
+  repoParams,
   runIdParam,
+  settingsBody,
   sendMessageBody,
   streamQuery,
 } from './schemas.ts';
 import { draftCommitMessage } from './commit-message.ts';
 import { parseCursor, streamRun } from './stream.ts';
 import type { AppDeps } from './types.ts';
+import { GitHubError } from '@pullo/github';
+
+const APPROVAL_MODES = new Set(['confirm', 'edits']);
+const codexRefusal = {
+  error: 'mode_unsupported',
+  message: "the Codex engine can't stop for approvals; use plan or auto",
+};
+
+const configFrom = ({ provider, model }: { provider?: string; model?: string }) => ({
+  ...(provider === 'codex' ? { engine: 'codex' } : provider ? { provider } : {}),
+  ...(model ? { model } : {}),
+});
 
 const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
   if (err instanceof ZodError) {
@@ -178,12 +197,65 @@ export function createApp(deps: AppDeps): Express {
 
   app.post('/sessions', async (req, res) => {
     const body = createSessionBody.parse(req.body);
-    const { session, run } = await createSession(deps.db, definedOnly(body));
+    const config =
+      Object.keys(body.config).length > 0 ? body.config : configFrom(await getSettings(deps.db));
+    const codex = 'engine' in config && config.engine === 'codex';
+    const mode = body.mode ?? (codex ? 'auto' : undefined);
+    if (codex && mode && APPROVAL_MODES.has(mode)) {
+      res.status(400).json(codexRefusal);
+      return;
+    }
+    const { session, run } = await createSession(deps.db, definedOnly({ ...body, config, mode }));
     if (!(await enqueueOr503(run.id))) {
       res.status(503).json({ error: 'queue_unavailable', session, run });
       return;
     }
     res.status(201).location(`/sessions/${session.id}`).json({ session, run });
+  });
+
+  app.get('/settings', async (_req, res) => {
+    res.json({ settings: await getSettings(deps.db) });
+  });
+
+  app.put('/settings', async (req, res) => {
+    const body = definedOnly(settingsBody.parse(req.body));
+    res.json({ settings: await saveSettings(deps.db, body) });
+  });
+
+  const github = (res: express.Response) => {
+    if (deps.github) return deps.github;
+    res.status(501).json({
+      error: 'github_not_configured',
+      message: 'set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY_PATH for the api',
+    });
+    return null;
+  };
+
+  const githubFailed = (res: express.Response, err: unknown) => {
+    if (!(err instanceof GitHubError)) throw err;
+    res.status(502).json({ error: 'github_failed', message: err.message });
+  };
+
+  app.get('/github/repos', async (_req, res) => {
+    const gh = github(res);
+    if (!gh) return;
+    try {
+      const [repos, installUrl] = await Promise.all([gh.listRepos(), gh.installUrl()]);
+      res.json({ repos, installUrl });
+    } catch (err) {
+      githubFailed(res, err);
+    }
+  });
+
+  app.get('/github/repos/:owner/:repo/branches', async (req, res) => {
+    const { owner, repo } = repoParams.parse(req.params);
+    const gh = github(res);
+    if (!gh) return;
+    try {
+      res.json({ branches: await gh.listBranches({ owner, repo }) });
+    } catch (err) {
+      githubFailed(res, err);
+    }
   });
 
   app.get('/sessions', async (req, res) => {
@@ -262,9 +334,37 @@ export function createApp(deps: AppDeps): Express {
     res.status(202).json({ session: { ...session, publishState: 'queued' } });
   });
 
+  app.post('/approvals/:id', async (req, res) => {
+    const { id } = runIdParam.parse(req.params);
+    const { decision } = decisionBody.parse(req.body);
+    const approval = await decideApproval(
+      deps.db,
+      id,
+      decision === 'deny' ? 'denied' : 'allowed',
+      decision === 'allow_turn',
+    );
+    if (approval) {
+      res.json({ approval });
+      return;
+    }
+    const existing = await getApproval(deps.db, id);
+    res
+      .status(existing ? 409 : 404)
+      .json(
+        existing ? { error: 'already_decided', status: existing.status } : { error: 'not_found' },
+      );
+  });
+
   app.post('/sessions/:id/messages', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
-    const { message, mode } = sendMessageBody.parse(req.body);
+    const { message, mode: asked } = sendMessageBody.parse(req.body);
+    const session = await getSession(deps.db, id);
+    const codex = session?.config.engine === 'codex';
+    const mode = asked ?? (codex ? 'auto' : undefined);
+    if (codex && mode && APPROVAL_MODES.has(mode)) {
+      res.status(400).json(codexRefusal);
+      return;
+    }
     const result = await addTurn(deps.db, id, message, mode);
     if (!result.ok) {
       res

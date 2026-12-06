@@ -1,6 +1,16 @@
-import { NewChatForm } from '@/components/new-chat-form';
+import { NewChatForm, type RepoList } from '@/components/new-chat-form';
 import { AnimatedChick } from '@/components/pixel/animated-chick';
 import { Scene } from '@/components/pixel/scene';
+import { getSettings, listRepos } from '@/lib/api';
+import type { Settings } from '@/lib/types';
+
+const settings = (): Promise<Settings> =>
+  getSettings().then((res) => (res.ok ? res.data.settings : {}));
+
+const repoList = (): Promise<RepoList> =>
+  listRepos().then((res) =>
+    res.ok ? res.data : { error: res.body.message ?? `can't list repos (${res.status})` },
+  );
 
 export default function NewChat() {
   return (
@@ -18,10 +28,10 @@ export default function NewChat() {
             what should we work on?
           </h1>
           <p className="max-w-md text-[15px] leading-7 text-muted">
-            point pullo at a GitHub repo, then ask a question or describe a change.
+            pick a repo to work on code, or just chat.
           </p>
         </div>
-        <NewChatForm />
+        <NewChatForm repos={repoList()} settings={settings()} />
       </div>
     </div>
   );

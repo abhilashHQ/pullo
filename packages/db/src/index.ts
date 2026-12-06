@@ -22,6 +22,8 @@ export {
   type Refusal,
 } from './sessions.ts';
 export { appendRunEvents, listRunEvents } from './events.ts';
+export { getSettings, saveSettings } from './settings.ts';
+export { createApproval, decideApproval, getApproval, pendingApproval } from './approvals.ts';
 export {
   cancelRun,
   claimRun,
@@ -30,4 +32,5 @@ export {
   getRun,
   listRuns,
   recordProgress,
+  recordTestCommand,
 } from './runs.ts';

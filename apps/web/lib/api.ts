@@ -3,6 +3,7 @@ import { cacheLife } from 'next/cache';
 import {
   ACTIVE,
   type Commit,
+  type InstalledRepo,
   type Run,
   type RunEvent,
   type RunMode,
@@ -10,6 +11,7 @@ import {
   type Session,
   type SessionSummary,
   type SessionWithTurns,
+  type Settings,
 } from './types';
 
 export const API_URL = process.env.API_URL ?? 'http://localhost:3001';
@@ -90,8 +92,22 @@ export const createCommit = (id: string, message: string) =>
   });
 export const publishSession = (id: string) =>
   call<{ session: Session }>(`/sessions/${id}/publish`, { method: 'POST' });
-export const sendMessage = (id: string, message: string, mode: RunMode) =>
+export const sendMessage = (id: string, message: string, mode?: RunMode) =>
   call<{ run: Run }>(`/sessions/${id}/messages`, {
     method: 'POST',
     body: JSON.stringify({ message, mode }),
+  });
+export const getSettings = () => call<{ settings: Settings }>('/settings');
+export const saveSettings = (settings: Settings) =>
+  call<{ settings: Settings }>('/settings', { method: 'PUT', body: JSON.stringify(settings) });
+export const listRepos = () =>
+  call<{ repos: InstalledRepo[]; installUrl: string }>('/github/repos');
+export const listBranches = (owner: string, repo: string) =>
+  call<{ branches: string[] }>(
+    `/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches`,
+  );
+export const decideApproval = (id: string, decision: 'allow' | 'allow_turn' | 'deny') =>
+  call<{ approval: unknown }>(`/approvals/${id}`, {
+    method: 'POST',
+    body: JSON.stringify({ decision }),
   });

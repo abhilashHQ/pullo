@@ -27,6 +27,7 @@ export function toRunEvent(event: AgentEvent, seq: number): NewRunEvent {
         usage: event.usage,
         latencyMs: event.latencyMs,
         text: event.text,
+        ...(event.retries ? { retries: event.retries } : {}),
       },
     };
   }

@@ -1,10 +1,13 @@
 import type { Db } from '@pullo/db';
 import type { LLMProvider, RetryOptions } from '@pullo/llm';
 import type { LiveMessage } from '@pullo/queue';
+import type { CodexAuth } from './codex.ts';
+import type { Publisher } from './publish-session.ts';
 import type { InstallCache } from './install-cache.ts';
 import type { SessionSandboxes } from './session-sandboxes.ts';
 
 export type RunConfig = {
+  engine?: 'pullo' | 'codex';
   provider?: string;
   model?: string;
   maxSteps?: number;
@@ -18,6 +21,7 @@ export type WorkerDeps = {
   createLLM: (config: RunConfig) => LLMProvider;
   allowFileRepos?: boolean;
   tokenBudget?: number;
+  approvalTimeoutMs?: number;
   watchIntervalMs?: number;
   diskLimitMb?: number;
   diskCheckMs?: number;
@@ -26,6 +30,9 @@ export type WorkerDeps = {
   live?: (runId: string, message: LiveMessage) => Promise<void>;
   installCache?: InstallCache;
   sessions?: SessionSandboxes;
+  github?: Pick<Publisher, 'token'>;
+  codexAuth?: CodexAuth;
+  codexModel?: string;
 };
 
 export type RunOutcome =

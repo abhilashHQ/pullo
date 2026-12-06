@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import Docker from 'dockerode';
@@ -33,6 +34,15 @@ async function exitCodeOf(exec: Docker.Exec): Promise<number> {
   throw new Error('exec did not report an exit code');
 }
 
+// Docker Desktop's Windows named pipe can't half-close: ending stdin drops the whole exec stream,
+// so anything still running after EOF loses its output and exit code.
+const halfCloseBroken = (docker: Docker) => {
+  const path = (docker.modem as { socketPath?: unknown }).socketPath;
+  return typeof path === 'string' && path.startsWith('//./pipe/');
+};
+
+const STAGED_STDIN = 'f=$1; shift; "$@" < "$f"; s=$?; rm -f -- "$f"; exit $s';
+
 async function runExec(
   docker: Docker,
   container: Docker.Container,
@@ -40,8 +50,34 @@ async function runExec(
   command: string | string[],
   opts: ExecOptions = {},
   sweepOnTimeout = true,
+  streamStdin = !halfCloseBroken(docker),
 ): Promise<ExecResult> {
   if (state.killed) throw new Error(`sandbox was killed: ${state.killed}`);
+
+  if (opts.stdin !== undefined && !streamStdin) {
+    const file = `/workspace/.pullo-stdin-${randomUUID()}`;
+    const { stdin, ...rest } = opts;
+    const staged = await runExec(
+      docker,
+      container,
+      state,
+      ['sh', '-c', 'cat > "$1"', 'sh', file],
+      { stdin, ...(rest.timeoutMs ? { timeoutMs: rest.timeoutMs } : {}) },
+      false,
+      true,
+    );
+    if (staged.exitCode !== 0) return staged;
+    const argv = typeof command === 'string' ? ['sh', '-c', command] : command;
+    return runExec(
+      docker,
+      container,
+      state,
+      ['sh', '-c', STAGED_STDIN, 'sh', file, ...argv],
+      rest,
+      sweepOnTimeout,
+      true,
+    );
+  }
 
   const started = performance.now();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -159,6 +195,12 @@ export async function createSandbox(
     exec,
     putFiles: (localDir, dest, putOpts) => putFiles(exec, localDir, dest, putOpts),
     readFile: (path, readOpts) => readFile(exec, path, readOpts),
+    async connectNetwork() {
+      if (opts.network !== 'bridge') throw new Error('this sandbox was created without a network');
+      if (!state.offline) return;
+      await docker.getNetwork('bridge').connect({ Container: container.id });
+      state.offline = false;
+    },
     async disconnectNetwork() {
       if (opts.network !== 'bridge' || state.offline) return;
       try {

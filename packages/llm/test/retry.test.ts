@@ -35,6 +35,13 @@ describe('withRetry', () => {
     expect(slept).toEqual([500, 1000]);
   });
 
+  it('reports each failed try on the response that finally works', async () => {
+    const { provider } = setup([fail('timeout'), fail('server'), 'ok']);
+    const res = await provider.complete(req);
+    expect(res.retries?.map((r) => r.kind)).toEqual(['timeout', 'server']);
+    expect((await setup(['ok']).provider.complete(req)).retries).toBeUndefined();
+  });
+
   it('does not retry permanent errors', async () => {
     const { inner, provider } = setup([fail('bad_request'), 'ok']);
     await expect(provider.complete(req)).rejects.toMatchObject({ kind: 'bad_request' });

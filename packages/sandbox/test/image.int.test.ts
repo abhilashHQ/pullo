@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import Docker from 'dockerode';
-import { pack } from 'tar-fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/docker.ts';
+import { packDir } from '../src/files.ts';
 import { buildImage, hasImage, listImages, removeImage } from '../src/image.ts';
 
 const docker = new Docker();
@@ -21,7 +21,7 @@ beforeAll(async () => {
   await mkdir(join(src, 'node_modules/left-pad'), { recursive: true });
   await writeFile(join(src, 'node_modules/left-pad/index.js'), 'module.exports = 1;\n');
   tar = join(dir, 'deps.tar');
-  await pipeline(pack(src), createWriteStream(tar));
+  await pipeline(await packDir(src), createWriteStream(tar));
 });
 
 afterAll(async () => {

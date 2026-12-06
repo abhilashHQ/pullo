@@ -7,10 +7,10 @@ import {
   type ToolResultBlock,
 } from '@pullo/llm';
 import { repoOverview } from './overview.ts';
-import { systemPrompt } from './prompt.ts';
+import { chatPrompt, systemPrompt } from './prompt.ts';
 import { executeTool } from './tools/execute.ts';
 import { parseToolCall } from './tools/parse.ts';
-import { READ_ONLY_TOOL_NAMES, TOOL_NAMES, toolSpecs } from './tools/specs.ts';
+import { needsApproval, READ_ONLY_TOOL_NAMES, TOOL_NAMES, toolSpecs } from './tools/specs.ts';
 import type { AgentEvent, AgentMode, AgentOptions, AgentResult, AgentStatus } from './types.ts';
 
 export const DEFAULT_MAX_STEPS = 30;
@@ -24,30 +24,39 @@ const BUDGET_WARNING =
   "You have used most of this turn's token budget. Finish the current change and reply to the user.";
 
 const unavailable = (name: string, mode: AgentMode) =>
-  mode === 'ask'
-    ? `${name} is not available: this message is in Ask mode, which is read-only. Answer from the code you can read.`
+  mode === 'plan'
+    ? `${name} is not available: this message is in Plan mode, which is read-only. Answer or plan from the code you can read.`
     : `${name} is not available in this repository.`;
+
+const denied = (name: string, reason?: string) =>
+  `The user did not approve this ${name} call${reason ? `: ${reason}` : ''}. Don't retry it as is. Take another approach, or reply and ask them what they want.`;
 
 export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
   const execute = opts.execute ?? executeTool;
   const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
   const budget = opts.tokenBudget ?? DEFAULT_TOKEN_BUDGET;
   const onText = opts.onText;
+  const { ctx } = opts;
   const overview =
-    opts.system || opts.overview === false ? null : await repoOverview(opts.ctx).catch(() => null);
-  const mode = opts.mode ?? 'code';
-  const system = opts.system ?? systemPrompt(opts.ctx.testCommand, overview, mode);
-  const offered =
-    mode === 'ask'
+    !ctx || opts.system || opts.overview === false
+      ? null
+      : await repoOverview(ctx).catch(() => null);
+  const mode = opts.mode ?? 'auto';
+  const system =
+    opts.system ?? (ctx ? systemPrompt(ctx.testCommand, overview, mode) : chatPrompt());
+  const offered = !ctx
+    ? []
+    : mode === 'plan'
       ? READ_ONLY_TOOL_NAMES
-      : TOOL_NAMES.filter((name) => opts.ctx.testCommand || name !== 'run_tests');
-  const tools = toolSpecs(offered);
+      : TOOL_NAMES.filter((name) => ctx.testCommand || name !== 'run_tests');
+  const tools = offered.length > 0 ? toolSpecs(offered) : undefined;
 
   const messages: Message[] = [
     ...(opts.history ?? []),
     { role: 'user', content: [{ type: 'text', text: opts.task }] },
   ];
   const events: AgentEvent[] = [];
+  const allowedForTurn = new Set<string>();
   const usage = emptyUsage();
   let nudges = 0;
   let warned: boolean = false;
@@ -75,7 +84,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     const res = await opts.llm.complete({
       system,
       messages,
-      tools,
+      ...(tools ? { tools } : {}),
       ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
       ...(onText ? { onText: (event: TextEvent) => onText(step, event) } : {}),
@@ -92,6 +101,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
       usage: res.usage,
       latencyMs: res.latencyMs,
       text: textOf(res.content),
+      ...(res.retries ? { retries: res.retries } : {}),
     });
 
     const calls = toolCalls(res.content);
@@ -109,13 +119,28 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     const results: ToolResultBlock[] = [];
 
     for (const call of calls) {
-      const started = performance.now();
       const parsed = parseToolCall(call);
+      const decision =
+        parsed.ok &&
+        ctx &&
+        offered.includes(parsed.name) &&
+        opts.approve &&
+        needsApproval(parsed.name, mode) &&
+        !allowedForTurn.has(parsed.name)
+          ? await opts.approve({ id: call.id, name: parsed.name, args: parsed.args })
+          : null;
+      if (decision?.allow && decision.forTurn && parsed.ok) allowedForTurn.add(parsed.name);
+      if (opts.signal?.aborted) return done('aborted');
+      const runs = parsed.ok && ctx && offered.includes(parsed.name) && decision?.allow !== false;
+      if (runs) opts.onToolStart?.(step, { name: parsed.name, args: parsed.args });
+      const started = performance.now();
       const out = !parsed.ok
         ? { content: parsed.error, isError: true }
-        : !offered.includes(parsed.name)
+        : !ctx || !offered.includes(parsed.name)
           ? { content: unavailable(parsed.name, mode), isError: true }
-          : await execute(opts.ctx, parsed);
+          : decision && !decision.allow
+            ? { content: denied(parsed.name, decision.reason), isError: true }
+            : await execute(ctx, parsed);
 
       results.push({
         type: 'tool_result',
