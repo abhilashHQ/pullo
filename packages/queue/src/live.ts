@@ -10,10 +10,29 @@ export type LiveEvent = {
 
 export type LivePhase = 'clone' | 'sandbox' | 'restore' | 'setup' | 'agent' | 'verify';
 
+export type LiveApproval = {
+  id: string;
+  tool: string;
+  args: unknown;
+  status: 'pending' | 'allowed' | 'denied' | 'expired';
+};
+
+/** The model call failed and is being tried again. `n` is the try that failed, out of `of`. */
+export type LiveRetry = {
+  n: number;
+  of: number;
+  kind: string;
+  status?: number;
+  delayMs: number;
+};
+
 export type LiveMessage =
   | { kind: 'phase'; attempt: number; phase: LivePhase; detail?: string }
   | { kind: 'event'; attempt: number; event: LiveEvent }
   | { kind: 'text'; attempt: number; step: number; offset: number; text: string }
+  | { kind: 'approval'; attempt: number; approval: LiveApproval }
+  | { kind: 'tool'; attempt: number; step: number; name: string; args: unknown }
+  | { kind: 'retry'; attempt: number; retry: LiveRetry }
   | { kind: 'end'; attempt: number };
 
 export type LiveEntry = { id: string; message: LiveMessage };

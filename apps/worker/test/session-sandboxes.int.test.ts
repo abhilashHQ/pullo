@@ -55,12 +55,13 @@ const containers = async () =>
 
 async function twoTurns(dir: string, first: { content: ContentBlock[] }[], between?: () => void) {
   const { session, run } = await createSession(db, {
+    mode: 'auto',
     repoUrl: pathToFileURL(dir).href,
     message: 'first',
   });
   await executeRun(deps(createMockProvider(first)), run.id);
   between?.();
-  const next = await addTurn(db, session.id, 'second');
+  const next = await addTurn(db, session.id, 'second', 'auto');
   if (!next.ok) throw new Error('turn 2 was refused');
   const lines: string[] = [];
   const probe = 'test -e /home/node/marker && echo kept || echo fresh';
@@ -149,6 +150,7 @@ describe('session sandboxes', () => {
   it('leaves nothing staged, so the next turn can git restore its own changes', async () => {
     const dir = await origin();
     const { session, run } = await createSession(db, {
+      mode: 'auto',
       repoUrl: pathToFileURL(dir).href,
       message: 'edit',
     });
@@ -163,7 +165,7 @@ describe('session sandboxes', () => {
     );
     expect((await getRun(db, run.id))?.diff).toContain('+// edited');
 
-    const next = await addTurn(db, session.id, 'undo it');
+    const next = await addTurn(db, session.id, 'undo it', 'auto');
     if (!next.ok) throw new Error('turn 2 was refused');
     await executeRun(
       deps(
@@ -184,6 +186,7 @@ describe('session sandboxes', () => {
 
   it("doesn't keep a sandbox from a turn that ended in an error", async () => {
     const { run } = await createSession(db, {
+      mode: 'auto',
       repoUrl: pathToFileURL(await origin()).href,
       message: 'first',
     });

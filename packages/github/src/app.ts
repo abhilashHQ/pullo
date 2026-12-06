@@ -15,6 +15,28 @@ export type Identity = { name: string; email: string };
 
 export type PullRequest = { number: number; url: string };
 
+export type InstalledRepo = {
+  owner: string;
+  name: string;
+  fullName: string;
+  url: string;
+  private: boolean;
+  defaultBranch: string;
+  pushedAt: string | null;
+};
+
+type RepoPayload = {
+  name: string;
+  full_name: string;
+  html_url: string;
+  private: boolean;
+  default_branch: string;
+  pushed_at: string | null;
+  owner: { login: string };
+};
+
+const PAGE = 100;
+
 export type NewPullRequest = { head: string; base: string; title: string; body: string };
 
 export class GitHubError extends Error {
@@ -102,6 +124,33 @@ export function githubApp(config: GitHubAppConfig) {
 
   const asRepo = async (ref: RepoRef) => `token ${await token(ref)}`;
 
+  async function installationToken(id: number): Promise<string> {
+    const key = `installation:${id}`;
+    const cached = tokens.get(key);
+    if (cached && cached.expiresAt - REFRESH_BEFORE_MS > now()) return cached.token;
+    const res = await call<{ token: string; expires_at: string }>(
+      'POST',
+      `/app/installations/${id}/access_tokens`,
+      asApp(),
+      { permissions: { metadata: 'read' } },
+    );
+    tokens.set(key, { token: res.token, expiresAt: Date.parse(res.expires_at) });
+    return res.token;
+  }
+
+  async function pages<T>(
+    path: (page: number) => string,
+    auth: () => Promise<string>,
+    pick: (body: unknown) => T[],
+  ) {
+    const all: T[] = [];
+    for (let page = 1; ; page++) {
+      const batch = pick(await call<unknown>('GET', path(page), await auth()));
+      all.push(...batch);
+      if (batch.length < PAGE) return all;
+    }
+  }
+
   return {
     installationId,
     token,
@@ -133,6 +182,49 @@ export function githubApp(config: GitHubAppConfig) {
         pr,
       );
       return { number: res.number, url: res.html_url };
+    },
+
+    async installUrl(): Promise<string> {
+      const { html_url } = await call<{ html_url: string }>('GET', '/app', asApp());
+      return `${html_url}/installations/new`;
+    },
+
+    async listRepos(): Promise<InstalledRepo[]> {
+      const installations = await pages(
+        (page) => `/app/installations?per_page=${PAGE}&page=${page}`,
+        () => Promise.resolve(asApp()),
+        (body) => body as { id: number }[],
+      );
+      const repos = await Promise.all(
+        installations.map(({ id }) =>
+          pages(
+            (page) => `/installation/repositories?per_page=${PAGE}&page=${page}`,
+            async () => `token ${await installationToken(id)}`,
+            (body) => (body as { repositories: RepoPayload[] }).repositories,
+          ),
+        ),
+      );
+      return repos
+        .flat()
+        .map((r) => ({
+          owner: r.owner.login,
+          name: r.name,
+          fullName: r.full_name,
+          url: r.html_url,
+          private: r.private,
+          defaultBranch: r.default_branch,
+          pushedAt: r.pushed_at,
+        }))
+        .sort((a, b) => (b.pushedAt ?? '').localeCompare(a.pushedAt ?? ''));
+    },
+
+    async listBranches(ref: RepoRef): Promise<string[]> {
+      const branches = await pages(
+        (page) => `/repos/${ref.owner}/${ref.repo}/branches?per_page=${PAGE}&page=${page}`,
+        () => asRepo(ref),
+        (body) => body as { name: string }[],
+      );
+      return branches.map((b) => b.name);
     },
 
     identity(): Promise<Identity> {

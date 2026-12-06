@@ -15,6 +15,7 @@ import {
 import { reapSandboxes } from '@pullo/sandbox';
 import { Worker } from 'bullmq';
 import { loadEnv } from './env.ts';
+import { fileAuth } from './codex.ts';
 import { executeRun, REPO_ROOT } from './execute.ts';
 import { reconcileRuns } from './reconcile.ts';
 import { dockerDepsImages, installCache } from './install-cache.ts';
@@ -99,6 +100,9 @@ const worker = new Worker<RunJobData>(
         live: (runId, message) => publishLive(publisher, runId, message),
         ...(cache ? { installCache: cache } : {}),
         sessions,
+        ...(github ? { github } : {}),
+        codexAuth: fileAuth(env.CODEX_AUTH_PATH),
+        ...(env.CODEX_MODEL ? { codexModel: env.CODEX_MODEL } : {}),
       },
       job.data.runId,
     );

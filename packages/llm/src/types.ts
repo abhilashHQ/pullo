@@ -58,7 +58,12 @@ export type CompletionResponse = {
   usage: Usage;
   model: string;
   latencyMs: number;
+  /** Tries that failed before this one, set by withRetry. */
+  retries?: FailedTry[];
 };
+
+/** A try that failed and was retried: what went wrong and how long it cost, backoff included. */
+export type FailedTry = { kind: LLMErrorKind; status?: number; ms: number };
 
 export interface LLMProvider {
   readonly provider: string;
@@ -83,7 +88,12 @@ export type RetryOptions = {
   baseDelayMs?: number;
   maxDelayMs?: number;
   maxRetryAfterMs?: number;
-  onRetry?: (info: { attempt: number; delayMs: number; error: LLMError }) => void;
+  onRetry?: (info: {
+    attempt: number;
+    maxAttempts: number;
+    delayMs: number;
+    error: LLMError;
+  }) => void;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   random?: () => number;
 };

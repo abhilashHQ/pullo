@@ -365,6 +365,7 @@ describe('executeRun', () => {
 describe('conversations', () => {
   const session = (testCommand?: string) =>
     createSession(db, {
+      mode: 'auto',
       repoUrl,
       message: 'Fix the add function.',
       ...(testCommand ? { testCommand } : {}),
@@ -375,7 +376,7 @@ describe('conversations', () => {
     await executeRun(deps(createMockProvider(fixScript)), first.id);
     expect((await getRun(db, first.id))?.status).toBe('succeeded');
 
-    const next = await addTurn(db, s.id, 'Now add a subtract helper in src/subtract.js.');
+    const next = await addTurn(db, s.id, 'Now add a subtract helper in src/subtract.js.', 'auto');
     if (!next.ok) throw new Error('turn 2 was refused');
 
     const turn2 = createMockProvider([
@@ -411,7 +412,7 @@ describe('conversations', () => {
     await executeRun(deps(createMockProvider(fixScript)), first.id);
     const fixed = (await getRun(db, first.id))!.diff;
 
-    const next = await addTurn(db, s.id, 'Why did add fail before?', 'ask');
+    const next = await addTurn(db, s.id, 'Why did add fail before?', 'plan');
     if (!next.ok) throw new Error('turn 2 was refused');
     const ask = createMockProvider([
       call('str_replace_edit', { path: 'src/math.js', old_str: 'a + b', new_str: 'a - b' }),
@@ -423,7 +424,7 @@ describe('conversations', () => {
 
     expect(ask.calls[0]!.tools!.map((t) => t.name)).toEqual(['grep', 'glob', 'view_file']);
     const done = (await getRun(db, next.run.id))!;
-    expect(done).toMatchObject({ mode: 'ask', summary: 'It subtracted instead of adding.' });
+    expect(done).toMatchObject({ mode: 'plan', summary: 'It subtracted instead of adding.' });
     expect(done.diff).toBe(fixed);
     expect(done.timings?.map((t) => t.phase)).not.toContain('verify');
   });
@@ -443,7 +444,7 @@ describe('conversations', () => {
   });
 
   it('stops a run that fills the disk and says why', async () => {
-    const { run } = await createSession(db, { repoUrl, message: 'Make a big file.' });
+    const { run } = await createSession(db, { mode: 'auto', repoUrl, message: 'Make a big file.' });
     const llm = createMockProvider([
       call('run_command', {
         command: 'head -c 20000000 /dev/urandom > big.bin && sleep 30',
@@ -466,8 +467,12 @@ describe('conversations', () => {
     expect(await leftovers(run.id)).toBe(0);
   });
 
-  it('answers a question without a test command or any changes', async () => {
-    const { run } = await createSession(db, { repoUrl, message: 'What does multiply do?' });
+  it('answers a question without rerunning a test command it found in the repo', async () => {
+    const { run } = await createSession(db, {
+      mode: 'auto',
+      repoUrl,
+      message: 'What does multiply do?',
+    });
     const llm = createMockProvider([
       call('view_file', { path: 'src/math.js' }),
       say('It multiplies its two arguments.'),
@@ -480,7 +485,9 @@ describe('conversations', () => {
       diff: '',
       failureKind: null,
     });
-    expect(llm.calls[0]!.tools!.map((t) => t.name)).not.toContain('run_tests');
+    const done = await getRun(db, run.id);
+    expect(done).toMatchObject({ testCommand: 'npm test', verify: null });
+    expect(llm.calls[0]!.tools!.map((t) => t.name)).toContain('run_tests');
   });
 
   it('fails clearly when the previous changes no longer apply', async () => {
@@ -491,7 +498,7 @@ describe('conversations', () => {
       summary: 'done',
       diff: 'diff --git a/src/math.js b/src/math.js\n--- a/src/math.js\n+++ b/src/math.js\n@@ -1,1 +1,1 @@\n-this line is not in the file\n+replacement\n',
     });
-    const next = await addTurn(db, s.id, 'continue');
+    const next = await addTurn(db, s.id, 'continue', 'auto');
     if (!next.ok) throw new Error('turn 2 was refused');
 
     await executeRun(deps(createMockProvider(fixScript)), next.run.id);
@@ -510,7 +517,7 @@ describe('conversations', () => {
   it('starts from the base branch when the previous turn recorded no changes', async () => {
     const { session: s, run: first } = await session();
     await cancelRun(db, first.id);
-    const next = await addTurn(db, s.id, 'try again');
+    const next = await addTurn(db, s.id, 'try again', 'auto');
     if (!next.ok) throw new Error('turn 2 was refused');
 
     const llm = createMockProvider([say('ok')]);

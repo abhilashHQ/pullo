@@ -187,6 +187,9 @@ importers:
       '@pullo/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@pullo/github':
+        specifier: workspace:*
+        version: link:../../packages/github
       '@pullo/llm':
         specifier: workspace:*
         version: link:../../packages/llm
@@ -203,18 +206,18 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.10
         version: 0.5.10
-      '@types/express':
-        specifier: ^5.0.6
-        version: 5.0.6
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
       '@pullo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       eslint:
         specifier: ^10.13.0
         version: 10.13.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -316,18 +319,18 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.10
         version: 0.5.10
-      '@types/dockerode':
-        specifier: ^4.0.2
-        version: 4.0.2
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
       '@pullo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@types/dockerode':
+        specifier: ^4.0.2
+        version: 4.0.2
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       dockerode:
         specifier: ^5.0.1
         version: 5.0.1(supports-color@7.2.0)
@@ -356,12 +359,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
-      '@types/picomatch':
-        specifier: ^4.0.3
-        version: 4.0.3
       '@pullo/checks':
         specifier: workspace:*
         version: link:../checks
@@ -371,6 +368,12 @@ importers:
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      '@types/picomatch':
+        specifier: ^4.0.3
+        version: 4.0.3
       eslint:
         specifier: ^10.13.0
         version: 10.13.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -383,15 +386,15 @@ importers:
 
   packages/checks:
     devDependencies:
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
       '@pullo/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       eslint:
         specifier: ^10.13.0
         version: 10.13.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -417,18 +420,18 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.10
         version: 0.5.10
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
       '@pullo/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
@@ -460,15 +463,15 @@ importers:
 
   packages/github:
     devDependencies:
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
       '@pullo/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       eslint:
         specifier: ^10.13.0
         version: 10.13.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -491,15 +494,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
       '@pullo/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       eslint:
         specifier: ^10.12.0
         version: 10.12.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -519,15 +522,15 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0(supports-color@7.2.0)
     devDependencies:
-      '@types/node':
-        specifier: ^22.20.5
-        version: 22.20.5
       '@pullo/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
       '@pullo/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       eslint:
         specifier: ^10.13.0
         version: 10.13.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -547,6 +550,12 @@ importers:
         specifier: ^3.1.3
         version: 3.1.3
     devDependencies:
+      '@pullo/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@pullo/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
       '@types/dockerode':
         specifier: ^4.0.2
         version: 4.0.2
@@ -556,12 +565,6 @@ importers:
       '@types/tar-fs':
         specifier: ^2.0.4
         version: 2.0.4
-      '@pullo/eslint-config':
-        specifier: workspace:*
-        version: link:../eslint-config
-      '@pullo/tsconfig':
-        specifier: workspace:*
-        version: link:../tsconfig
       eslint:
         specifier: ^10.12.0
         version: 10.12.0(jiti@2.7.0)(supports-color@7.2.0)

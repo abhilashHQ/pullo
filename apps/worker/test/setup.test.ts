@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ExecResult, Sandbox } from '@pullo/sandbox';
-import { detectSetup, runIncrementalSetup, runSetup } from '../src/setup.ts';
+import { detectSetup, detectTestCommand, runIncrementalSetup, runSetup } from '../src/setup.ts';
 
 const dirs: string[] = [];
 
@@ -19,6 +19,36 @@ const pkg = (deps: Record<string, string> = { ms: '2.1.3' }) =>
 
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+});
+
+describe('detectTestCommand', () => {
+  const pkg = (scripts: object, deps: object = {}) =>
+    JSON.stringify({ scripts, devDependencies: deps });
+
+  it("uses the repo's test script with its package manager", async () => {
+    expect(
+      await detectTestCommand(await repo({ 'package.json': pkg({ test: 'node --test' }) })),
+    ).toBe('npm test');
+    expect(
+      await detectTestCommand(
+        await repo({
+          'package.json': pkg({ test: 'vitest' }, { vitest: '1' }),
+          'pnpm-lock.yaml': '',
+        }),
+      ),
+    ).toBe('pnpm test');
+  });
+
+  it('returns null without a real test script', async () => {
+    expect(await detectTestCommand(await repo({ 'README.md': '# hi' }))).toBeNull();
+    expect(
+      await detectTestCommand(
+        await repo({
+          'package.json': pkg({ test: 'echo "Error: no test specified" && exit 1' }),
+        }),
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('detectSetup', () => {
@@ -102,6 +132,7 @@ function fakeSandbox(answers: ((command: string) => Partial<ExecResult> | undefi
       return Promise.resolve({ exitCode: 0, stdout: '', stderr: '', timedOut: false, ...answer });
     },
     killStrays: () => Promise.resolve(),
+    connectNetwork: () => Promise.resolve(),
     disconnectNetwork: () => Promise.resolve(),
   } as unknown as Sandbox;
   return { sandbox, commands };

@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleSlash, MessageCircleQuestion } from 'lucide-react';
+import { CircleSlash, ClipboardList } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getSession, runEventsFor } from '@/lib/api';
@@ -14,8 +14,10 @@ import { CopyButton } from './copy-button';
 import { LiveWorkLog } from './live-work-log';
 import { LogoMark } from './logo';
 import { PendingTurn, PendingTurnProvider } from './pending-turn';
+import { Sprite } from './pixel/pixel';
 import { Prose } from './prose';
 import { ShipControls } from './ship-controls';
+import { Verify } from './verify';
 import { WorkLog } from './work-log';
 
 function Outcome({ run }: { run: Run }) {
@@ -42,7 +44,7 @@ function Outcome({ run }: { run: Run }) {
   return (
     <details className="group rounded-xl border border-warn/25 bg-warn-soft text-sm">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-warn">
-        <CircleAlert className="size-4 shrink-0" />
+        <Sprite name="wait" size={16} className="shrink-0" />
         <span className="flex-1">{why}</span>
         <span className="text-xs opacity-70 group-open:hidden">Details</span>
       </summary>
@@ -71,9 +73,9 @@ function Turn({
   return (
     <li className="grid grid-cols-1 gap-6">
       <div className="ml-auto grid max-w-[85%] justify-items-end gap-1">
-        {run.mode === 'ask' && (
+        {run.mode === 'plan' && run.repoUrl && (
           <span className="flex items-center gap-1 text-[11px] text-faint">
-            <MessageCircleQuestion className="size-3" /> Ask · read-only
+            <ClipboardList className="size-3" /> Plan · read-only
           </span>
         )}
         <div className="rounded-2xl rounded-br-md border border-line bg-surface-2 px-4 py-2.5 text-[15px] leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
@@ -100,16 +102,12 @@ function Turn({
             />
           )}
           {!active && run.summary && <Prose>{run.summary}</Prose>}
+          {!active && <Verify run={run} />}
           {!active && <Outcome run={run} />}
           {!active && <Checks findings={findings} />}
           {!active && (
             <div className="-ml-1.5 flex items-center gap-1 text-xs text-faint opacity-0 transition group-hover/turn:opacity-100">
               {run.summary && <CopyButton text={run.summary} />}
-              {run.testCommand && run.status === 'succeeded' && (
-                <span className="flex items-center gap-1 px-1.5 text-ok">
-                  <CircleCheck className="size-3.5" /> tests pass
-                </span>
-              )}
               <span className="px-1.5">
                 {run.steps} steps · {tokens(run.inputTokens + run.outputTokens)} tokens
               </span>
@@ -150,30 +148,34 @@ export async function ChatView({ params }: { params: Promise<{ id: string }> }) 
   const committed = lastCommit
     ? (session.turns.find((t) => t.turn === lastCommit.turn)?.diff ?? '')
     : '';
-  const work = session.turns.filter((t) => t.mode !== 'ask').at(-1);
+  const work = session.turns.filter((t) => t.mode !== 'plan').at(-1);
   const uncommitted = work?.status === 'succeeded' && !!work.diff && work.diff !== committed;
   const files = diff ? parseDiff(diff) : [];
 
   return (
     <ChatShell
       title={session.title}
-      repo={repoName(session.repoUrl)}
+      repo={session.repoUrl ? repoName(session.repoUrl) : null}
       branch={session.baseRef}
-      working={activeRunId !== null}
+      status={last?.status ?? null}
       stats={{
         files: files.length,
         additions: files.reduce((n, f) => n + f.additions, 0),
         deletions: files.reduce((n, f) => n + f.deletions, 0),
       }}
-      changes={<Changes diff={diff} commits={session.commits} repoUrl={session.repoUrl} />}
-      publish={
-        <ShipControls
-          session={session}
-          working={activeRunId !== null}
-          uncommitted={uncommitted}
-          findings={work?.checks ?? []}
-        />
-      }
+      {...(session.repoUrl
+        ? {
+            changes: <Changes diff={diff} commits={session.commits} repoUrl={session.repoUrl} />,
+            publish: (
+              <ShipControls
+                session={session}
+                working={activeRunId !== null}
+                uncommitted={uncommitted}
+                findings={work?.checks ?? []}
+              />
+            ),
+          }
+        : {})}
     >
       <AutoRefresh
         active={session.publishState === 'queued' || session.publishState === 'pushing'}
@@ -198,8 +200,9 @@ export async function ChatView({ params }: { params: Promise<{ id: string }> }) 
           <Composer
             sessionId={session.id}
             activeRunId={activeRunId}
-            model={session.config.model ?? null}
-            defaultMode={last?.mode ?? 'code'}
+            repo={session.repoUrl !== null}
+            defaultMode={last?.mode ?? 'confirm'}
+            approvals={session.config.engine !== 'codex'}
           />
         </div>
       </PendingTurnProvider>

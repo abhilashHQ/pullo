@@ -1,6 +1,6 @@
 'use client';
 
-import { MessageCircleQuestion } from 'lucide-react';
+import { ClipboardList } from 'lucide-react';
 import { createContext, useContext, useOptimistic, type ReactNode } from 'react';
 import type { RunMode } from '@/lib/types';
 import { LogoMark } from './logo';
@@ -26,9 +26,9 @@ export function PendingTurn() {
   return (
     <li className="grid grid-cols-1 gap-6">
       <div className="ml-auto grid max-w-[85%] justify-items-end gap-1">
-        {pending.mode === 'ask' && (
+        {pending.mode === 'plan' && (
           <span className="flex items-center gap-1 text-[11px] text-faint">
-            <MessageCircleQuestion className="size-3" /> Ask · read-only
+            <ClipboardList className="size-3" /> Plan · read-only
           </span>
         )}
         <div className="rounded-2xl rounded-br-md border border-line bg-surface-2 px-4 py-2.5 text-[15px] leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">

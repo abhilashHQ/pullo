@@ -1,5 +1,11 @@
 import { LLMError } from './errors.ts';
-import type { CompletionRequest, CompletionResponse, LLMProvider, RetryOptions } from './types.ts';
+import type {
+  CompletionRequest,
+  CompletionResponse,
+  FailedTry,
+  LLMProvider,
+  RetryOptions,
+} from './types.ts';
 
 const abortableSleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -50,19 +56,27 @@ export function withRetry(inner: LLMProvider, options: RetryOptions = {}): LLMPr
             },
           }
         : req;
+      const retries: FailedTry[] = [];
       for (let attempt = 1; ; attempt++) {
+        const started = performance.now();
         try {
-          return await inner.complete(attemptReq);
+          const res = await inner.complete(attemptReq);
+          return retries.length > 0 ? { ...res, retries } : res;
         } catch (err) {
           if (!(err instanceof LLMError) || !err.retryable || attempt >= maxAttempts) throw err;
           if (err.retryAfterMs !== undefined && err.retryAfterMs > maxRetryAfterMs) throw err;
           const delayMs = backoffDelay(attempt, err, delays);
-          options.onRetry?.({ attempt, delayMs, error: err });
+          options.onRetry?.({ attempt, maxAttempts, delayMs, error: err });
           if (streamed && onText) {
             streamed = false;
             onText({ type: 'reset' });
           }
           await sleep(delayMs, req.signal);
+          retries.push({
+            kind: err.kind,
+            ...(err.status ? { status: err.status } : {}),
+            ms: Math.round(performance.now() - started),
+          });
         }
       }
     },

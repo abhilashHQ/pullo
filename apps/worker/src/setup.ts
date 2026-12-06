@@ -66,6 +66,27 @@ export async function detectSetup(dir: string): Promise<SetupPlan | null> {
   return { manager, command: FRESH[manager] };
 }
 
+const RUN_TESTS: Record<Manager, string> = {
+  npm: 'npm test',
+  pnpm: 'pnpm test',
+  yarn: 'yarn test',
+  bun: 'bun run test',
+};
+
+/** The repo's own test script, when package.json has a real one. */
+export async function detectTestCommand(dir: string): Promise<string | null> {
+  let pkg: { scripts?: Record<string, unknown> };
+  try {
+    pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as typeof pkg;
+  } catch {
+    return null;
+  }
+  const script = pkg.scripts?.test;
+  if (typeof script !== 'string' || !script.trim() || /no test specified/.test(script)) return null;
+  const plan = await detectSetup(dir);
+  return RUN_TESTS[plan?.manager ?? 'npm'];
+}
+
 const SETUP_ENV = {
   HOME: `${SETUP_CACHE}/home`,
   npm_config_cache: `${SETUP_CACHE}/npm`,

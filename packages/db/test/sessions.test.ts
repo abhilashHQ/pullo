@@ -86,12 +86,12 @@ describe('addTurn', () => {
     });
   });
 
-  it('stores the mode of each turn, code unless asked', async () => {
+  it('stores the mode of each turn, confirm unless asked', async () => {
     const { session, run } = await createSession(db, input);
-    expect(run.mode).toBe('code');
+    expect(run.mode).toBe('confirm');
     await finishTurn(run.id);
-    const next = await addTurn(db, session.id, 'What does this do?', 'ask');
-    expect(next).toMatchObject({ ok: true, run: { turn: 2, mode: 'ask' } });
+    const next = await addTurn(db, session.id, 'What does this do?', 'plan');
+    expect(next).toMatchObject({ ok: true, run: { turn: 2, mode: 'plan' } });
   });
 
   it('allows a new message after a cancelled turn', async () => {
@@ -262,7 +262,7 @@ describe('publishRefusal', () => {
   });
 
   it('judges the latest Code turn, so a question after a change neither blocks nor hides it', () => {
-    const ask = (over: Partial<Run> = {}) => turn({ mode: 'ask', diff: 'd', ...over });
+    const ask = (over: Partial<Run> = {}) => turn({ mode: 'plan', diff: 'd', ...over });
     expect(publishRefusal([turn({ diff: 'd' }), ask({ status: 'error' })])).toBeNull();
     expect(
       publishRefusal([turn({ status: 'failed', failureKind: 'tests_failed', diff: 'd' }), ask()]),
@@ -315,7 +315,7 @@ describe('commits', () => {
 
   it('commits the latest Code turn when a question came after it', async () => {
     const id = await chat('diff --git a/a b/a\n');
-    const next = await addTurn(db, id, 'why?', 'ask');
+    const next = await addTurn(db, id, 'why?', 'plan');
     if (!next.ok) throw new Error('refused');
     const attempt = (await claimRun(db, next.run.id, 'w'))!;
     await completeRun(db, next.run.id, attempt, { status: 'error', failureKind: 'llm_server' });

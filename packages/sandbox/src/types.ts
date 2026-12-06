@@ -50,6 +50,8 @@ export type Sandbox = {
   exec(command: string | string[], opts?: ExecOptions): Promise<ExecResult>;
   putFiles(localDir: string, dest?: string, opts?: PutFilesOptions): Promise<void>;
   readFile(path: string, opts?: ReadFileOptions): Promise<string>;
+  /** Rejoins the network; only for sandboxes created with network: 'bridge'. */
+  connectNetwork(): Promise<void>;
   disconnectNetwork(): Promise<void>;
   killStrays(): Promise<void>;
   destroy(): Promise<void>;

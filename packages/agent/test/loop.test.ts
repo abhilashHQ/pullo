@@ -41,6 +41,19 @@ describe('runAgent', () => {
     ]);
   });
 
+  it('chats without tools when no repository is attached', async () => {
+    const llm = createMockProvider([
+      turn(tool('grep', { pattern: 'x' })),
+      turn(text('here is how I would do it')),
+    ]);
+    const res = await runAgent({ llm, task: 'how do I debounce in react?' });
+
+    expect(res).toMatchObject({ status: 'finished', summary: 'here is how I would do it' });
+    expect(llm.calls[0]!.tools).toBeUndefined();
+    expect(llm.calls[0]!.system).toContain('no repository attached');
+    expect(res.events[1]).toMatchObject({ type: 'tool', name: 'grep', isError: true });
+  });
+
   it('sends the task, system prompt and every tool to the model', async () => {
     const llm = createMockProvider([turn(text('s'))]);
     await runAgent({ llm, ctx, task: 'the task', execute: echo });
@@ -191,12 +204,12 @@ describe('runAgent', () => {
     });
   });
 
-  describe('in Ask mode', () => {
+  describe('in Plan mode', () => {
     it('offers only the read-only tools and says so in the prompt', async () => {
       const llm = createMockProvider([turn(text('s'))]);
-      await runAgent({ llm, ctx, task: 't', mode: 'ask', execute: echo });
+      await runAgent({ llm, ctx, task: 't', mode: 'plan', execute: echo });
       expect(llm.calls[0]!.tools!.map((t) => t.name)).toEqual(['grep', 'glob', 'view_file']);
-      expect(llm.calls[0]!.system).toContain('Ask mode');
+      expect(llm.calls[0]!.system).toContain('Plan mode');
       expect(llm.calls[0]!.system).not.toContain('str_replace_edit');
     });
 
@@ -215,12 +228,12 @@ describe('runAgent', () => {
         ),
         turn(text('answered')),
       ]);
-      const res = await runAgent({ llm, ctx, task: 't', mode: 'ask', execute: record });
+      const res = await runAgent({ llm, ctx, task: 't', mode: 'plan', execute: record });
       expect(executed).toEqual(['view_file']);
       expect(res.status).toBe('finished');
       const refused = res.events.filter((e) => e.type === 'tool' && e.isError);
       expect(refused).toHaveLength(3);
-      expect(refused[0]?.type === 'tool' && refused[0].output).toContain('Ask mode');
+      expect(refused[0]?.type === 'tool' && refused[0].output).toContain('Plan mode');
     });
   });
 });
@@ -243,6 +256,73 @@ describe('runTests without a test command', () => {
     expect(out).toEqual({
       isError: true,
       content: 'No test command is configured for this repository. Use run_command instead.',
+    });
+  });
+
+  describe('approvals', () => {
+    const calls = () =>
+      createMockProvider([
+        turn(
+          tool('view_file', { path: 'a.js' }, 'v'),
+          tool('str_replace_edit', { path: 'a.js', old_str: 'a', new_str: 'b' }, 'e'),
+          tool('run_command', { command: 'ls' }, 'r'),
+        ),
+        turn(tool('run_command', { command: 'pwd' }, 'r2')),
+        turn(text('done')),
+      ]);
+
+    it('asks before edits and commands in confirm mode, never for reads', async () => {
+      const asked: string[] = [];
+      const started: string[] = [];
+      const res = await runAgent({
+        llm: calls(),
+        ctx,
+        task: 't',
+        mode: 'confirm',
+        execute: echo,
+        onToolStart: (_, c) => started.push(c.name),
+        approve: (c) => {
+          asked.push(c.name);
+          return Promise.resolve({ allow: c.name !== 'run_command' });
+        },
+      });
+      expect(asked).toEqual(['str_replace_edit', 'run_command', 'run_command']);
+      expect(started).toEqual(['view_file', 'str_replace_edit']);
+      const denied = res.events.filter((e) => e.type === 'tool' && e.isError);
+      expect(denied).toHaveLength(2);
+      expect(denied[0]?.type === 'tool' && denied[0].output).toContain('did not approve');
+    });
+
+    it('lets edits through in edits mode and remembers allow-for-turn', async () => {
+      const asked: string[] = [];
+      await runAgent({
+        llm: calls(),
+        ctx,
+        task: 't',
+        mode: 'edits',
+        execute: echo,
+        approve: (c) => {
+          asked.push(c.name);
+          return Promise.resolve({ allow: true, forTurn: true });
+        },
+      });
+      expect(asked).toEqual(['run_command']);
+    });
+
+    it('never asks in auto mode', async () => {
+      let asked = 0;
+      await runAgent({
+        llm: calls(),
+        ctx,
+        task: 't',
+        mode: 'auto',
+        execute: echo,
+        approve: () => {
+          asked++;
+          return Promise.resolve({ allow: true });
+        },
+      });
+      expect(asked).toBe(0);
     });
   });
 });

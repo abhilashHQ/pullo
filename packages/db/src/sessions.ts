@@ -48,7 +48,7 @@ export async function createSession(
       .insert(sessions)
       .values({
         title: titleFrom(input.message),
-        repoUrl: input.repoUrl,
+        repoUrl: input.repoUrl ?? null,
         baseRef: input.baseRef ?? null,
         testCommand: input.testCommand ?? null,
         config: input.config ?? {},
@@ -56,7 +56,7 @@ export async function createSession(
       .returning();
     const [run] = await tx
       .insert(runs)
-      .values(turnValues(session!, input.message, 1, input.mode ?? 'code'))
+      .values(turnValues(session!, input.message, 1, input.mode ?? 'confirm'))
       .returning();
     return { session: session!, run: run! };
   });
@@ -66,7 +66,7 @@ export async function addTurn(
   db: Db,
   sessionId: string,
   message: string,
-  mode: RunMode = 'code',
+  mode: RunMode = 'confirm',
 ): Promise<AddTurnResult> {
   try {
     return await db.transaction(async (tx) => {
@@ -121,7 +121,7 @@ export async function recordCommitSha(db: Db, id: string, sha: string): Promise<
 }
 
 export function latestWork(turns: Run[]): Run | undefined {
-  return turns.filter((t) => t.mode !== 'ask').at(-1);
+  return turns.filter((t) => t.mode !== 'plan').at(-1);
 }
 
 export function lastCommittedDiff(session: SessionWithTurns): string {
@@ -130,6 +130,7 @@ export function lastCommittedDiff(session: SessionWithTurns): string {
 }
 
 export function commitRefusal(session: SessionWithTurns): string | null {
+  if (!session.repoUrl) return 'this chat has no repository';
   const why = publishRefusal(session.turns);
   if (why) return why;
   if (latestWork(session.turns)!.diff === lastCommittedDiff(session)) {
@@ -221,7 +222,7 @@ export function publishRefusal(turns: Run[]): string | null {
 export type Refusal = { error: 'not_publishable' | 'uncommitted'; message: string };
 
 export function pullRequestRefusal(session: SessionWithTurns): Refusal | null {
-  const why = publishRefusal(session.turns);
+  const why = session.repoUrl ? publishRefusal(session.turns) : 'this chat has no repository';
   if (why) return { error: 'not_publishable', message: why };
   if (
     session.commits.length === 0 ||

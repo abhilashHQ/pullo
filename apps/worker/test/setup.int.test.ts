@@ -254,12 +254,16 @@ describe('setup phase', () => {
       return lines;
     };
 
-    const { session, run } = await createSession(db, { repoUrl: await origin(), message: 'edit' });
+    const { session, run } = await createSession(db, {
+      mode: 'auto',
+      repoUrl: await origin(),
+      message: 'edit',
+    });
     await turn(run.id, [call('run_command', { command: edit, timeout_sec: 20 }), say('edited')]);
     expect((await getRun(db, run.id))?.diff).toContain('"description": "edited"');
 
     const next = async () => {
-      const added = await addTurn(db, session.id, 'again');
+      const added = await addTurn(db, session.id, 'again', 'auto');
       if (!added.ok) throw new Error('turn refused');
       return turn(added.run.id, [say('ok')]);
     };
@@ -305,11 +309,11 @@ describe('setup phase', () => {
         .sort((a, b) => a.depth - b.depth);
 
     try {
-      const { session, run } = await createSession(db, { repoUrl, message: 'edit' });
+      const { session, run } = await createSession(db, { mode: 'auto', repoUrl, message: 'edit' });
       await turn(run.id, [call('run_command', { command: edit, timeout_sec: 20 }), say('edited')]);
       expect((await ours()).map((i) => i.depth)).toEqual([0]);
 
-      const next = await addTurn(db, session.id, 'check');
+      const next = await addTurn(db, session.id, 'check', 'auto');
       if (!next.ok) throw new Error('turn refused');
       const lines = await turn(next.run.id, [
         call('run_command', { command: 'node --test', timeout_sec: 60 }),

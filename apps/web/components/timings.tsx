@@ -1,3 +1,5 @@
+import { millis } from '@/lib/format';
+
 const LABELS: Record<string, string> = {
   clone: 'Clone repo',
   cacheKey: 'Hash manifests',
@@ -14,8 +16,6 @@ const LABELS: Record<string, string> = {
   diff: 'Collect diff',
 };
 
-const seconds = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
-
 export function Timings({ timings }: { timings: { phase: string; ms: number }[] }) {
   const longest = Math.max(1, ...timings.map((t) => t.ms));
   const total = timings.reduce((n, t) => n + t.ms, 0);
@@ -31,12 +31,12 @@ export function Timings({ timings }: { timings: { phase: string; ms: number }[] 
               style={{ width: `${(ms / longest) * 100}%` }}
             />
           </div>
-          <span className="text-right font-mono text-xs">{seconds(ms)}</span>
+          <span className="text-right font-mono text-xs">{millis(ms)}</span>
         </div>
       ))}
       <span className="font-medium">Total</span>
       <span />
-      <span className="text-right font-mono text-xs font-medium">{seconds(total)}</span>
+      <span className="text-right font-mono text-xs font-medium">{millis(total)}</span>
     </div>
   );
 }

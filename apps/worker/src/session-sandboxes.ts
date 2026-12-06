@@ -38,9 +38,10 @@ export async function stillUsable(
   repoUrl: string,
   ref: string | null,
   allowFileRepos: boolean,
+  token: string | null = null,
 ): Promise<string | null> {
   if (entry.diffHash !== diffHash(latest)) return 'the recorded changes differ from what it holds';
-  const head = await remoteHead(repoUrl, ref, { allowFileRepos }).catch(() => null);
+  const head = await remoteHead(repoUrl, ref, { allowFileRepos, token }).catch(() => null);
   if (head !== entry.checkout.commit) return 'the branch has moved since it was cloned';
   try {
     const res = await entry.sandbox.exec('true', { timeoutMs: 5000 });

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@pullo/db": "workspace:*",
+    "@pullo/github": "workspace:*",
     "@pullo/llm": "workspace:*",
     "@pullo/queue": "workspace:*",
     "express": "^5.3.0",

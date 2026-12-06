@@ -64,6 +64,27 @@
       "when": 1793169728346,
       "tag": "0008_run_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796382269643,
+      "tag": "0009_run_verify",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796389993294,
+      "tag": "0010_repoless_chats_and_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796390977905,
+      "tag": "0011_permission_modes_and_approvals",
+      "breakpoints": true
     }
   ]
 }

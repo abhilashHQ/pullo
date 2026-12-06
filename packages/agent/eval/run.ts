@@ -44,11 +44,11 @@ const llm = withRetry(createProvider(config), {
 });
 
 if (values.mode !== 'code' && values.mode !== 'ask') throw new Error('--mode is code or ask');
-const mode: AgentMode = values.mode;
+const mode: AgentMode = values.mode === 'ask' ? 'plan' : 'auto';
 
 const selected = cases((fixture, path) => readFileSync(join(fixtures[fixture], path), 'utf8'))
   .filter((c) => !values.only || c.name.includes(values.only))
-  .filter((c) => mode === 'code' || !c.expect.edits);
+  .filter((c) => mode === 'auto' || !c.expect.edits);
 
 const text = (t: string) => [{ type: 'text' as const, text: t }];
 const historyOf = (c: EvalCase): Message[] =>

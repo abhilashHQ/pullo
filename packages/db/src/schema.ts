@@ -1,8 +1,16 @@
 import type { Finding } from '@pullo/checks';
-import type { PhaseTiming, PublishState, RunMode } from './types.ts';
+import type {
+  ApprovalStatus,
+  PhaseTiming,
+  PublishState,
+  RunMode,
+  Settings,
+  VerifyResult,
+} from './types.ts';
 import { sql } from 'drizzle-orm';
 import {
   bigserial,
+  boolean,
   index,
   integer,
   jsonb,
@@ -28,7 +36,7 @@ export const sessions = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     title: text('title').notNull(),
-    repoUrl: text('repo_url').notNull(),
+    repoUrl: text('repo_url'),
     baseRef: text('base_ref'),
     testCommand: text('test_command'),
     config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
@@ -56,10 +64,10 @@ export const runs = pgTable(
     attempt: integer('attempt').notNull().default(0),
     workerId: text('worker_id'),
 
-    repoUrl: text('repo_url').notNull(),
+    repoUrl: text('repo_url'),
     baseRef: text('base_ref'),
     task: text('task').notNull(),
-    mode: text('mode').$type<RunMode>().notNull().default('code'),
+    mode: text('mode').$type<RunMode>().notNull().default('confirm'),
     testCommand: text('test_command'),
     config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
 
@@ -78,6 +86,7 @@ export const runs = pgTable(
     failureDetail: text('failure_detail'),
     timings: jsonb('timings').$type<PhaseTiming[]>(),
     checks: jsonb('checks').$type<Finding[]>(),
+    verify: jsonb('verify').$type<VerifyResult>(),
   },
   (t) => [
     index('runs_status_created_idx').on(t.status, t.createdAt),
@@ -123,4 +132,38 @@ export const commits = pgTable(
   (t) => [index('commits_session_idx').on(t.sessionId, t.createdAt)],
 );
 
-export const schema = { runStatus, sessions, runs, runEventType, runEvents, commits };
+export const approvals = pgTable(
+  'approvals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    attempt: integer('attempt').notNull(),
+    callId: text('call_id').notNull(),
+    tool: text('tool').notNull(),
+    args: jsonb('args').$type<unknown>(),
+    status: text('status').$type<ApprovalStatus>().notNull().default('pending'),
+    forTurn: boolean('for_turn').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+  },
+  (t) => [index('approvals_run_idx').on(t.runId, t.attempt)],
+);
+
+export const settings = pgTable('settings', {
+  id: text('id').primaryKey(),
+  data: jsonb('data').$type<Settings>().notNull().default({}),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const schema = {
+  runStatus,
+  sessions,
+  runs,
+  runEventType,
+  runEvents,
+  commits,
+  approvals,
+  settings,
+};

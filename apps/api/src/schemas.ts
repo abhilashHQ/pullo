@@ -2,11 +2,14 @@ import { z } from 'zod';
 
 const RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'error', 'cancelled'] as const;
 
+const repoUrl = z.url({ protocol: /^(https|file)$/ });
+
 const repoFields = {
-  repoUrl: z.url({ protocol: /^(https|file)$/ }),
+  repoUrl,
   baseRef: z.string().trim().min(1).max(200).optional(),
   config: z
     .strictObject({
+      engine: z.enum(['pullo', 'codex']).optional(),
       provider: z.enum(['mock', 'anthropic', 'openai', 'gemini', 'openrouter']).optional(),
       model: z.string().min(1).max(200).optional(),
       maxSteps: z.number().int().min(1).max(100).optional(),
@@ -16,7 +19,9 @@ const repoFields = {
 };
 
 const message = z.string().trim().min(1).max(20_000);
-const mode = z.enum(['code', 'ask']).optional();
+const mode = z.enum(['plan', 'confirm', 'edits', 'auto']).optional();
+
+export const decisionBody = z.strictObject({ decision: z.enum(['allow', 'allow_turn', 'deny']) });
 
 export const createRunBody = z.strictObject({
   ...repoFields,
@@ -24,8 +29,21 @@ export const createRunBody = z.strictObject({
   testCommand: z.string().trim().min(1).max(1000),
 });
 
+export const PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'codex'] as const;
+
+export const settingsBody = z.strictObject({
+  provider: z.enum(PROVIDERS).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+});
+
+export const repoParams = z.object({
+  owner: z.string().regex(/^[A-Za-z0-9_.-]+$/),
+  repo: z.string().regex(/^[A-Za-z0-9_.-]+$/),
+});
+
 export const createSessionBody = z.strictObject({
   ...repoFields,
+  repoUrl: repoUrl.optional(),
   message,
   mode,
   testCommand: z.string().trim().min(1).max(1000).optional(),

@@ -12,10 +12,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { describeStep, type StepLabel } from '@/lib/steps';
+import { describeRetry, describeRunning, describeStep, type StepLabel } from '@/lib/steps';
 import { elapsed } from '@/lib/format';
-import type { LivePhase, RunEvent, ToolEventData } from '@/lib/types';
+import type { LivePhase, LiveRetry, RunEvent, RunningTool, ToolEventData } from '@/lib/types';
 import { MarkdownText } from './markdown';
+import { Sprite } from './pixel/pixel';
 
 const PHASES: Record<LivePhase['phase'], string> = {
   clone: 'Cloning the repository',
@@ -37,7 +38,14 @@ function Ticker({ since }: { since: string }) {
   return text ? <span className="text-faint tabular-nums">{text}</span> : null;
 }
 
-function activity(events: RunEvent[], phase: LivePhase | null): StepLabel {
+function activity(
+  events: RunEvent[],
+  phase: LivePhase | null,
+  running: RunningTool | null,
+  retry: LiveRetry | null,
+): StepLabel {
+  if (retry) return { verb: `${describeRetry(retry.kind)}, try ${retry.n + 1} of ${retry.of}` };
+  if (running) return describeRunning(running);
   if (phase?.phase === 'setup' && phase.detail === 'cache') {
     return { verb: 'Restoring cached dependencies' };
   }
@@ -50,8 +58,6 @@ function activity(events: RunEvent[], phase: LivePhase | null): StepLabel {
       ...(phase.phase === 'setup' && phase.detail ? { target: phase.detail } : {}),
     };
   }
-  const last = events.findLast((e) => e.type === 'tool');
-  if (last?.type === 'tool' && last.data.name !== 'finish') return describeStep(last.data);
   return { verb: events.length > 0 || phase ? 'Thinking' : 'Starting' };
 }
 
@@ -61,11 +67,12 @@ const ICONS: Record<string, LucideIcon> = {
   view_file: FileText,
   str_replace_edit: Pencil,
   create_file: FilePlus2,
+  changed_file: Pencil,
   run_command: Terminal,
   run_tests: FlaskConical,
 };
 
-function EditPreview({ args }: { args: Record<string, unknown> }) {
+export function EditPreview({ args }: { args: Record<string, unknown> }) {
   const rows = (sign: string, value: unknown, cls: string) =>
     String(value ?? '')
       .split('\n')
@@ -136,6 +143,10 @@ export function WorkLog({
   startedAt,
   finishedAt,
   reply,
+  waiting = false,
+  running = null,
+  retry = null,
+  stepSince = null,
 }: {
   events: RunEvent[];
   active: boolean;
@@ -143,6 +154,10 @@ export function WorkLog({
   startedAt: string | null;
   finishedAt: string | null;
   reply: string | null;
+  waiting?: boolean;
+  running?: RunningTool | null;
+  retry?: LiveRetry | null;
+  stepSince?: string | null;
 }) {
   const items = events.filter(
     (e) =>
@@ -150,15 +165,28 @@ export function WorkLog({
       (e.type === 'llm' && e.data.text?.trim() && e.data.text.trim() !== reply?.trim()),
   );
   const tools = items.filter((e) => e.type === 'tool').length;
-  const now = activity(events, phase);
+  const now: StepLabel = waiting
+    ? { verb: 'Waiting for you' }
+    : activity(events, phase, running, retry);
 
+  const tickFrom = stepSince ?? startedAt;
   if (!active && items.length === 0) return null;
 
   return (
     <details open={active} className="group/log">
       <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-[13px] text-muted shadow-card transition hover:border-line-strong hover:text-fg">
         {active ? (
-          <span className="size-2 animate-pulse rounded-full bg-accent" />
+          <Sprite
+            name={
+              waiting
+                ? 'wait'
+                : !phase || phase.phase === 'agent' || phase.phase === 'verify'
+                  ? 'work'
+                  : 'egg'
+            }
+            size={16}
+            className="-ml-0.5 shrink-0"
+          />
         ) : (
           <ChevronRight className="size-3.5 transition group-open/log:rotate-90" />
         )}
@@ -168,7 +196,7 @@ export function WorkLog({
               {now.verb}
               {now.target && <span className="ml-1.5 font-mono text-[12px]">{now.target}</span>}
             </span>
-            {startedAt && <Ticker since={startedAt} />}
+            {tickFrom && <Ticker since={tickFrom} />}
           </span>
         ) : (
           <span>

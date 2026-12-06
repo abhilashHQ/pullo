@@ -49,6 +49,8 @@ export {
   readLive,
   type LiveEntry,
   type LiveEvent,
+  type LiveApproval,
   type LiveMessage,
   type LivePhase,
+  type LiveRetry,
 } from './live.ts';

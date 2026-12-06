@@ -160,7 +160,7 @@ function tinyChick(k: Kit, x: number, y: number) {
 export type Layer = { k: number; paint: (kit: Kit, tick: number) => void };
 export type SceneDef = { w: number; h: number; layers: Layer[]; animated?: boolean };
 
-const PAGE_LIGHT = '#fbfaf7';
+const PAGE_LIGHT = '#ffffff';
 const PAGE_DARK = '#0b0b0d';
 const MEADOW = ['#ff6fa0', '#ffffff', '#ffc531'];
 

@@ -35,7 +35,7 @@ export async function handlePublish(deps: PublishJobDeps, job: PublishJobData): 
   await setPublishState(db, sessionId, 'pushing');
   try {
     const before = (await getSession(db, sessionId))!;
-    const ref = parseRepo(before.repoUrl);
+    const ref = before.repoUrl ? parseRepo(before.repoUrl) : null;
     const opening = job.openPullRequest && !before.prNumber && ref && deps.github;
     const text = opening
       ? await describePullRequest(before, deps.createLLM ? deps.createLLM(before.config) : null)

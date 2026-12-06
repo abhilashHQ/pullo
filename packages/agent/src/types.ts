@@ -1,4 +1,4 @@
-import type { LLMProvider, Message, StopReason, TextEvent, Usage } from '@pullo/llm';
+import type { FailedTry, LLMProvider, Message, StopReason, TextEvent, Usage } from '@pullo/llm';
 import type { Sandbox } from '@pullo/sandbox';
 import type { z } from 'zod';
 import type { TOOLS } from './tools/definitions.ts';
@@ -38,7 +38,15 @@ export type ToolOutput = {
   isError: boolean;
 };
 
-export type AgentMode = 'code' | 'ask';
+/**
+ * How much the agent may do without asking. plan: read only. confirm: every edit and command
+ * waits for approval. edits: edits go through, commands wait. auto: nothing waits.
+ */
+export type AgentMode = 'plan' | 'confirm' | 'edits' | 'auto';
+
+export type ApprovalRequest = { id: string; name: string; args: unknown };
+
+export type ApprovalDecision = { allow: boolean; forTurn?: boolean; reason?: string };
 
 export type AgentStatus =
   'finished' | 'max_steps' | 'budget' | 'no_tool_call' | 'max_tokens' | 'refusal' | 'aborted';
@@ -51,6 +59,7 @@ export type AgentEvent =
       usage: Usage;
       latencyMs: number;
       text: string;
+      retries?: FailedTry[];
     }
   | {
       type: 'tool';
@@ -67,7 +76,8 @@ export type ToolExecutor = (ctx: ToolContext, call: ParsedToolCall) => Promise<T
 
 export type AgentOptions = {
   llm: LLMProvider;
-  ctx: ToolContext;
+  /** The repository to work in. Without one the turn is a plain chat with no tools. */
+  ctx?: ToolContext;
   task: string;
   history?: Message[];
   system?: string;
@@ -80,7 +90,11 @@ export type AgentOptions = {
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
   onText?: (step: number, event: TextEvent) => void;
+  /** A tool call is about to run, after any approval. */
+  onToolStart?: (step: number, call: { name: string; args: unknown }) => void;
   execute?: ToolExecutor;
+  /** Asked before a call the mode doesn't allow on its own. Without it nothing waits. */
+  approve?: (call: ApprovalRequest) => Promise<ApprovalDecision>;
 };
 
 export type AgentResult = {

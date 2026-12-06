@@ -153,4 +153,49 @@ describe('githubApp', () => {
     );
     expect(repoCalls.every((c) => c.auth === 'token ghs_repo')).toBe(true);
   });
+
+  it('lists repositories across installations, most recently pushed first', async () => {
+    const repoOf = (owner: string, name: string, pushed: string) => ({
+      name,
+      full_name: `${owner}/${name}`,
+      html_url: `https://github.com/${owner}/${name}`,
+      private: true,
+      default_branch: 'main',
+      pushed_at: pushed,
+      owner: { login: owner },
+    });
+    const gh = fakeGitHub({
+      'GET /app/installations?per_page=100&page=1': () => [200, [{ id: 1 }, { id: 2 }]],
+      'POST /app/installations/1/access_tokens': () => [
+        201,
+        { token: 'ghs_1', expires_at: '2026-10-27T13:00:00Z' },
+      ],
+      'POST /app/installations/2/access_tokens': () => [
+        201,
+        { token: 'ghs_2', expires_at: '2026-10-27T13:00:00Z' },
+      ],
+      'GET /installation/repositories?per_page=100&page=1': (call) => [
+        200,
+        {
+          repositories:
+            call.auth === 'token ghs_1'
+              ? [repoOf('acme', 'old', '2026-01-01T00:00:00Z')]
+              : [repoOf('me', 'new', '2026-06-01T00:00:00Z')],
+        },
+      ],
+    });
+    const app = githubApp({
+      appId: '1',
+      privateKey: pem,
+      fetch: gh.fetch,
+      now: () => Date.UTC(2026, 9, 27, 12),
+    });
+
+    const repos = await app.listRepos();
+    expect(repos.map((r) => r.fullName)).toEqual(['me/new', 'acme/old']);
+    expect(repos[0]).toMatchObject({ owner: 'me', name: 'new', url: 'https://github.com/me/new' });
+    expect(gh.calls.find((c) => c.url === '/app/installations/1/access_tokens')!.body).toEqual({
+      permissions: { metadata: 'read' },
+    });
+  });
 });

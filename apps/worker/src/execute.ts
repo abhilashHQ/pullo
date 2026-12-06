@@ -7,6 +7,7 @@ import {
   getRun,
   getSession,
   recordProgress,
+  recordTestCommand,
   type CompleteRunInput,
   type PhaseTiming,
   type NewRunEvent,
@@ -14,7 +15,9 @@ import {
 import { emptyUsage, LLMError, withRetry } from '@pullo/llm';
 import type { LiveMessage, LivePhase } from '@pullo/queue';
 import { createSandbox, imageId, type ExecResult, type Sandbox } from '@pullo/sandbox';
-import { CloneError, cloneRepo, type Checkout } from './clone.ts';
+import { CloneError, cloneRepo, repoToken, type Checkout } from './clone.ts';
+import { approver } from './approvals.ts';
+import { CodexError, runCodex } from './codex.ts';
 import { buildHistory, latestDiff } from './history.ts';
 import {
   installKey,
@@ -24,9 +27,11 @@ import {
   type DepsOrigin,
 } from './install-cache.ts';
 import { diffHash, release, stillUsable, type KillHandler } from './session-sandboxes.ts';
+import { testCounts } from './test-summary.ts';
 import { textStream } from './text-stream.ts';
 import {
   detectSetup,
+  detectTestCommand,
   INCREMENTAL,
   runIncrementalSetup,
   runSetup,
@@ -34,7 +39,7 @@ import {
   type SetupPlan,
 } from './setup.ts';
 import { describeEvent, describeRetry, shortId } from './log.ts';
-import { toRunEvent } from './trace.ts';
+import { capArgs, toRunEvent } from './trace.ts';
 import type { RunConfig, RunOutcome, WorkerDeps } from './types.ts';
 import { DEFAULT_WATCH_INTERVAL_MS, watchRun } from './watch.ts';
 
@@ -62,6 +67,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   if (attempt === undefined) return { kind: 'skipped' };
 
   const config = run.config as RunConfig;
+  const codex = config.engine === 'codex';
   const log = (line: string) => deps.log?.(`run ${shortId(runId)} ${line}`);
   const usage = { steps: 0, ...emptyUsage() };
   const abort = new AbortController();
@@ -151,6 +157,9 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     return { kind: 'completed', status: outcome.status, recorded };
   };
 
+  const onToolStart = (step: number, call: { name: string; args: unknown }) =>
+    live({ kind: 'tool', attempt, step, name: call.name, args: capArgs(call.args) });
+
   const onEvent = (event: AgentEvent) => {
     if (event.type === 'llm') text.flush(event.step);
     log(describeEvent(event));
@@ -180,14 +189,90 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
         ? ((await getSession(db, run.sessionId))?.turns ?? []).filter((t) => t.turn! < run.turn!)
         : [];
 
+    const llm = () =>
+      withRetry(deps.createLLM(config), {
+        ...deps.retry,
+        onRetry: ({ attempt: n, maxAttempts, delayMs, error }) => {
+          log(describeRetry(n, delayMs, error));
+          live({
+            kind: 'retry',
+            attempt,
+            retry: {
+              n,
+              of: maxAttempts,
+              kind: error.kind,
+              delayMs,
+              ...(error.status ? { status: error.status } : {}),
+            },
+          });
+        },
+      });
+    const codexModel = config.model ?? deps.codexModel;
+    const codexAuth = () => {
+      if (!deps.codexAuth)
+        throw new CodexError('the Codex engine is not configured on this worker');
+      return deps.codexAuth;
+    };
+
+    const repoUrl = run.repoUrl;
+    if (!repoUrl) {
+      phase('agent');
+      const result = await timed('agent', async () => {
+        if (!codex) {
+          return runAgent({
+            llm: llm(),
+            task: run.task,
+            history: buildHistory(previous),
+            signal: abort.signal,
+            onEvent,
+            ...(deps.live ? { onText: text.push } : {}),
+          });
+        }
+        const auth = codexAuth();
+        sandbox = await createSandbox({
+          image: deps.sandboxImage,
+          owner: workerId,
+          labels: { 'pullo.run': runId },
+          network: 'bridge',
+        });
+        abort.signal.throwIfAborted();
+        await sandbox.exec(['mkdir', '-p', REPO_ROOT]);
+        return runCodex({
+          box: sandbox,
+          root: REPO_ROOT,
+          task: run.task,
+          history: previous.map((t) => ({ task: t.task, summary: t.summary })),
+          mode: 'plan',
+          repo: false,
+          testCommand: null,
+          auth,
+          onEvent,
+          ...(codexModel ? { model: codexModel } : {}),
+        });
+      });
+      if (result.status === 'aborted')
+        return await finish({ status: 'error', failureKind: 'aborted' });
+      return await finish(
+        result.status === 'finished'
+          ? { status: 'succeeded', ...summaryOf(result.summary) }
+          : {
+              status: 'failed',
+              failureKind: result.status,
+              failureDetail: 'the agent stopped without replying',
+              ...summaryOf(result.summary),
+            },
+      );
+    }
+
     const base = latestDiff(previous);
     const allowFileRepos = deps.allowFileRepos ?? false;
+    const token = await repoToken(deps.github, repoUrl, log);
     let resumed = run.sessionId ? deps.sessions?.take(run.sessionId) : undefined;
     if (resumed) {
       phase('sandbox', 'resume');
       const entry = resumed;
       const stale = await timed('resume', () =>
-        stillUsable(entry, base, run.repoUrl, run.baseRef, allowFileRepos),
+        stillUsable(entry, base, repoUrl, run.baseRef, allowFileRepos, token),
       );
       if (stale) {
         log(`resume: starting fresh, the kept sandbox can't be used because ${stale}`);
@@ -223,23 +308,23 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     } else {
       phase('clone');
       checkout = await timed('clone', () =>
-        cloneRepo(run.repoUrl, run.baseRef, { allowFileRepos }),
+        cloneRepo(repoUrl, run.baseRef, { allowFileRepos, token }),
       );
       const { dir } = checkout;
       const baseId = deps.installCache ? await imageId(deps.sandboxImage) : null;
-      const detect = () => depsAfter(dir, base, baseId ? { repoUrl: run.repoUrl, baseId } : null);
+      const detect = () => depsAfter(dir, base, baseId ? { repoUrl: repoUrl, baseId } : null);
       const { plan, key } = await (baseId ? timed('cacheKey', detect) : detect());
       const cache = key ? deps.installCache! : null;
       const hit: CacheHit | null = cache && key ? await cache.lookup(key) : null;
       const near =
         plan && cache && baseId && !hit && INCREMENTAL[plan.manager]
-          ? await cache.nearest({ repoUrl: run.repoUrl, base: baseId, manager: plan.manager })
+          ? await cache.nearest({ repoUrl: repoUrl, base: baseId, manager: plan.manager })
           : null;
       env = { plan, key, baseId, depsPrint: '', createdAt: Date.now() };
 
       phase('sandbox');
       const start = hit?.kind === 'image' ? hit.image : (near?.image ?? deps.sandboxImage);
-      sandbox = await timed('sandbox', () => boxFrom(start, Boolean(plan && !hit)));
+      sandbox = await timed('sandbox', () => boxFrom(start, codex || Boolean(plan && !hit)));
       abort.signal.throwIfAborted();
       const box = sandbox;
       await timed('copy', () => box.putFiles(dir, REPO_ROOT));
@@ -263,7 +348,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
         log(`setup: restored in ${seconds(timings.at(-1)!.ms)}s, no network`);
         build = {
           key,
-          origin: { repoUrl: run.repoUrl, base: baseId, manager: plan.manager, depth: 0 },
+          origin: { repoUrl: repoUrl, base: baseId, manager: plan.manager, depth: 0 },
         };
       } else if (plan) {
         let depth = 0;
@@ -292,7 +377,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
               );
               build = {
                 key,
-                origin: { repoUrl: run.repoUrl, base: baseId, manager: plan.manager, depth },
+                origin: { repoUrl: repoUrl, base: baseId, manager: plan.manager, depth },
               };
             }
           } catch (err) {
@@ -305,10 +390,25 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     const box = sandbox;
     const { dir } = checkout;
     const { plan } = env;
+    let testCommand = run.testCommand;
+    const detect = async (diff: string | null) => {
+      if (testCommand || run.mode === 'plan') return;
+      const files = await manifestsAfter(dir, diff);
+      try {
+        testCommand = await detectTestCommand(files.dir);
+      } finally {
+        await files.cleanup();
+      }
+      if (testCommand) {
+        log(`tests: found "${testCommand}" in package.json`);
+        await recordTestCommand(db, run, testCommand);
+      }
+    };
+    await detect(base);
     const cleanImage = async (diff: string) => {
       const cache = deps.installCache;
       if (!cache || !env?.baseId) return null;
-      const after = await depsAfter(dir, diff, { repoUrl: run.repoUrl, baseId: env.baseId }).catch(
+      const after = await depsAfter(dir, diff, { repoUrl: repoUrl, baseId: env.baseId }).catch(
         () => null,
       );
       const hit = after?.key ? await cache.lookup(after.key) : null;
@@ -316,24 +416,44 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     };
 
     phase('agent');
-    const ctx = createToolContext({ sandbox: box, root: REPO_ROOT, testCommand: run.testCommand });
-    const result = await timed('agent', () =>
+    const ctx = createToolContext({ sandbox: box, root: REPO_ROOT, testCommand });
+    const agent = () =>
       runAgent({
-        llm: withRetry(deps.createLLM(config), {
-          ...deps.retry,
-          onRetry: ({ attempt, delayMs, error }) => log(describeRetry(attempt, delayMs, error)),
-        }),
+        llm: llm(),
         ctx,
         task: run.task,
         history: buildHistory(previous),
         mode: run.mode,
+        approve: approver({
+          db,
+          runId,
+          attempt,
+          signal: abort.signal,
+          live: (approval) => live({ kind: 'approval', attempt, approval }),
+          ...(deps.approvalTimeoutMs ? { timeoutMs: deps.approvalTimeoutMs } : {}),
+        }),
         maxSteps: config.maxSteps ?? DEFAULT_MAX_STEPS,
         tokenBudget: config.tokenBudget ?? deps.tokenBudget ?? DEFAULT_TOKEN_BUDGET,
         signal: abort.signal,
         onEvent,
+        onToolStart,
         ...(deps.live ? { onText: text.push } : {}),
-      }),
-    );
+      });
+    const result = await timed('agent', () => {
+      if (!codex) return agent();
+      const auth = codexAuth();
+      return runCodex({
+        box,
+        root: REPO_ROOT,
+        task: run.task,
+        history: previous.map((t) => ({ task: t.task, summary: t.summary })),
+        mode: run.mode,
+        testCommand,
+        auth,
+        onEvent,
+        ...(codexModel ? { model: codexModel } : {}),
+      });
+    });
     if (killed) return await finish(diskLimit(killed));
     if (result.status === 'aborted')
       return await finish({ status: 'error', failureKind: 'aborted' });
@@ -343,11 +463,11 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
       throw new Error(`collecting the diff failed: ${diff.stderr.trim() || diff.exitCode}`);
     }
 
-    if (run.mode === 'ask' && diff.stdout !== (base ?? '')) {
+    if (run.mode === 'plan' && diff.stdout !== (base ?? '')) {
       return await finish({
         status: 'error',
-        failureKind: 'ask_changed_files',
-        failureDetail: 'files changed during a read-only Ask turn; the changes were not recorded',
+        failureKind: 'plan_changed_files',
+        failureDetail: 'files changed during a read-only Plan turn; the changes were not recorded',
       });
     }
 
@@ -355,8 +475,12 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     for (const f of checks)
       log(`check: ${f.severity} ${f.kind} ${f.file}${f.line ? `:${f.line}` : ''}`);
 
+    const changed = diff.stdout !== (base ?? '');
+    if (changed) await detect(diff.stdout);
+    // a command the user set always verifies; one found in the repo only verifies a change
+    const verifyWith = run.mode !== 'plan' && (run.testCommand || changed) ? testCommand : null;
     let verify: ExecResult | null = null;
-    if (run.testCommand && run.mode !== 'ask') {
+    if (verifyWith) {
       phase('verify');
       const clean = !plan ? deps.sandboxImage : await cleanImage(diff.stdout);
       let target = box;
@@ -379,10 +503,19 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
         log("verify: no clean dependencies yet, running the tests in the agent's sandbox");
       }
       verify = await timed('verify', () =>
-        target.exec(run.testCommand!, { cwd: REPO_ROOT, timeoutMs: ctx.testTimeoutMs }),
+        target.exec(verifyWith, { cwd: REPO_ROOT, timeoutMs: ctx.testTimeoutMs }),
       );
     }
     const passed = verify ? verify.exitCode === 0 : true;
+    const verified = verify
+      ? {
+          command: verifyWith!,
+          exitCode: verify.exitCode,
+          ms: verify.durationMs,
+          clean: checker !== undefined,
+          ...testCounts(verify.stdout + verify.stderr),
+        }
+      : undefined;
     const reusable = await manifestPrint(box, REPO_ROOT).then(
       (print) => print === env!.depsPrint,
       () => false,
@@ -398,6 +531,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
           status: 'succeeded',
           diff: diff.stdout,
           checks,
+          ...(verified ? { verify: verified } : {}),
           ...summaryOf(result.summary),
         }),
       );
@@ -407,6 +541,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
         status: 'failed',
         diff: diff.stdout,
         checks,
+        ...(verified ? { verify: verified } : {}),
         failureKind: result.status === 'finished' ? 'tests_failed' : result.status,
         failureDetail: !passed
           ? tail(verify!.stdout + verify!.stderr)
@@ -494,6 +629,7 @@ function describeError(err: unknown): { failureKind: string; failureDetail: stri
       failureDetail: `the changes from earlier in this chat no longer apply to the branch, which changed since (for example, this chat's pull request was merged). Start a new chat to keep working from the current branch.\n\n${err.message}`,
     };
   }
+  if (err instanceof CodexError) return { failureKind: 'codex_failed', failureDetail: err.message };
   if (err instanceof LLMError)
     return { failureKind: `llm_${err.kind}`, failureDetail: err.message.slice(0, 2000) };
   return {

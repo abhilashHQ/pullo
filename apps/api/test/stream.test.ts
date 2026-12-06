@@ -165,6 +165,25 @@ describe('GET /runs/:id/stream', () => {
     expect(messages[0]?.id).toBeUndefined();
   });
 
+  it('relays model retries and tool starts', async () => {
+    const run = await newRun();
+    await claimRun(db, run.id, 'w');
+    const retry = { n: 1, of: 4, kind: 'timeout', delayMs: 900 };
+    const [messages] = await Promise.all([
+      sse(`/runs/${run.id}/stream`),
+      later(async () => {
+        live.publish(run.id, { kind: 'retry', attempt: 1, retry });
+        live.publish(run.id, { kind: 'tool', attempt: 1, step: 1, name: 'run_tests', args: {} });
+        await completeRun(db, run.id, 1, { status: 'succeeded' });
+        live.publish(run.id, { kind: 'end', attempt: 1 });
+      }),
+    ]);
+
+    expect(summary(messages)).toEqual(['retry', 'tool', 'end']);
+    expect(messages[0]?.data).toEqual(retry);
+    expect(messages[1]?.data).toEqual({ step: 1, name: 'run_tests', args: {} });
+  });
+
   it('picks up the first attempt of a queued run', async () => {
     const run = await newRun();
     const [messages] = await Promise.all([

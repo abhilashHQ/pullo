@@ -15,7 +15,7 @@ Light is the default. Dark is the alternate, toggled in the nav and saved in `lo
 
 | token         | light     | dark      | use                             |
 | ------------- | --------- | --------- | ------------------------------- |
-| `bg`          | `#fbfaf7` | `#0b0b0d` | page                            |
+| `bg`          | `#ffffff` | `#0b0b0d` | page                            |
 | `surface`     | `#ffffff` | `#131316` | cards, app window               |
 | `surface-2`   | `#f3f2ee` | `#1a1a1e` | messages, chips, active rows    |
 | `surface-3`   | `#ebe9e3` | `#232328` | avatars, wells                  |

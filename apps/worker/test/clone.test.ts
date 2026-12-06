@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CloneError, cloneRepo, remoteHead } from '../src/clone.ts';
+import { NotInstalledError } from '@pullo/github';
+import { CloneError, cloneRepo, remoteHead, repoToken } from '../src/clone.ts';
 
 let origin: string;
 
@@ -83,5 +84,34 @@ describe('remoteHead', () => {
     await expect(
       remoteHead(pathToFileURL(origin).href, null, { allowFileRepos: false }),
     ).rejects.toThrow(/scheme file: is not allowed/);
+  });
+});
+
+describe('repoToken', () => {
+  const url = 'https://github.com/acme/private-lib';
+
+  it('asks the app for a token scoped to that repo', async () => {
+    const asked: unknown[] = [];
+    const github = { token: (ref: unknown) => (asked.push(ref), Promise.resolve('tok')) };
+    expect(await repoToken(github, url)).toBe('tok');
+    expect(asked).toEqual([{ owner: 'acme', repo: 'private-lib' }]);
+  });
+
+  it('clones anonymously without an app, off GitHub, or where the app is not installed', async () => {
+    const notInstalled = { token: () => Promise.reject(new NotInstalledError('no', 404)) };
+    const lines: string[] = [];
+    expect(await repoToken(undefined, url)).toBeNull();
+    expect(
+      await repoToken({ token: () => Promise.resolve('tok') }, 'https://gitlab.com/a/b'),
+    ).toBeNull();
+    expect(await repoToken(notInstalled, url, (l) => lines.push(l))).toBeNull();
+    expect(lines).toEqual([]);
+  });
+
+  it('logs and falls back when GitHub fails for another reason', async () => {
+    const lines: string[] = [];
+    const down = { token: () => Promise.reject(new Error('502 from GitHub')) };
+    expect(await repoToken(down, url, (l) => lines.push(l))).toBeNull();
+    expect(lines).toEqual(['clone: no app token, cloning anonymously: 502 from GitHub']);
   });
 });

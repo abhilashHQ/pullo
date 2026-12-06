@@ -20,6 +20,7 @@ function summarize({ name, args = {} }: ToolEventData): string {
     }
     case 'str_replace_edit':
     case 'create_file':
+    case 'changed_file':
       return str(args.path);
     case 'run_command':
       return clip(str(args.command));
@@ -90,6 +91,18 @@ function ModelCall({ step, data }: { step: number; data: LlmEventData }) {
           {data.usage
             ? ` · ${tokens(data.usage.inputTokens)} in · ${data.usage.outputTokens} out`
             : ''}
+          {data.retries?.length ? (
+            <span className="text-warn">
+              {' '}
+              · after{' '}
+              {data.retries
+                .map(
+                  (r) =>
+                    `${r.kind}${r.status ? ` ${r.status}` : ''} (${(r.ms / 1000).toFixed(0)}s)`,
+                )
+                .join(', ')}
+            </span>
+          ) : null}
         </p>
         {data.text?.trim() && (
           <p className="mt-1 text-sm leading-6 whitespace-pre-wrap">{data.text.trim()}</p>
