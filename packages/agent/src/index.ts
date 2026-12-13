@@ -14,6 +14,6 @@ export {
   toolSpecs,
 } from './tools/specs.ts';
 export { createFile, strReplaceEdit } from './tools/write.ts';
-export { DEFAULT_MAX_STEPS, DEFAULT_TOKEN_BUDGET, runAgent } from './loop.ts';
+export { DEFAULT_MAX_STEPS, DEFAULT_TOKEN_BUDGET, JournalMismatch, runAgent } from './loop.ts';
 export { repoOverview, summarizeFiles } from './overview.ts';
 export { chatPrompt, systemPrompt } from './prompt.ts';

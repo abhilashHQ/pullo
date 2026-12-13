@@ -4,5 +4,5 @@ export { LLMError, kindFromStatus, retryAfterMs, retryDelayFromBody } from './er
 export { backoffDelay, withRetry } from './retry.ts';
 export { createProvider, loadLLMConfig, PROVIDERS } from './config.ts';
 export { createAnthropicProvider } from './providers/anthropic.ts';
-export { createMockProvider } from './providers/mock.ts';
+export { byStep, createMockProvider, withLatency } from './providers/mock.ts';
 export { createOpenAICompatibleProvider } from './providers/openai-compatible.ts';

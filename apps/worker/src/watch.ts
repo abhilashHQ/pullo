@@ -1,4 +1,4 @@
-import { getRun, type Db } from '@pullo/db';
+import { heartbeat, type Db } from '@pullo/db';
 
 export const DEFAULT_WATCH_INTERVAL_MS = 2000;
 
@@ -14,8 +14,8 @@ export function watchRun(
 
   const tick = async () => {
     try {
-      const run = await getRun(db, runId);
-      if (!run || run.status !== 'running' || run.attempt !== attempt) {
+      // renewing the lease doubles as the check: it fails once the run is cancelled or taken over
+      if (!(await heartbeat(db, runId, attempt))) {
         onLost();
         return;
       }

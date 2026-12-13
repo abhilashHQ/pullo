@@ -85,6 +85,13 @@
       "when": 1796390977905,
       "tag": "0011_permission_modes_and_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797162375555,
+      "tag": "0012_durable_turns",
+      "breakpoints": true
     }
   ]
 }

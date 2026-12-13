@@ -8,6 +8,7 @@ export const STATUS: Record<
 > = {
   queued: { sprite: 'egg', dot: 'bg-off', label: 'Queued' },
   running: { sprite: 'work', dot: 'bg-yolk animate-pulse', label: 'Working' },
+  waiting: { sprite: 'wait', dot: 'bg-warn animate-pulse', label: 'Waiting for you' },
   succeeded: { sprite: 'done', dot: 'bg-ok', label: 'Done' },
   failed: { sprite: 'wait', dot: 'bg-warn', label: 'Needs you' },
   error: { sprite: 'wait', dot: 'bg-bad', label: 'Errored' },

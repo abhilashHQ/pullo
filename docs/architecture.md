@@ -40,6 +40,8 @@ flowchart LR
    queues its id. A unique index allows one active turn per session.
 2. **Claim.** A worker claims the run and gets an `attempt` number, a fencing token: every later
    write is conditional on it, so a cancelled or taken-over run can't overwrite a newer result.
+   The claim is a lease the worker renews every 2 s; another worker can only take the run over
+   once it lapses ([ADR 0015](decisions/0015-durable-turns.md)).
 3. **Sandbox.** A follow-up reuses the sandbox its chat kept from the previous turn, after
    checking it still matches. Otherwise the worker clones on the host and starts a sandbox from
    the repo's dependency image (dependencies as copy-on-write layers), or installs dependencies
@@ -48,8 +50,12 @@ flowchart LR
 4. **Agent.** The loop sends the conversation and a short repository overview to the model and
    runs its tool calls in the sandbox (`grep`, `glob`, `view_file`, exact-string edits,
    commands, tests) until it replies without calling a tool. It searches the code itself; there
-   is no embedding index. Every step is saved as a trace and streamed live, the reply as it is
-   written.
+   is no embedding index. Every completed step is appended to the run's journal before the loop
+   moves on, with the workspace diff after any call that changed files, and streamed live, the
+   reply as it is written. A worker that dies mid-turn loses only the step in flight: the next one
+   rebuilds the box from the last journaled diff and replays the journal instead of redoing it. A
+   call that needs approval parks the run as `waiting` and frees the worker; the decision puts it
+   back in the queue and any worker resumes it.
 5. **Diff and verify.** The worker collects the change as a binary-safe git diff against the
    base branch, then reruns the test command itself in a fresh sandbox with only that diff
    applied, so nothing the agent left outside the diff affects the verdict.
@@ -68,7 +74,10 @@ enters a sandbox.
 ## Design principles
 
 - **Postgres is the truth; Redis is transport.** Queue jobs carry only ids; live streams expire.
-  A lost stream or job never loses a result.
+  A lost stream or job never loses a result, and a reconciler on every worker keeps the queue in
+  line with Postgres.
+- **A turn outlives its worker.** The journal, not the process, holds a turn's progress; the
+  sandbox is derived from it.
 - **Untrusted code only runs in the sandbox.** Install scripts and tests included; the host only
   clones, copies and pushes.
 - **Verify, don't trust.** Tests are rerun outside the agent's sandbox, and nothing is committed
@@ -82,7 +91,8 @@ enters a sandbox.
 
 ## Known limits
 
-One worker's sandbox pool is in memory, so a follow-up on another worker starts cold. Incremental
+One worker's sandbox pool is in memory, so a follow-up or a resumed turn on another worker
+rebuilds its box. The Codex engine is not journaled and restarts its phase after a crash. Incremental
 installs are npm only. Only public repositories with the app installed can be published. The
 sandbox is Docker with no network, not a VM or gVisor. There is no authentication or rate limiting:
 each turn is bounded by steps, a token budget and sandbox limits, and limits per user on turns and

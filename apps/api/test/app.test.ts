@@ -178,7 +178,7 @@ describe('GET /runs/:id/events', () => {
   it('returns the current attempt by default, and pages with afterSeq', async () => {
     const run = runOf((await post('/runs', valid)).body);
     await claimRun(db, run.id, 'w1');
-    await claimRun(db, run.id, 'w2');
+    await claimRun(db, run.id, 'w2', 0);
     await appendRunEvents(db, run.id, 1, [llm(0)]);
     await appendRunEvents(db, run.id, 2, [llm(0), llm(1), llm(2)]);
 

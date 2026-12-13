@@ -1,13 +1,15 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createApproval, getApproval } from '../src/approvals.ts';
+import { getApproval } from '../src/approvals.ts';
 import {
   cancelRun,
   claimRun,
   completeRun,
   createRun,
   getRun,
+  heartbeat,
   listRuns,
   recordProgress,
+  suspendRun,
 } from '../src/runs.ts';
 import { reset, testDb, type TestDb } from '../src/testing.ts';
 
@@ -58,28 +60,55 @@ describe('claimRun', () => {
     expect((await getRun(db, run.id))?.startedAt).toBeInstanceOf(Date);
   });
 
-  it('lets a re-delivered job reclaim a running run with a new attempt', async () => {
+  it('refuses to take a running run over while its lease is live', async () => {
     const run = await createRun(db, input);
     await claimRun(db, run.id, 'worker-a');
-    expect(await claimRun(db, run.id, 'worker-b')).toBe(2);
+    expect(await claimRun(db, run.id, 'worker-b')).toBeUndefined();
+    expect((await getRun(db, run.id))?.workerId).toBe('worker-a');
+  });
+
+  it('lets another worker take a running run over once its lease ran out', async () => {
+    const run = await createRun(db, input);
+    await claimRun(db, run.id, 'worker-a');
+    expect(await claimRun(db, run.id, 'worker-b', 0)).toBe(2);
     expect((await getRun(db, run.id))?.workerId).toBe('worker-b');
   });
 
-  it('expires approvals left pending by the attempt that died', async () => {
+  it('renews the lease for the attempt holding the run only', async () => {
     const run = await createRun(db, input);
-    await claimRun(db, run.id, 'worker-a');
-    const call = { runId: run.id, callId: 'c', tool: 'write_file', args: {} };
-    const stale = await createApproval(db, { ...call, attempt: 1 });
-    await claimRun(db, run.id, 'worker-b');
-    const live = await createApproval(db, { ...call, attempt: 2 });
-    expect((await getApproval(db, stale.id))?.status).toBe('expired');
-    expect((await getApproval(db, live.id))?.status).toBe('pending');
+    const first = (await claimRun(db, run.id, 'worker-a'))!;
+    expect(await heartbeat(db, run.id, first)).toBe(true);
+    const second = (await claimRun(db, run.id, 'worker-b', 0))!;
+    expect(await heartbeat(db, run.id, first)).toBe(false);
+    expect(await heartbeat(db, run.id, second)).toBe(true);
   });
 
-  it('never hands out the same attempt twice, even concurrently', async () => {
+  it('hands a live run to one claimer at a time', async () => {
     const run = await createRun(db, input);
     const attempts = await Promise.all([1, 2, 3, 4].map((i) => claimRun(db, run.id, `w${i}`)));
-    expect([...attempts].sort()).toEqual([1, 2, 3, 4]);
+    expect(attempts.filter((a) => a !== undefined)).toEqual([1]);
+  });
+
+  it('never hands out the same attempt twice, even when takeovers race', async () => {
+    const run = await createRun(db, input);
+    const attempts = await Promise.all([1, 2, 3, 4].map((i) => claimRun(db, run.id, `w${i}`, 0)));
+    const won = attempts.filter((a) => a !== undefined);
+    expect(new Set(won).size).toBe(won.length);
+  });
+
+  it('parks a waiting run out of reach of claims, and cancelling expires its approval', async () => {
+    const run = await createRun(db, input);
+    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const approval = (await suspendRun(db, run.id, attempt, {
+      step: 1,
+      callId: 'c',
+      tool: 'run_command',
+      args: {},
+    }))!;
+    expect(await claimRun(db, run.id, 'other', 0)).toBeUndefined();
+    expect(await heartbeat(db, run.id, attempt)).toBe(false);
+    expect(await cancelRun(db, run.id)).toBe(true);
+    expect((await getApproval(db, approval.id))?.status).toBe('expired');
   });
 
   it('refuses finished runs', async () => {
@@ -93,7 +122,7 @@ describe('fencing', () => {
   it('ignores writes from a stale attempt', async () => {
     const run = await createRun(db, input);
     const stale = (await claimRun(db, run.id, 'worker-a'))!;
-    const current = (await claimRun(db, run.id, 'worker-b'))!;
+    const current = (await claimRun(db, run.id, 'worker-b', 0))!;
 
     expect(await recordProgress(db, run.id, stale, usage)).toBe(false);
     expect(await completeRun(db, run.id, stale, { status: 'succeeded', diff: 'stale' })).toBe(

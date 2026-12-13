@@ -23,14 +23,27 @@ export {
 } from './sessions.ts';
 export { appendRunEvents, listRunEvents } from './events.ts';
 export { getSettings, saveSettings } from './settings.ts';
-export { createApproval, decideApproval, getApproval, pendingApproval } from './approvals.ts';
+export {
+  createApproval,
+  decideApproval,
+  findApproval,
+  getApproval,
+  pendingApproval,
+} from './approvals.ts';
+export { appendJournal, readJournal } from './journal.ts';
 export {
   cancelRun,
   claimRun,
   completeRun,
   createRun,
+  DEFAULT_LEASE_MS,
+  expiredWaits,
   getRun,
+  heartbeat,
   listRuns,
   recordProgress,
   recordTestCommand,
+  resumeRun,
+  staleRuns,
+  suspendRun,
 } from './runs.ts';

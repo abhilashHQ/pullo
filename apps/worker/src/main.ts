@@ -6,11 +6,15 @@ import {
   createRedis,
   createRunsQueue,
   enqueueRun,
+  markWorkerAlive,
+  markWorkerGone,
   PUBLISH_QUEUE,
   publishLive,
   RUNS_QUEUE,
   type PublishJobData,
   type RunJobData,
+  WORKER_TTL_MS,
+  workerAlive,
 } from '@pullo/queue';
 import { reapSandboxes } from '@pullo/sandbox';
 import { Worker } from 'bullmq';
@@ -61,9 +65,21 @@ const createLLM = (config: RunConfig) =>
     }),
   );
 
+// sandboxes are labelled with their worker; a worker that stops beating (killed, crashed, lost its
+// machine) leaves boxes nobody will use again, and any worker's janitor removes them
+const beat = () =>
+  markWorkerAlive(publisher, env.WORKER_ID).catch((err: unknown) =>
+    console.error('worker heartbeat failed', err),
+  );
+await beat();
+const beatTimer = setInterval(() => void beat(), WORKER_TTL_MS / 3);
+
 async function janitor() {
   try {
-    for (const { id, reason, error } of await reapSandboxes()) {
+    const reaped = await reapSandboxes({
+      isOwnerAlive: (owner) => owner === env.WORKER_ID || workerAlive(publisher, owner),
+    });
+    for (const { id, reason, error } of reaped) {
       console.log(
         error
           ? `janitor: could not remove sandbox ${id.slice(0, 12)} (${reason}): ${error}`
@@ -96,6 +112,8 @@ const worker = new Worker<RunJobData>(
         createLLM,
         allowFileRepos: env.ALLOW_FILE_REPOS,
         tokenBudget: env.TOKEN_BUDGET,
+        leaseMs: env.LEASE_MS,
+        approvalTimeoutMs: env.APPROVAL_TIMEOUT_MS,
         log: (line) => console.log(line),
         live: (runId, message) => publishLive(publisher, runId, message),
         ...(cache ? { installCache: cache } : {}),
@@ -138,20 +156,42 @@ console.log(
 );
 
 const runsQueue = createRunsQueue(publisher);
-reconcileRuns(db, runsQueue, (id) => enqueueRun(runsQueue, id))
-  .then((ids) => {
-    if (ids.length)
-      console.log(`requeued ${ids.length} run(s) with no live job: ${ids.map(shortId).join(', ')}`);
-  })
-  .catch((err: unknown) => console.error('reconciling runs failed', err));
+let reconciling = false;
+async function reconcile() {
+  if (reconciling) return;
+  reconciling = true;
+  try {
+    const out = await reconcileRuns(
+      db,
+      runsQueue,
+      (id, attempt) => enqueueRun(runsQueue, id, attempt),
+      { leaseMs: env.LEASE_MS, approvalTimeoutMs: env.APPROVAL_TIMEOUT_MS },
+    );
+    const say = (ids: string[], what: string) => {
+      if (ids.length) console.log(`reconcile: ${what} ${ids.map(shortId).join(', ')}`);
+    };
+    say(out.requeued, 'requeued runs with no live job:');
+    say(out.takenOver, 'taking over runs whose worker stopped heartbeating:');
+    say(out.expired, 'denied approvals nobody answered:');
+  } catch (err) {
+    console.error('reconciling runs failed', err);
+  } finally {
+    reconciling = false;
+  }
+}
+void reconcile();
+const reconcileTimer = setInterval(() => void reconcile(), env.RECONCILE_INTERVAL_MS);
 
 async function shutdown(signal: string) {
   console.log(`${signal}: finishing active runs, then exiting`);
   clearInterval(janitorTimer);
+  clearInterval(reconcileTimer);
+  clearInterval(beatTimer);
   await worker.close();
   await publishWorker.close();
   await runsQueue.close();
   await sessions.clear();
+  await markWorkerGone(publisher, env.WORKER_ID).catch(() => {});
   await connection.quit();
   await publisher.quit();
   await pool.end();

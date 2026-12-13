@@ -1,5 +1,34 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { emptyUsage } from '../content.ts';
-import type { CompletionRequest, CompletionResponse, MockProvider, MockScript } from '../types.ts';
+import type {
+  CompletionRequest,
+  CompletionResponse,
+  LLMProvider,
+  MockProvider,
+  MockScript,
+  MockTurn,
+} from '../types.ts';
+
+/**
+ * A script indexed by how many replies the conversation already has, so a turn resumed from its
+ * journal gets the same answers an uninterrupted one would. Past the end it repeats the last turn.
+ */
+export const byStep =
+  (turns: MockTurn[]): MockScript =>
+  (req) =>
+    turns[Math.min(req.messages.filter((m) => m.role === 'assistant').length, turns.length - 1)]!;
+
+/** Adds a fixed delay before every response, the way a real model takes time to answer. */
+export function withLatency(provider: LLMProvider, ms: number): LLMProvider {
+  return {
+    provider: provider.provider,
+    model: provider.model,
+    async complete(req) {
+      await sleep(ms, undefined, req.signal ? { signal: req.signal } : {});
+      return provider.complete(req);
+    },
+  };
+}
 
 const MOCK_CHUNK = 8;
 

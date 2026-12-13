@@ -76,9 +76,7 @@ export async function streamRun(opts: StreamOptions): Promise<void> {
       for (const e of await listRunEvents(db, runId, { attempt, afterSeq: after, limit: 1000 })) {
         event(toLive(e));
       }
-      const waiting = TERMINAL.has(run.status)
-        ? undefined
-        : await pendingApproval(db, runId, attempt);
+      const waiting = TERMINAL.has(run.status) ? undefined : await pendingApproval(db, runId);
       if (waiting) {
         approval({ id: waiting.id, tool: waiting.tool, args: waiting.args, status: 'pending' });
       }

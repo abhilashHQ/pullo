@@ -1,6 +1,7 @@
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { approvals, runs } from './schema.ts';
 import type {
+  Approval,
   CompleteRunInput,
   CreateRunInput,
   Db,
@@ -9,7 +10,19 @@ import type {
   RunUsage,
 } from './types.ts';
 
-const ACTIVE = ['queued', 'running'] as const;
+const ACTIVE = ['queued', 'running', 'waiting'] as const;
+
+/** How long a running attempt may go without a heartbeat before another worker may take it. */
+export const DEFAULT_LEASE_MS = 30_000;
+
+const leaseExpired = (leaseMs: number) =>
+  or(
+    isNull(runs.heartbeatAt),
+    lt(runs.heartbeatAt, sql`now() - make_interval(secs => ${leaseMs / 1000})`),
+  );
+
+const fenced = (id: string, attempt: number) =>
+  and(eq(runs.id, id), eq(runs.attempt, attempt), eq(runs.status, 'running'));
 
 export async function createRun(db: Db, input: CreateRunInput): Promise<Run> {
   const [run] = await db
@@ -33,36 +46,113 @@ export async function listRuns(db: Db, opts: ListRunsOptions = {}): Promise<Run[
     .limit(Math.min(opts.limit ?? 50, 200));
 }
 
-/** Claims a run for a new attempt. Approvals still pending from an attempt that died are expired. */
-export async function claimRun(db: Db, id: string, workerId: string): Promise<number | undefined> {
+/**
+ * Claims a run for a new attempt: a queued run, or a running one whose holder stopped heartbeating.
+ * A live attempt is never taken over, so a redelivered job can't fence out a healthy worker.
+ */
+export async function claimRun(
+  db: Db,
+  id: string,
+  workerId: string,
+  leaseMs = DEFAULT_LEASE_MS,
+): Promise<number | undefined> {
+  const [row] = await db
+    .update(runs)
+    .set({
+      status: 'running',
+      attempt: sql`${runs.attempt} + 1`,
+      workerId,
+      startedAt: sql`coalesce(${runs.startedAt}, now())`,
+      heartbeatAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(runs.id, id),
+        or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired(leaseMs))),
+      ),
+    )
+    .returning({ attempt: runs.attempt });
+  return row?.attempt;
+}
+
+/** Renews the attempt's lease. False once the attempt was cancelled or taken over. */
+export async function heartbeat(db: Db, id: string, attempt: number): Promise<boolean> {
+  const rows = await db
+    .update(runs)
+    .set({ heartbeatAt: sql`now()` })
+    .where(fenced(id, attempt))
+    .returning({ id: runs.id });
+  return rows.length === 1;
+}
+
+/** Running attempts whose lease ran out: their worker died or lost its connection. */
+export async function staleRuns(db: Db, leaseMs = DEFAULT_LEASE_MS, limit = 200): Promise<Run[]> {
+  return db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.status, 'running'), leaseExpired(leaseMs)))
+    .limit(limit);
+}
+
+/**
+ * Parks a run until a person decides on a tool call: the attempt ends, its worker slot is freed,
+ * and the pending approval is created in the same transaction so a decision can't slip in between.
+ */
+export async function suspendRun(
+  db: Db,
+  id: string,
+  attempt: number,
+  call: { step: number; callId: string; tool: string; args: unknown },
+): Promise<Approval | undefined> {
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(runs)
-      .set({
-        status: 'running',
-        attempt: sql`${runs.attempt} + 1`,
-        workerId,
-        startedAt: sql`now()`,
-      })
-      .where(and(eq(runs.id, id), inArray(runs.status, ACTIVE)))
-      .returning({ attempt: runs.attempt });
+      .set({ status: 'waiting', heartbeatAt: null })
+      .where(fenced(id, attempt))
+      .returning({ id: runs.id });
     if (!row) return undefined;
     await tx
-      .update(approvals)
-      .set({ status: 'expired', decidedAt: new Date() })
+      .insert(approvals)
+      .values({ runId: id, attempt, ...call })
+      .onConflictDoNothing();
+    const [approval] = await tx
+      .select()
+      .from(approvals)
       .where(
         and(
           eq(approvals.runId, id),
-          lt(approvals.attempt, row.attempt),
-          eq(approvals.status, 'pending'),
+          eq(approvals.step, call.step),
+          eq(approvals.callId, call.callId),
         ),
       );
-    return row.attempt;
+    return approval;
   });
 }
 
-const fenced = (id: string, attempt: number) =>
-  and(eq(runs.id, id), eq(runs.attempt, attempt), eq(runs.status, 'running'));
+/** Puts a waiting run back in the queue. False if it wasn't waiting. */
+export async function resumeRun(db: Db, id: string): Promise<Run | undefined> {
+  const [row] = await db
+    .update(runs)
+    .set({ status: 'queued' })
+    .where(and(eq(runs.id, id), eq(runs.status, 'waiting')))
+    .returning();
+  return row;
+}
+
+/** Waiting runs whose approval nobody answered in time. */
+export async function expiredWaits(db: Db, timeoutMs: number, limit = 200) {
+  return db
+    .select({ run: runs, approval: approvals })
+    .from(runs)
+    .innerJoin(approvals, and(eq(approvals.runId, runs.id), eq(approvals.status, 'pending')))
+    .where(
+      and(
+        eq(runs.status, 'waiting'),
+        lt(approvals.createdAt, sql`now() - make_interval(secs => ${timeoutMs / 1000})`),
+      ),
+    )
+    .limit(limit);
+}
 
 export async function recordProgress(
   db: Db,
@@ -93,12 +183,19 @@ export async function completeRun(
 }
 
 export async function cancelRun(db: Db, id: string): Promise<boolean> {
-  const rows = await db
-    .update(runs)
-    .set({ status: 'cancelled', finishedAt: sql`now()` })
-    .where(and(eq(runs.id, id), inArray(runs.status, ACTIVE)))
-    .returning({ id: runs.id });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(runs)
+      .set({ status: 'cancelled', finishedAt: sql`now()` })
+      .where(and(eq(runs.id, id), inArray(runs.status, ACTIVE)))
+      .returning({ id: runs.id });
+    if (rows.length === 0) return false;
+    await tx
+      .update(approvals)
+      .set({ status: 'expired', decidedAt: new Date() })
+      .where(and(eq(approvals.runId, id), eq(approvals.status, 'pending')));
+    return true;
+  });
 }
 
 /** Records a test command the worker found in the repo, on this run only. */

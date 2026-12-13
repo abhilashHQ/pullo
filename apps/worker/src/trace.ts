@@ -28,6 +28,7 @@ export function toRunEvent(event: AgentEvent, seq: number): NewRunEvent {
         latencyMs: event.latencyMs,
         text: event.text,
         ...(event.retries ? { retries: event.retries } : {}),
+        ...(event.replayed ? { replayed: true } : {}),
       },
     };
   }
@@ -42,6 +43,7 @@ export function toRunEvent(event: AgentEvent, seq: number): NewRunEvent {
       isError: event.isError,
       durationMs: event.durationMs,
       output: event.output,
+      ...(event.replayed ? { replayed: true } : {}),
     },
   };
 }

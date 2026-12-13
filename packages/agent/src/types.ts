@@ -1,4 +1,12 @@
-import type { FailedTry, LLMProvider, Message, StopReason, TextEvent, Usage } from '@pullo/llm';
+import type {
+  ContentBlock,
+  FailedTry,
+  LLMProvider,
+  Message,
+  StopReason,
+  TextEvent,
+  Usage,
+} from '@pullo/llm';
 import type { Sandbox } from '@pullo/sandbox';
 import type { z } from 'zod';
 import type { TOOLS } from './tools/definitions.ts';
@@ -44,12 +52,51 @@ export type ToolOutput = {
  */
 export type AgentMode = 'plan' | 'confirm' | 'edits' | 'auto';
 
-export type ApprovalRequest = { id: string; name: string; args: unknown };
+export type ApprovalRequest = { step: number; id: string; name: string; args: unknown };
 
 export type ApprovalDecision = { allow: boolean; forTurn?: boolean; reason?: string };
 
+/** 'suspend' means nobody has answered yet: the turn stops and resumes later from its journal. */
+export type ApprovalAnswer = ApprovalDecision | 'suspend';
+
 export type AgentStatus =
-  'finished' | 'max_steps' | 'budget' | 'no_tool_call' | 'max_tokens' | 'refusal' | 'aborted';
+  | 'finished'
+  | 'max_steps'
+  | 'budget'
+  | 'no_tool_call'
+  | 'max_tokens'
+  | 'refusal'
+  | 'aborted'
+  | 'suspended';
+
+/**
+ * One completed step of a turn, in order: a model response, or the result of one of its tool calls.
+ * Replaying a turn's entries rebuilds its exact state without calling the model or the tools again.
+ */
+export type JournalEntry =
+  | {
+      kind: 'llm';
+      step: number;
+      content: ContentBlock[];
+      stopReason: StopReason;
+      usage: Usage;
+      latencyMs: number;
+      retries?: FailedTry[];
+    }
+  | {
+      kind: 'tool';
+      step: number;
+      callId: string;
+      name: string;
+      args: unknown;
+      content: string;
+      isError: boolean;
+      durationMs: number;
+      /** The user allowed this tool for the rest of the turn. */
+      forTurn?: true;
+      /** The tool context's viewed-file hashes after the call, when the call changed them. */
+      viewed?: [string, string][];
+    };
 
 export type AgentEvent =
   | {
@@ -60,6 +107,7 @@ export type AgentEvent =
       latencyMs: number;
       text: string;
       retries?: FailedTry[];
+      replayed?: true;
     }
   | {
       type: 'tool';
@@ -70,6 +118,7 @@ export type AgentEvent =
       isError: boolean;
       durationMs: number;
       output: string;
+      replayed?: true;
     };
 
 export type ToolExecutor = (ctx: ToolContext, call: ParsedToolCall) => Promise<ToolOutput>;
@@ -93,8 +142,15 @@ export type AgentOptions = {
   /** A tool call is about to run, after any approval. */
   onToolStart?: (step: number, call: { name: string; args: unknown }) => void;
   execute?: ToolExecutor;
-  /** Asked before a call the mode doesn't allow on its own. Without it nothing waits. */
-  approve?: (call: ApprovalRequest) => Promise<ApprovalDecision>;
+  /**
+   * Asked before a call the mode doesn't allow on its own. Without it nothing waits. Answering
+   * SUSPEND ends the turn with status 'suspended'; replaying its journal later asks again.
+   */
+  approve?: (call: ApprovalRequest) => Promise<ApprovalAnswer>;
+  /** Steps already completed by an earlier attempt, replayed instead of run again. */
+  replay?: JournalEntry[];
+  /** Called with every newly completed step before the loop moves on. A throw stops the turn. */
+  record?: (entry: JournalEntry) => Promise<void>;
 };
 
 export type AgentResult = {
@@ -104,4 +160,6 @@ export type AgentResult = {
   usage: Usage;
   messages: Message[];
   events: AgentEvent[];
+  /** The call waiting for approval when the status is 'suspended'. */
+  pending?: ApprovalRequest;
 };

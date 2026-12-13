@@ -11,6 +11,9 @@ export async function testDb() {
   return db;
 }
 
+/** For tests that age rows or poke state the query helpers don't expose. */
+export { sql };
+
 export type TestDb = Awaited<ReturnType<typeof testDb>>;
 
 export const reset = (db: TestDb) => db.execute(sql`truncate table sessions, runs cascade`);

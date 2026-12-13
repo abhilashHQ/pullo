@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { createAnthropicProvider } from './providers/anthropic.ts';
-import { createMockProvider } from './providers/mock.ts';
+import { byStep, createMockProvider, withLatency } from './providers/mock.ts';
 import { createOpenAICompatibleProvider } from './providers/openai-compatible.ts';
-import type { LLMConfig, LLMProvider, ProviderName } from './types.ts';
+import type { LLMConfig, LLMProvider, MockTurn, ProviderName } from './types.ts';
 
 const PROVIDER_NAMES = {
   mock: 'mock',
@@ -40,6 +41,8 @@ const envSchema = z.object({
   LLM_MODEL: z.string().trim().optional(),
   LLM_BASE_URL: z.url().optional(),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
+  LLM_MOCK_SCRIPT: z.string().optional(),
+  LLM_MOCK_LATENCY_MS: z.coerce.number().int().min(0).optional(),
 });
 
 const blankToUndefined = (env: NodeJS.ProcessEnv) =>
@@ -61,12 +64,25 @@ export function loadLLMConfig(env: NodeJS.ProcessEnv = process.env): LLMConfig {
     if (!apiKey) throw new Error(`${keyEnv} is required when LLM_PROVIDER=${provider}`);
   }
 
+  const mock =
+    provider === 'mock'
+      ? {
+          ...(parsed.LLM_MOCK_SCRIPT
+            ? {
+                mockScript: JSON.parse(readFileSync(parsed.LLM_MOCK_SCRIPT, 'utf8')) as MockTurn[],
+              }
+            : {}),
+          ...(parsed.LLM_MOCK_LATENCY_MS ? { mockLatencyMs: parsed.LLM_MOCK_LATENCY_MS } : {}),
+        }
+      : {};
+
   return {
     provider,
     model,
     apiKey,
     baseURL: parsed.LLM_BASE_URL,
     timeoutMs: parsed.LLM_TIMEOUT_MS,
+    ...mock,
   };
 }
 
@@ -78,8 +94,15 @@ export function createProvider(config: LLMConfig): LLMProvider {
   };
 
   switch (config.provider) {
-    case 'mock':
-      return createMockProvider(() => ({ content: [{ type: 'text', text: 'ok' }] }), config.model);
+    case 'mock': {
+      const mock = createMockProvider(
+        config.mockScript?.length
+          ? byStep(config.mockScript)
+          : () => ({ content: [{ type: 'text', text: 'ok' }] }),
+        config.model,
+      );
+      return config.mockLatencyMs ? withLatency(mock, config.mockLatencyMs) : mock;
+    }
     case 'anthropic':
       return createAnthropicProvider({
         ...common,

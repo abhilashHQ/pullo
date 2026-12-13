@@ -1,6 +1,14 @@
 import type { Finding } from '@pullo/checks';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import type { approvals, commits, runEvents, runs, schema, sessions } from './schema.ts';
+import type {
+  approvals,
+  commits,
+  runEvents,
+  runJournal,
+  runs,
+  schema,
+  sessions,
+} from './schema.ts';
 
 export type Schema = typeof schema;
 export type Db = PgDatabase<PgQueryResultHKT, Schema>;
@@ -58,6 +66,8 @@ export type RunMode = 'plan' | 'confirm' | 'edits' | 'auto';
 export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired';
 
 export type Settings = { provider?: string; model?: string };
+
+export type JournalRow = typeof runJournal.$inferSelect;
 
 export type RunEvent = typeof runEvents.$inferSelect;
 export type RunEventType = RunEvent['type'];

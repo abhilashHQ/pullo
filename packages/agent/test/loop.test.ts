@@ -1,11 +1,11 @@
 import { createMockProvider, LLMError, type ContentBlock, type MockTurn } from '@pullo/llm';
 import type { Sandbox } from '@pullo/sandbox';
 import { describe, expect, it } from 'vitest';
-import { runAgent } from '../src/loop.ts';
+import { JournalMismatch, runAgent } from '../src/loop.ts';
 import { systemPrompt } from '../src/prompt.ts';
 import { createToolContext } from '../src/tools/execute.ts';
 import { runTests } from '../src/tools/run.ts';
-import type { ToolExecutor } from '../src/types.ts';
+import type { JournalEntry, ToolExecutor } from '../src/types.ts';
 
 const ctx = createToolContext({ sandbox: {} as Sandbox, root: '/w', testCommand: 'npm test' });
 
@@ -324,5 +324,206 @@ describe('runTests without a test command', () => {
       });
       expect(asked).toBe(0);
     });
+  });
+});
+
+describe('durable turns', () => {
+  // the model's answer depends only on how far the conversation got, so a resumed turn sees the
+  // same responses an uninterrupted one would
+  const script = [
+    turn(text('reading'), tool('view_file', { path: 'a.js' }, 'v1')),
+    turn(tool('str_replace_edit', { path: 'a.js', old_str: '-', new_str: '+' }, 'e1')),
+    turn(tool('run_tests', {}, 't1'), tool('grep', { pattern: 'x' }, 'g1')),
+    turn(text('fixed')),
+  ];
+  const model = () =>
+    createMockProvider((req) => script[req.messages.filter((m) => m.role === 'assistant').length]!);
+  const counting = () => {
+    const ran: string[] = [];
+    const execute: ToolExecutor = (_ctx, call) => {
+      ran.push(call.id);
+      return Promise.resolve({ content: `ran ${call.name}`, isError: false });
+    };
+    return { ran, execute };
+  };
+  class Crash extends Error {}
+
+  const uninterrupted = async () => {
+    const journal: JournalEntry[] = [];
+    const res = await runAgent({
+      llm: model(),
+      ctx,
+      task: 't',
+      execute: echo,
+      record: (e) => {
+        journal.push(e);
+        return Promise.resolve();
+      },
+    });
+    return { res, journal };
+  };
+
+  it('journals every model response and tool result in order', async () => {
+    const { res, journal } = await uninterrupted();
+    expect(res.status).toBe('finished');
+    expect(journal.map((e) => (e.kind === 'llm' ? `llm${e.step}` : e.callId))).toEqual([
+      'llm1',
+      'v1',
+      'llm2',
+      'e1',
+      'llm3',
+      't1',
+      'g1',
+      'llm4',
+    ]);
+  });
+
+  it('finishes the same way after a crash at any point, redoing only the step in flight', async () => {
+    const { res: whole, journal: full } = await uninterrupted();
+    for (let k = 0; k <= full.length; k++) {
+      const kept: JournalEntry[] = [];
+      const crashed = runAgent({
+        llm: model(),
+        ctx,
+        task: 't',
+        execute: echo,
+        record: (e) => {
+          if (kept.length === k) throw new Crash();
+          kept.push(e);
+          return Promise.resolve();
+        },
+      });
+      if (k < full.length) await expect(crashed).rejects.toBeInstanceOf(Crash);
+      else await crashed;
+
+      const llm = model();
+      const { ran, execute } = counting();
+      const resumed = await runAgent({ llm, ctx, task: 't', execute, replay: kept });
+
+      expect(resumed.status).toBe('finished');
+      expect(resumed.messages).toEqual(whole.messages);
+      expect(resumed.usage).toEqual(whole.usage);
+      const rest = full.slice(k);
+      expect(llm.calls).toHaveLength(rest.filter((e) => e.kind === 'llm').length);
+      expect(ran).toEqual(rest.flatMap((e) => (e.kind === 'tool' ? [e.callId] : [])));
+      expect(resumed.events.filter((e) => e.replayed)).toHaveLength(k);
+    }
+  });
+
+  it('suspends on an unanswered approval and picks up from the decision', async () => {
+    const journal: JournalEntry[] = [];
+    const record = (e: JournalEntry) => {
+      journal.push(e);
+      return Promise.resolve();
+    };
+    const first = await runAgent({
+      llm: model(),
+      ctx,
+      task: 't',
+      mode: 'confirm',
+      execute: echo,
+      record,
+      approve: () => Promise.resolve('suspend' as const),
+    });
+    expect(first.status).toBe('suspended');
+    expect(first.pending).toMatchObject({ step: 2, id: 'e1', name: 'str_replace_edit' });
+    expect(journal.at(-1)).toMatchObject({ kind: 'llm', step: 2 });
+
+    const asked: string[] = [];
+    const { ran, execute } = counting();
+    const llm = model();
+    const second = await runAgent({
+      llm,
+      ctx,
+      task: 't',
+      mode: 'confirm',
+      execute,
+      replay: [...journal],
+      record,
+      approve: (c) => {
+        asked.push(`${c.step}:${c.id}`);
+        return Promise.resolve({ allow: true, forTurn: true });
+      },
+    });
+    expect(second.status).toBe('finished');
+    expect(asked).toEqual(['2:e1', '3:t1']);
+    expect(ran).toEqual(['e1', 't1', 'g1']);
+    expect(journal.find((e) => e.kind === 'tool' && e.callId === 'e1')).toMatchObject({
+      forTurn: true,
+    });
+  });
+
+  it('remembers allow-for-turn across a resume without asking again', async () => {
+    const journal: JournalEntry[] = [];
+    await runAgent({
+      llm: model(),
+      ctx,
+      task: 't',
+      mode: 'edits',
+      execute: echo,
+      record: (e) => {
+        if (e.kind === 'tool' && e.callId === 'g1') throw new Crash();
+        journal.push(e);
+        return Promise.resolve();
+      },
+      approve: () => Promise.resolve({ allow: true, forTurn: true }),
+    }).catch(() => {});
+    let asked = 0;
+    await runAgent({
+      llm: model(),
+      ctx,
+      task: 't',
+      mode: 'edits',
+      execute: echo,
+      replay: journal,
+      approve: () => {
+        asked++;
+        return Promise.resolve({ allow: true });
+      },
+    });
+    expect(asked).toBe(0);
+  });
+
+  it('carries the tool context across a resume, so an edit after a viewed file still works', async () => {
+    const strict: ToolExecutor = (c, call) => {
+      if (call.name === 'view_file') c.viewed.set(call.args.path, 'h');
+      if (call.name === 'str_replace_edit' && !c.viewed.has(call.args.path)) {
+        return Promise.resolve({ content: 'view it first', isError: true });
+      }
+      return Promise.resolve({ content: `ran ${call.name}`, isError: false });
+    };
+    const fresh = () =>
+      createToolContext({ sandbox: {} as Sandbox, root: '/w', testCommand: 'npm test' });
+    const journal: JournalEntry[] = [];
+    await runAgent({
+      llm: model(),
+      ctx: fresh(),
+      task: 't',
+      execute: strict,
+      record: (e) => {
+        if (e.kind === 'llm' && e.step === 2) throw new Crash();
+        journal.push(e);
+        return Promise.resolve();
+      },
+    }).catch(() => {});
+    expect(journal.at(-1)).toMatchObject({ kind: 'tool', viewed: [['a.js', 'h']] });
+
+    const resumed = await runAgent({
+      llm: model(),
+      ctx: fresh(),
+      task: 't',
+      execute: strict,
+      replay: journal,
+    });
+    const edit = resumed.events.find((e) => e.type === 'tool' && e.name === 'str_replace_edit');
+    expect(edit).toMatchObject({ isError: false });
+  });
+
+  it('refuses a journal that does not match the turn', async () => {
+    const { journal } = await uninterrupted();
+    const swapped = [journal[0]!, { ...journal[1]!, callId: 'other' } as JournalEntry];
+    await expect(
+      runAgent({ llm: model(), ctx, task: 't', execute: echo, replay: swapped }),
+    ).rejects.toBeInstanceOf(JournalMismatch);
   });
 });

@@ -36,7 +36,7 @@ const github =
 const app = createApp({
   db,
   ...(github ? { github } : {}),
-  enqueue: (runId) => enqueueRun(queue, runId),
+  enqueue: (runId, attempt) => enqueueRun(queue, runId, attempt),
   enqueuePublish: (job) => enqueuePublish(publishQueue, job),
   createLLM: (config) =>
     createProvider(

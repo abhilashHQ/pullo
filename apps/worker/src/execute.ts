@@ -1,12 +1,22 @@
-import { createToolContext, DEFAULT_TOKEN_BUDGET, runAgent, type AgentEvent } from '@pullo/agent';
+import {
+  createToolContext,
+  DEFAULT_TOKEN_BUDGET,
+  READ_ONLY_TOOL_NAMES,
+  runAgent,
+  type AgentEvent,
+  type AgentResult,
+  type JournalEntry,
+} from '@pullo/agent';
 import { checkDiff } from '@pullo/checks';
 import {
+  appendJournal,
   appendRunEvents,
   claimRun,
   completeRun,
   getRun,
   getSession,
   recordProgress,
+  readJournal,
   recordTestCommand,
   type CompleteRunInput,
   type PhaseTiming,
@@ -48,6 +58,12 @@ export const REPO_ROOT = '/workspace/repo';
 export class ApplyError extends Error {
   override name = 'ApplyError';
 }
+
+class Fenced extends Error {
+  override name = 'Fenced';
+}
+
+const READ_ONLY = new Set<string>(READ_ONLY_TOOL_NAMES);
 const DEFAULT_MAX_STEPS = 30;
 
 export const DIFF_COMMAND = [
@@ -63,8 +79,11 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   const { db, workerId } = deps;
   const run = await getRun(db, runId);
   if (!run) return { kind: 'skipped' };
-  const attempt = await claimRun(db, runId, workerId);
+  const attempt = await claimRun(db, runId, workerId, deps.leaseMs);
   if (attempt === undefined) return { kind: 'skipped' };
+  const journal = await readJournal(db, runId);
+  const replay = journal.map((row) => row.entry as JournalEntry);
+  const journaledDiff = journal.findLast((row) => row.diff !== null)?.diff ?? null;
 
   const config = run.config as RunConfig;
   const codex = config.engine === 'codex';
@@ -89,6 +108,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   let checker: Sandbox | undefined;
   let build: { key: string; origin: DepsOrigin } | undefined;
   let killed: string | undefined;
+  let suspending = false;
   const timings: PhaseTiming[] = [];
   const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
     const started = performance.now();
@@ -100,7 +120,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   };
 
   const lose = () => {
-    if (fenced) return;
+    if (fenced || suspending) return;
     fenced = true;
     abort.abort();
     void sandbox?.destroy().catch(() => {});
@@ -156,6 +176,36 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     live({ kind: 'end', attempt });
     return { kind: 'completed', status: outcome.status, recorded };
   };
+
+  let journalSeq = journal.length;
+  let workspaceDiff: string | null = null;
+  let agentBox: Sandbox | undefined;
+  const record = async (entry: JournalEntry) => {
+    let diff: string | null = null;
+    if (entry.kind === 'tool' && agentBox && !READ_ONLY.has(entry.name)) {
+      const now = await agentBox.exec(DIFF_COMMAND, { cwd: REPO_ROOT });
+      if (now.exitCode !== 0) {
+        throw new Error(`collecting the diff failed: ${now.stderr.trim() || now.exitCode}`);
+      }
+      if (now.stdout !== (workspaceDiff ?? '')) diff = workspaceDiff = now.stdout;
+    }
+    if (!(await appendJournal(db, runId, attempt, { seq: journalSeq, entry, diff }))) {
+      lose();
+      throw new Fenced('the run was cancelled or taken over');
+    }
+    journalSeq++;
+  };
+  const beforeSuspend = async () => {
+    suspending = true;
+    text.close();
+    flushEvents();
+    await progress;
+  };
+  const suspended = (pending: { name: string } | undefined): RunOutcome => {
+    log(`waiting for approval of ${pending?.name ?? 'a call'}, slot released`);
+    return { kind: 'suspended' };
+  };
+  if (replay.length > 0) log(`resuming from its journal: ${replay.length} step(s) recorded`);
 
   const onToolStart = (step: number, call: { name: string; args: unknown }) =>
     live({ kind: 'tool', attempt, step, name: call.name, args: capArgs(call.args) });
@@ -225,6 +275,8 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
             history: buildHistory(previous),
             signal: abort.signal,
             onEvent,
+            replay,
+            record,
             ...(deps.live ? { onText: text.push } : {}),
           });
         }
@@ -265,6 +317,9 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     }
 
     const base = latestDiff(previous);
+    // the workspace to rebuild: where the last attempt's journal left it, else the turn's start
+    const restore = journaledDiff ?? base;
+    workspaceDiff = restore;
     const allowFileRepos = deps.allowFileRepos ?? false;
     const token = await repoToken(deps.github, repoUrl, log);
     let resumed = run.sessionId ? deps.sessions?.take(run.sessionId) : undefined;
@@ -272,7 +327,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
       phase('sandbox', 'resume');
       const entry = resumed;
       const stale = await timed('resume', () =>
-        stillUsable(entry, base, repoUrl, run.baseRef, allowFileRepos, token),
+        stillUsable(entry, restore, repoUrl, run.baseRef, allowFileRepos, token),
       );
       if (stale) {
         log(`resume: starting fresh, the kept sandbox can't be used because ${stale}`);
@@ -312,7 +367,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
       );
       const { dir } = checkout;
       const baseId = deps.installCache ? await imageId(deps.sandboxImage) : null;
-      const detect = () => depsAfter(dir, base, baseId ? { repoUrl: repoUrl, baseId } : null);
+      const detect = () => depsAfter(dir, restore, baseId ? { repoUrl: repoUrl, baseId } : null);
       const { plan, key } = await (baseId ? timed('cacheKey', detect) : detect());
       const cache = key ? deps.installCache! : null;
       const hit: CacheHit | null = cache && key ? await cache.lookup(key) : null;
@@ -329,10 +384,13 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
       const box = sandbox;
       await timed('copy', () => box.putFiles(dir, REPO_ROOT));
 
-      if (base) {
+      if (restore) {
         phase('restore');
         const applied = await timed('apply', () =>
-          box.exec(['git', 'apply', '--whitespace=nowarn', '-'], { cwd: REPO_ROOT, stdin: base }),
+          box.exec(['git', 'apply', '--whitespace=nowarn', '-'], {
+            cwd: REPO_ROOT,
+            stdin: restore,
+          }),
         );
         if (applied.exitCode !== 0) {
           throw new ApplyError(applied.stderr.trim() || 'git apply failed');
@@ -404,7 +462,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
         await recordTestCommand(db, run, testCommand);
       }
     };
-    await detect(base);
+    await detect(restore);
     const cleanImage = async (diff: string) => {
       const cache = deps.installCache;
       if (!cache || !env?.baseId) return null;
@@ -417,6 +475,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
 
     phase('agent');
     const ctx = createToolContext({ sandbox: box, root: REPO_ROOT, testCommand });
+    agentBox = box;
     const agent = () =>
       runAgent({
         llm: llm(),
@@ -424,11 +483,13 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
         task: run.task,
         history: buildHistory(previous),
         mode: run.mode,
+        replay,
+        record,
         approve: approver({
           db,
           runId,
           attempt,
-          signal: abort.signal,
+          beforeSuspend,
           live: (approval) => live({ kind: 'approval', attempt, approval }),
           ...(deps.approvalTimeoutMs ? { timeoutMs: deps.approvalTimeoutMs } : {}),
         }),
@@ -457,6 +518,14 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     if (killed) return await finish(diskLimit(killed));
     if (result.status === 'aborted')
       return await finish({ status: 'error', failureKind: 'aborted' });
+    if (result.status === 'suspended') {
+      const reusable = await manifestPrint(box, REPO_ROOT).then(
+        (print) => print === env!.depsPrint,
+        () => false,
+      );
+      if (reusable) keepDiff = workspaceDiff ?? '';
+      return suspended((result as AgentResult).pending);
+    }
 
     const diff = await timed('diff', () => box.exec(DIFF_COMMAND, { cwd: REPO_ROOT }));
     if (diff.exitCode !== 0) {
@@ -552,6 +621,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
       }),
     );
   } catch (err) {
+    if (err instanceof Fenced) return await finish({ status: 'error' });
     if (killed) return await finish(diskLimit(killed));
     return await finish({ status: 'error', ...describeError(err) });
   } finally {
