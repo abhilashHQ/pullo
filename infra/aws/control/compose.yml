@@ -1,0 +1,122 @@
+# The control box (ADR 0017): Postgres, Redis, the API, the fleet controller and the observability
+# stack. Postgres, Redis and OTLP listen on the instance's address; the security group admits only
+# the sandbox hosts. The API and Grafana bind to localhost and are reached through SSM port
+# forwarding. Secrets come from .env, written once on the box by deploy.sh.
+name: pullo
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pullo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: pullo
+    ports: ['5432:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'pullo']
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7.4-alpine
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--maxmemory-policy',
+        'noeviction',
+        '--requirepass',
+        '${REDIS_PASSWORD:?}',
+      ]
+    ports: ['6379:6379']
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD}', '--no-auth-warning', 'ping']
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    image: ${REGISTRY:?}/pullo-api:${TAG:-p3}
+    working_dir: /repo/packages/db
+    command: ['node', 'src/migrate.ts']
+    environment:
+      DATABASE_URL_UNPOOLED: postgresql://pullo:${POSTGRES_PASSWORD}@postgres:5432/pullo
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+
+  api:
+    image: ${REGISTRY:?}/pullo-api:${TAG:-p3}
+    environment:
+      DATABASE_URL: postgresql://pullo:${POSTGRES_PASSWORD}@postgres:5432/pullo
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    ports: ['127.0.0.1:3001:3001']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ['--config=/etc/otelcol/config.yaml']
+    volumes: [./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro]
+    ports: ['4318:4318']
+    restart: unless-stopped
+    logging: *logging
+
+  tempo:
+    image: grafana/tempo:2.10.11
+    command: ['-config.file=/etc/tempo.yaml']
+    volumes: [./observability/tempo.yaml:/etc/tempo.yaml:ro, tempo-data:/var/tempo]
+    restart: unless-stopped
+    logging: *logging
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-otlp-receiver
+      - --enable-feature=created-timestamp-zero-ingestion
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      [
+        ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro,
+        prometheus-data:/prometheus,
+      ]
+    restart: unless-stopped
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:12.4.17
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ['127.0.0.1:3300:3000']
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  redis-data:
+  tempo-data:
+  prometheus-data:
