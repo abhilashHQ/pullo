@@ -56,7 +56,10 @@ export async function createSession(
       .returning();
     const [run] = await tx
       .insert(runs)
-      .values(turnValues(session!, input.message, 1, input.mode ?? 'confirm'))
+      .values({
+        ...turnValues(session!, input.message, 1, input.mode ?? 'confirm'),
+        ...(input.traceContext ? { traceContext: input.traceContext } : {}),
+      })
       .returning();
     return { session: session!, run: run! };
   });
@@ -67,6 +70,7 @@ export async function addTurn(
   sessionId: string,
   message: string,
   mode: RunMode = 'confirm',
+  traceContext?: Record<string, string>,
 ): Promise<AddTurnResult> {
   try {
     return await db.transaction(async (tx) => {
@@ -82,7 +86,10 @@ export async function addTurn(
 
       const [run] = await tx
         .insert(runs)
-        .values(turnValues(session, message, (last?.turn ?? 0) + 1, mode))
+        .values({
+          ...turnValues(session, message, (last?.turn ?? 0) + 1, mode),
+          ...(traceContext ? { traceContext } : {}),
+        })
         .returning();
       await tx
         .update(sessions)

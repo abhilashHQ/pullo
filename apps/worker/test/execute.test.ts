@@ -1,0 +1,105 @@
+import { claimRun, createSession, getRun, readJournal } from '@pullo/db';
+import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
+import { createMockProvider } from '@pullo/llm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { executeRun } from '../src/execute.ts';
+
+let db: TestDb;
+beforeAll(async () => {
+  db = await testDb();
+});
+beforeEach(async () => {
+  await reset(db);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+afterAll(async () => {
+  await db.$client.close();
+});
+
+async function chat() {
+  const { run } = await createSession(db, { message: 'hi', mode: 'auto' });
+  const llm = createMockProvider([{ content: [{ type: 'text', text: 'hello' }] }]);
+  const deps = { db, workerId: 'w', sandboxImage: 'unused', createLLM: () => llm, log: vi.fn() };
+  return { run, deps, llm };
+}
+
+describe('executeRun', () => {
+  it('abandons a dropped journal write and replays the committed step on takeover', async () => {
+    const { run, deps, llm } = await chat();
+    const transaction = db.transaction.bind(db);
+    vi.spyOn(db, 'transaction').mockImplementationOnce(async (fn) => {
+      await transaction(fn);
+      throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    });
+
+    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned' });
+    expect(deps.log).toHaveBeenCalledWith(
+      expect.stringContaining('infra error, abandoning attempt 1: read ECONNRESET'),
+    );
+    expect(await getRun(db, run.id)).toMatchObject({
+      status: 'running',
+      heartbeatAt: null,
+      finishedAt: null,
+      failureKind: null,
+    });
+    expect(await readJournal(db, run.id)).toHaveLength(1);
+    expect(await executeRun({ ...deps, workerId: 'other' }, run.id)).toMatchObject({
+      status: 'succeeded',
+      recorded: true,
+    });
+    expect(llm.calls).toHaveLength(1);
+    expect(await getRun(db, run.id)).toMatchObject({
+      attempt: 2,
+      lostAttempts: 1,
+      summary: 'hello',
+    });
+  });
+
+  it('falls back to lease expiry when the database is still down', async () => {
+    const { run, deps } = await chat();
+    const error = new Error('Connection terminated unexpectedly');
+    vi.spyOn(db, 'transaction').mockImplementationOnce(() => {
+      vi.spyOn(db, 'update').mockImplementationOnce(() => {
+        throw error;
+      });
+      return Promise.reject(error);
+    });
+    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned' });
+    const abandoned = await getRun(db, run.id);
+    expect(abandoned?.status).toBe('running');
+    expect(abandoned?.heartbeatAt).toBeInstanceOf(Date);
+    await expireLease(db, run.id);
+    expect(await claimRun(db, run.id, 'other')).toEqual({ attempt: 2, lostAttempts: 1 });
+  });
+
+  it('finishes a non-transient journal error as internal', async () => {
+    const { run, deps } = await chat();
+    vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('bad journal entry'));
+    expect(await executeRun(deps, run.id)).toEqual({
+      kind: 'completed',
+      status: 'error',
+      recorded: true,
+    });
+    expect(await getRun(db, run.id)).toMatchObject({ failureKind: 'internal' });
+  });
+
+  it.each([5, 6])('checks the cap on claim after %i lost attempts', async (lostAttempts) => {
+    const { run, deps, llm } = await chat();
+    for (let i = 0; i < lostAttempts; i++) {
+      await claimRun(db, run.id, 'lost');
+      await expireLease(db, run.id);
+    }
+    await executeRun(deps, run.id);
+    const result = await getRun(db, run.id);
+    expect(result?.lostAttempts).toBe(lostAttempts);
+    if (lostAttempts === 5) {
+      expect(result?.status).toBe('succeeded');
+    } else {
+      expect(llm.calls).toHaveLength(0);
+      expect(result).toMatchObject({ status: 'error', failureKind: 'too_many_attempts' });
+      expect(result?.failureDetail).toContain('6');
+    }
+  });
+});

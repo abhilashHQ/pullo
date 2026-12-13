@@ -1,4 +1,4 @@
-import type { LLMErrorKind } from './types.ts';
+import type { FailedTry, LLMErrorKind } from './types.ts';
 
 const RETRYABLE: ReadonlySet<LLMErrorKind> = new Set([
   'rate_limit',
@@ -13,6 +13,7 @@ export class LLMError extends Error {
   readonly provider: string;
   readonly status: number | undefined;
   readonly retryAfterMs: number | undefined;
+  retries?: FailedTry[];
 
   constructor(opts: {
     kind: LLMErrorKind;

@@ -6,18 +6,23 @@
  *
  *   node --env-file=../../.env scripts/chaos.ts [--runs 12] [--workers 3] [--kill-every 4000]
  *
- * Uses its own Postgres container (pullo-chaos-pg on 5433, started if missing) and Redis db 5, so
- * a dev worker never sees its jobs. Needs the pullo-sandbox image and Redis on REDIS_URL.
+ * Uses database pullo_chaos in the bench Postgres (5433) and Redis db 5, so a dev worker never
+ * sees its jobs. Needs the pullo-sandbox image and Redis on REDIS_URL.
  */
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
-import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createDb, createSession, getRun, readJournal, type Run } from '@pullo/db';
 import { createRedis, createRunsQueue, enqueueRun } from '@pullo/queue';
+import {
+  fixScript,
+  logger,
+  prepareBench,
+  removeSandboxes,
+  sandboxes,
+  sleep,
+  spawnWorker,
+  type Proc,
+} from './lib/harness.ts';
+import { percentile as pct } from './lib/stats.ts';
 
 const { values: args } = parseArgs({
   options: {
@@ -34,131 +39,23 @@ const RUNS = Number(args.runs);
 const WORKERS = Number(args.workers);
 const KILL_EVERY = Number(args['kill-every']);
 const LEASE_MS = Number(args['lease-ms']);
-
-const here = fileURLToPath(new URL('.', import.meta.url));
-const workerDir = join(here, '..');
-const repoRoot = join(workerDir, '..', '..');
-const fixture = join(repoRoot, 'packages', 'agent', 'fixtures', 'add-bug');
-
-const PG = 'pullo-chaos-pg';
-const dbUrl = 'postgresql://pullo:pullo@localhost:5433/pullo_chaos';
-const redisUrl = Object.assign(new URL(process.env.REDIS_URL ?? 'redis://localhost:6379'), {
-  pathname: '/5',
-}).href;
-
-const call = (id: string, name: string, input: unknown) => ({
-  content: [{ type: 'tool_call', id, name, input }],
-});
-const SCRIPT = [
-  call('c1', 'view_file', { path: 'src/math.js' }),
-  call('c2', 'str_replace_edit', { path: 'src/math.js', old_str: 'a - b', new_str: 'a + b' }),
-  call('c3', 'run_tests', {}),
-  call('c4', 'view_file', { path: 'test/math.test.js' }),
-  { content: [{ type: 'text', text: 'add subtracted; fixed and the tests pass' }] },
-];
-const LLM_STEPS = SCRIPT.length;
-const TOOL_STEPS = SCRIPT.length - 1;
-
-const log = (line: string) =>
-  console.log(`[chaos ${new Date().toISOString().slice(11, 23)}] ${line}`);
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const pct = (xs: number[], p: number) => {
-  if (xs.length === 0) return NaN;
-  const s = [...xs].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)]!;
-};
-
-async function prepare() {
-  const docker = (...a: string[]) => execFileSync('docker', a, { encoding: 'utf8' });
-  if (!docker('ps', '-aq', '--filter', `name=^${PG}$`).trim()) {
-    docker(
-      'run',
-      '-d',
-      '--name',
-      PG,
-      '-p',
-      '5433:5432',
-      '-e',
-      'POSTGRES_USER=pullo',
-      '-e',
-      'POSTGRES_PASSWORD=pullo',
-      '-e',
-      'POSTGRES_DB=pullo_chaos',
-      'postgres:17-alpine',
-    );
-  }
-  docker('start', PG);
-  for (let i = 0; i < 30; i++) {
-    try {
-      docker('exec', PG, 'pg_isready', '-U', 'pullo', '-d', 'pullo_chaos');
-      break;
-    } catch {
-      await sleep(1000);
-    }
-  }
-  const psql = (sql: string) =>
-    docker('exec', PG, 'psql', '-U', 'pullo', '-d', 'pullo_chaos', '-tAc', sql);
-  execFileSync(process.execPath, [join(repoRoot, 'packages', 'db', 'src', 'migrate.ts')], {
-    env: { ...process.env, DATABASE_URL_UNPOOLED: dbUrl },
-    stdio: 'inherit',
-  });
-  psql('truncate sessions, runs, settings cascade');
-  const redis = createRedis(redisUrl);
-  await redis.flushdb();
-  await redis.quit();
-
-  const work = await mkdtemp(join(tmpdir(), 'pullo-chaos-'));
-  const origin = join(work, 'origin');
-  await cp(fixture, origin, { recursive: true });
-  const git = (...a: string[]) =>
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: origin });
-  git('init', '-q', '-b', 'main');
-  git('add', '-A');
-  git('commit', '-qm', 'init');
-  const script = join(work, 'script.json');
-  await writeFile(script, JSON.stringify(SCRIPT));
-  await mkdir(join(work, 'logs'));
-  return { work, repoUrl: pathToFileURL(origin).href, script };
-}
-
-type Worker = { id: string; child: ChildProcess };
+const log = logger('chaos');
 
 async function main() {
-  const { work, repoUrl, script } = await prepare();
-  log(`work dir ${work}`);
-  const { db, pool } = createDb(dbUrl);
-  const redis = createRedis(redisUrl);
+  const bench = await prepareBench({ name: 'pullo_chaos', redisDb: 5, script: fixScript() });
+  const { repoUrl } = bench;
+  log(`work dir ${bench.work}`);
+  const { db, pool } = createDb(bench.dbUrl);
+  const redis = createRedis(bench.redisUrl);
   const queue = createRunsQueue(redis);
 
   let generation = 0;
-  const spawnWorker = (): Worker => {
-    const id = `chaos-w${++generation}`;
-    const out = createWriteStream(join(work, 'logs', `${id}.log`));
-    const child = spawn(process.execPath, ['src/main.ts'], {
-      cwd: workerDir,
-      env: {
-        ...process.env,
-        DATABASE_URL: dbUrl,
-        REDIS_URL: redisUrl,
-        WORKER_ID: id,
-        WORKER_CONCURRENCY: args.concurrency,
-        LLM_PROVIDER: 'mock',
-        LLM_MODEL: 'mock',
-        LLM_MOCK_SCRIPT: script,
-        LLM_MOCK_LATENCY_MS: args['latency-ms'],
-        LEASE_MS: String(LEASE_MS),
-        RECONCILE_INTERVAL_MS: '1000',
-        JANITOR_INTERVAL_MS: '5000',
-        ALLOW_FILE_REPOS: 'true',
-        SESSION_SANDBOXES_MAX: '0',
-        INSTALL_CACHE_DIR: join(work, 'cache'),
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
+  const spawn = (): Proc =>
+    spawnWorker(bench, `chaos-w${++generation}`, {
+      concurrency: Number(args.concurrency),
+      latencyMs: Number(args['latency-ms']),
+      leaseMs: LEASE_MS,
     });
-    child.stdout.pipe(out);
-    child.stderr.pipe(out);
-    return { id, child };
-  };
 
   const started = Date.now();
   const runIds: string[] = [];
@@ -173,7 +70,7 @@ async function main() {
     runIds.push(run.id);
   }
   log(`queued ${RUNS} turns; starting ${WORKERS} workers x ${args.concurrency}`);
-  let workers = Array.from({ length: WORKERS }, spawnWorker);
+  let workers = Array.from({ length: WORKERS }, spawn);
 
   type Kill = { at: number; worker: string; held: { id: string; attempt: number }[] };
   const kills: Kill[] = [];
@@ -199,7 +96,7 @@ async function main() {
         victim.child.kill('SIGKILL');
         kills.push({ at: Date.now(), worker: victim.id, held });
         log(`SIGKILL ${victim.id}, holding ${held.length} turn(s)`);
-        workers = [...workers.filter((w) => w !== victim), spawnWorker()];
+        workers = [...workers.filter((w) => w !== victim), spawn()];
       }
       lastKill = Date.now();
     }
@@ -222,7 +119,7 @@ async function main() {
     if (journal.some((row, i) => row.seq !== i)) failures.push(`${short}: journal has gaps`);
     const llm = journal.filter((r) => r.entry.kind === 'llm').length;
     const tools = journal.filter((r) => r.entry.kind === 'tool').length;
-    if (llm !== LLM_STEPS || tools !== TOOL_STEPS) {
+    if (llm !== bench.steps.llm || tools !== bench.steps.tools) {
       failures.push(`${short}: journal has ${llm} model and ${tools} tool steps`);
     }
     if ((run?.attempt ?? 0) > 1) attemptsOver1++;
@@ -240,37 +137,18 @@ async function main() {
 
   // killed workers leave their sandboxes behind; live workers' janitors should reap them once the
   // dead worker's liveness key expires
-  const boxesOf = () =>
-    execFileSync(
-      'docker',
-      [
-        'ps',
-        '-a',
-        '--filter',
-        'label=pullo.sandbox=1',
-        '--format',
-        '{{.ID}} {{.Label "pullo.owner"}}',
-      ],
-      { encoding: 'utf8' },
-    )
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => line.split(' ') as [string, string]);
   const killed = new Set(kills.map((k) => k.worker));
   const reapStarted = Date.now();
-  let leftByKilled = boxesOf().filter(([, owner]) => killed.has(owner)).length;
+  let leftByKilled = sandboxes().filter((b) => killed.has(b.owner)).length;
   while (leftByKilled > 0 && Date.now() - reapStarted < 90_000) {
     await sleep(2000);
-    leftByKilled = boxesOf().filter(([, owner]) => killed.has(owner)).length;
+    leftByKilled = sandboxes().filter((b) => killed.has(b.owner)).length;
   }
   const reapWaitS = Math.round((Date.now() - reapStarted) / 1000);
 
   for (const w of workers) w.child.kill('SIGTERM');
   await sleep(3000);
-  const chaosBoxes = boxesOf()
-    .filter(([, owner]) => owner?.startsWith('chaos-'))
-    .map(([id]) => id);
-  if (chaosBoxes.length) execFileSync('docker', ['rm', '-f', ...chaosBoxes]);
+  removeSandboxes((owner) => owner.startsWith('chaos-'));
 
   const interrupted = new Set(kills.flatMap((k) => k.held.map((h) => h.id))).size;
   const summary = {

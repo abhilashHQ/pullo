@@ -5,7 +5,8 @@ import type { Db, JournalRow } from './types.ts';
 /**
  * Appends one step of a turn to its journal, fenced on the attempt: the run row is locked first, so
  * an append can't interleave with a takeover, and a zombie attempt's write is refused. Renews the
- * attempt's lease in the same transaction. Returns false when the attempt no longer holds the run.
+ * attempt's lease in the same transaction, and clears the lost-attempt count: a turn that makes
+ * progress between crashes isn't a crash loop. Returns false when the attempt no longer holds the run.
  */
 export async function appendJournal(
   db: Db,
@@ -28,7 +29,7 @@ export async function appendJournal(
     if (inserted.length === 0) return false;
     await tx
       .update(runs)
-      .set({ heartbeatAt: sql`now()` })
+      .set({ heartbeatAt: sql`now()`, lostAttempts: 0 })
       .where(eq(runs.id, runId));
     return true;
   });

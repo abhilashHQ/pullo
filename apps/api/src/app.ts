@@ -19,6 +19,7 @@ import {
   listRuns,
   listSessions,
 } from '@pullo/db';
+import { carrier, meters } from '@pullo/telemetry';
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import { ZodError } from 'zod';
 import {
@@ -36,6 +37,7 @@ import {
   sendMessageBody,
   streamQuery,
 } from './schemas.ts';
+import { traceRequests } from './tracing.ts';
 import { draftCommitMessage } from './commit-message.ts';
 import { parseCursor, streamRun } from './stream.ts';
 import type { AppDeps } from './types.ts';
@@ -76,6 +78,7 @@ const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  app.use(traceRequests);
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/healthz', (_req, res) => {
@@ -89,7 +92,7 @@ export function createApp(deps: AppDeps): Express {
 
   app.post('/runs', async (req, res) => {
     const body = createRunBody.parse(req.body);
-    const run = await createRun(deps.db, definedOnly(body));
+    const run = await createRun(deps.db, { ...definedOnly(body), traceContext: carrier() });
     try {
       await deps.enqueue(run.id);
     } catch (err) {
@@ -206,7 +209,10 @@ export function createApp(deps: AppDeps): Express {
       res.status(400).json(codexRefusal);
       return;
     }
-    const { session, run } = await createSession(deps.db, definedOnly({ ...body, config, mode }));
+    const { session, run } = await createSession(deps.db, {
+      ...definedOnly({ ...body, config, mode }),
+      traceContext: carrier(),
+    });
     if (!(await enqueueOr503(run.id))) {
       res.status(503).json({ error: 'queue_unavailable', session, run });
       return;
@@ -345,6 +351,10 @@ export function createApp(deps: AppDeps): Express {
       decision === 'allow_turn',
     );
     if (approval) {
+      meters().approvalWait.record(
+        ((approval.decidedAt ?? new Date()).getTime() - approval.createdAt.getTime()) / 1000,
+        { decision: approval.status },
+      );
       // the run parked itself when it asked; put it back in line. If the queue is down, the
       // reconciler finds the queued run in Postgres and enqueues it.
       const run = await resumeRun(deps.db, approval.runId);
@@ -370,7 +380,7 @@ export function createApp(deps: AppDeps): Express {
       res.status(400).json(codexRefusal);
       return;
     }
-    const result = await addTurn(deps.db, id, message, mode);
+    const result = await addTurn(deps.db, id, message, mode, carrier());
     if (!result.ok) {
       res
         .status(result.reason === 'busy' ? 409 : 404)

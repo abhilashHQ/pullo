@@ -45,6 +45,7 @@ describe('worker log lines', () => {
 
   it('never calls a refused result an error', () => {
     expect(describeOutcome({ kind: 'fenced' })).toBe('stopped: cancelled or taken over');
+    expect(describeOutcome({ kind: 'abandoned' })).toBe('abandoned: infrastructure error');
     expect(describeOutcome({ kind: 'completed', status: 'error', recorded: false })).toBe(
       'error, not recorded: cancelled or taken over',
     );

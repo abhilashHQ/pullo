@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 15s
+
+# metrics arrive over OTLP from the collector; nothing to scrape
+otlp:
+  translation_strategy: UnderscoreEscapingWithSuffixes
+  promote_resource_attributes:
+    - service.name
+    - service.instance.id
+
+storage:
+  tsdb:
+    out_of_order_time_window: 10m

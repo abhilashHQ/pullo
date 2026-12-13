@@ -1,6 +1,7 @@
 import { claimRun, completeRun, createRun, getApproval, getRun, suspendRun } from '@pullo/db';
 import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { runJobId } from '@pullo/queue';
+import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { reconcileRuns, type JobLookup } from '../src/reconcile.ts';
 
@@ -71,19 +72,21 @@ describe('reconcileRuns', () => {
     await claimRun(db, dead.id, 'dead');
     await age(dead.id, 'heartbeat_at', 60);
     const done = await run();
-    const attempt = (await claimRun(db, done.id, 'w'))!;
+    const { attempt } = (await claimRun(db, done.id, 'w'))!;
     await completeRun(db, done.id, attempt, { status: 'succeeded' });
 
     const { enqueued, enqueue } = collect();
     const out = await reconcileRuns(db, queue({}).lookup, enqueue, { leaseMs: 30_000 });
     expect(out.takenOver).toEqual([dead.id]);
     expect(enqueued).toEqual([[dead.id, 1]]);
-    expect(await claimRun(db, dead.id, 'rescuer', 30_000)).toBe(2);
+    expect(await claimRun(db, dead.id, 'rescuer', 30_000)).toEqual({ attempt: 2, lostAttempts: 1 });
   });
 
-  it('denies and resumes a waiting run whose approval nobody answered', async () => {
+  it('records approval wait and resumes the run on expiry', async ({ onTestFinished }) => {
+    const otel = memoryTelemetry();
+    onTestFinished(() => otel.shutdown());
     const parked = await run();
-    const attempt = (await claimRun(db, parked.id, 'w'))!;
+    const { attempt } = (await claimRun(db, parked.id, 'w'))!;
     const approval = (await suspendRun(db, parked.id, attempt, {
       step: 1,
       callId: 'c',
@@ -97,14 +100,19 @@ describe('reconcileRuns', () => {
     const { enqueued, enqueue } = collect();
     const out = await reconcileRuns(db, queue({}).lookup, enqueue);
     expect(out.expired).toEqual([parked.id]);
-    expect((await getApproval(db, approval.id))?.status).toBe('expired');
+    const expired = (await getApproval(db, approval.id))!;
+    expect(expired.status).toBe('expired');
+    const seconds = (expired.decidedAt!.getTime() - expired.createdAt.getTime()) / 1000;
+    expect(await otel.points('pullo.approval.wait')).toMatchObject([
+      { attributes: { decision: 'expired' }, value: { count: 1, sum: seconds } },
+    ]);
     expect((await getRun(db, parked.id))?.status).toBe('queued');
     expect(enqueued).toContainEqual([parked.id, attempt]);
   });
 
   it('leaves a waiting run alone while its approval is fresh', async () => {
     const parked = await run();
-    const attempt = (await claimRun(db, parked.id, 'w'))!;
+    const { attempt } = (await claimRun(db, parked.id, 'w'))!;
     await suspendRun(db, parked.id, attempt, { step: 1, callId: 'c', tool: 't', args: {} });
     const out = await reconcileRuns(db, queue({}).lookup, collect().enqueue);
     expect(out).toEqual({ requeued: [], takenOver: [], expired: [] });

@@ -8,7 +8,7 @@ import {
   getSession,
   recordPullRequest,
 } from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
+import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createMockProvider } from '@pullo/llm';
 import type { PublishJobData } from '@pullo/queue';
@@ -178,7 +178,8 @@ describe('GET /runs/:id/events', () => {
   it('returns the current attempt by default, and pages with afterSeq', async () => {
     const run = runOf((await post('/runs', valid)).body);
     await claimRun(db, run.id, 'w1');
-    await claimRun(db, run.id, 'w2', 0);
+    await expireLease(db, run.id);
+    await claimRun(db, run.id, 'w2');
     await appendRunEvents(db, run.id, 1, [llm(0)]);
     await appendRunEvents(db, run.id, 2, [llm(0), llm(1), llm(2)]);
 
@@ -204,7 +205,7 @@ describe('sessions', () => {
   const start = { repoUrl: valid.repoUrl, message: 'Why do the tests fail?', baseRef: 'bug/x' };
 
   async function finish(runId: string) {
-    const attempt = (await claimRun(db, runId, 'w'))!;
+    const { attempt } = (await claimRun(db, runId, 'w'))!;
     await completeRun(db, runId, attempt, { status: 'succeeded', summary: 'answered' });
   }
 
@@ -300,7 +301,7 @@ describe('POST /sessions/:id/publish', () => {
         message: 'Fix the cache',
       })
     ).body;
-    const attempt = (await claimRun(db, run!.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run!.id, 'w'))!;
     await completeRun(db, run!.id, attempt, outcome);
     return session!.id;
   }
@@ -345,7 +346,7 @@ describe('commits', () => {
         message: 'Add isBlank',
       })
     ).body;
-    const attempt = (await claimRun(db, run!.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run!.id, 'w'))!;
     await completeRun(db, run!.id, attempt, { status: 'succeeded', diff });
     return session!.id;
   }

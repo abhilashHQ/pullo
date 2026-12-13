@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getApproval } from '../src/approvals.ts';
 import {
+  abandonRun,
   cancelRun,
   claimRun,
   completeRun,
@@ -9,9 +10,11 @@ import {
   heartbeat,
   listRuns,
   recordProgress,
+  resumeRun,
+  staleRuns,
   suspendRun,
 } from '../src/runs.ts';
-import { reset, testDb, type TestDb } from '../src/testing.ts';
+import { expireLease, reset, testDb, type TestDb } from '../src/testing.ts';
 
 let db: TestDb;
 const input = { repoUrl: 'https://github.com/x/y', task: 'fix it', testCommand: 'npm test' };
@@ -51,7 +54,7 @@ describe('createRun / getRun / listRuns', () => {
 describe('claimRun', () => {
   it('starts the run and hands out attempt 1', async () => {
     const run = await createRun(db, input);
-    expect(await claimRun(db, run.id, 'worker-a')).toBe(1);
+    expect(await claimRun(db, run.id, 'worker-a')).toEqual({ attempt: 1, lostAttempts: 0 });
     expect(await getRun(db, run.id)).toMatchObject({
       status: 'running',
       attempt: 1,
@@ -70,15 +73,17 @@ describe('claimRun', () => {
   it('lets another worker take a running run over once its lease ran out', async () => {
     const run = await createRun(db, input);
     await claimRun(db, run.id, 'worker-a');
-    expect(await claimRun(db, run.id, 'worker-b', 0)).toBe(2);
+    await expireLease(db, run.id);
+    expect(await claimRun(db, run.id, 'worker-b')).toEqual({ attempt: 2, lostAttempts: 1 });
     expect((await getRun(db, run.id))?.workerId).toBe('worker-b');
   });
 
   it('renews the lease for the attempt holding the run only', async () => {
     const run = await createRun(db, input);
-    const first = (await claimRun(db, run.id, 'worker-a'))!;
+    const { attempt: first } = (await claimRun(db, run.id, 'worker-a'))!;
     expect(await heartbeat(db, run.id, first)).toBe(true);
-    const second = (await claimRun(db, run.id, 'worker-b', 0))!;
+    await expireLease(db, run.id);
+    const { attempt: second } = (await claimRun(db, run.id, 'worker-b'))!;
     expect(await heartbeat(db, run.id, first)).toBe(false);
     expect(await heartbeat(db, run.id, second)).toBe(true);
   });
@@ -86,26 +91,54 @@ describe('claimRun', () => {
   it('hands a live run to one claimer at a time', async () => {
     const run = await createRun(db, input);
     const attempts = await Promise.all([1, 2, 3, 4].map((i) => claimRun(db, run.id, `w${i}`)));
-    expect(attempts.filter((a) => a !== undefined)).toEqual([1]);
+    expect(attempts.filter((a) => a !== undefined)).toEqual([{ attempt: 1, lostAttempts: 0 }]);
   });
 
   it('never hands out the same attempt twice, even when takeovers race', async () => {
     const run = await createRun(db, input);
-    const attempts = await Promise.all([1, 2, 3, 4].map((i) => claimRun(db, run.id, `w${i}`, 0)));
+    await claimRun(db, run.id, 'first');
+    await expireLease(db, run.id);
+    const attempts = await Promise.all([1, 2, 3, 4].map((i) => claimRun(db, run.id, `w${i}`)));
     const won = attempts.filter((a) => a !== undefined);
-    expect(new Set(won).size).toBe(won.length);
+    expect(won).toEqual([{ attempt: 2, lostAttempts: 1 }]);
+  });
+
+  it('releases only the current lease and preserves the loss count across approval', async () => {
+    const run = await createRun(db, input);
+    const first = (await claimRun(db, run.id, 'a'))!;
+    await abandonRun(db, run.id, first.attempt);
+    expect(await heartbeat(db, run.id, first.attempt)).toBe(false);
+    expect(await staleRuns(db)).toMatchObject([{ id: run.id, heartbeatAt: null }]);
+    const second = (await claimRun(db, run.id, 'b'))!;
+    expect(second).toEqual({ attempt: 2, lostAttempts: 1 });
+    await abandonRun(db, run.id, first.attempt);
+    expect(await staleRuns(db)).toEqual([]);
+    await suspendRun(db, run.id, second.attempt, { step: 1, callId: 'c', tool: 't', args: {} });
+    await resumeRun(db, run.id);
+    expect(await claimRun(db, run.id, 'c')).toEqual({ attempt: 3, lostAttempts: 1 });
+  });
+
+  it('restamps queued_at when a parked run goes back in line', async () => {
+    const run = await createRun(db, input);
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
+    await suspendRun(db, run.id, attempt, { step: 1, callId: 'c', tool: 't', args: {} });
+    await new Promise((r) => setTimeout(r, 20));
+    const back = (await resumeRun(db, run.id))!;
+    expect(back.queuedAt.getTime()).toBeGreaterThan(run.queuedAt.getTime());
+    expect(back.createdAt).toEqual(run.createdAt);
   });
 
   it('parks a waiting run out of reach of claims, and cancelling expires its approval', async () => {
     const run = await createRun(db, input);
-    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
     const approval = (await suspendRun(db, run.id, attempt, {
       step: 1,
       callId: 'c',
       tool: 'run_command',
       args: {},
     }))!;
-    expect(await claimRun(db, run.id, 'other', 0)).toBeUndefined();
+    await expireLease(db, run.id);
+    expect(await claimRun(db, run.id, 'other')).toBeUndefined();
     expect(await heartbeat(db, run.id, attempt)).toBe(false);
     expect(await cancelRun(db, run.id)).toBe(true);
     expect((await getApproval(db, approval.id))?.status).toBe('expired');
@@ -121,8 +154,9 @@ describe('claimRun', () => {
 describe('fencing', () => {
   it('ignores writes from a stale attempt', async () => {
     const run = await createRun(db, input);
-    const stale = (await claimRun(db, run.id, 'worker-a'))!;
-    const current = (await claimRun(db, run.id, 'worker-b', 0))!;
+    const { attempt: stale } = (await claimRun(db, run.id, 'worker-a'))!;
+    await expireLease(db, run.id);
+    const { attempt: current } = (await claimRun(db, run.id, 'worker-b'))!;
 
     expect(await recordProgress(db, run.id, stale, usage)).toBe(false);
     expect(await completeRun(db, run.id, stale, { status: 'succeeded', diff: 'stale' })).toBe(
@@ -137,7 +171,7 @@ describe('fencing', () => {
 
   it('records progress and the outcome for the current attempt', async () => {
     const run = await createRun(db, input);
-    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
 
     expect(await recordProgress(db, run.id, attempt, usage)).toBe(true);
     await completeRun(db, run.id, attempt, {
@@ -159,7 +193,7 @@ describe('fencing', () => {
 
   it('cannot complete a run twice', async () => {
     const run = await createRun(db, input);
-    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
     expect(await completeRun(db, run.id, attempt, { status: 'succeeded' })).toBe(true);
     expect(await completeRun(db, run.id, attempt, { status: 'error' })).toBe(false);
     expect((await getRun(db, run.id))?.status).toBe('succeeded');
@@ -169,7 +203,7 @@ describe('fencing', () => {
 describe('cancelRun', () => {
   it('stops a worker from overwriting a cancelled run', async () => {
     const run = await createRun(db, input);
-    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
 
     expect(await cancelRun(db, run.id)).toBe(true);
     expect(await completeRun(db, run.id, attempt, { status: 'succeeded' })).toBe(false);
@@ -178,7 +212,7 @@ describe('cancelRun', () => {
 
   it('does nothing to finished runs', async () => {
     const run = await createRun(db, input);
-    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
     await completeRun(db, run.id, attempt, { status: 'succeeded' });
     expect(await cancelRun(db, run.id)).toBe(false);
   });

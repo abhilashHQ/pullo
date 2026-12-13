@@ -63,6 +63,7 @@ export const runs = pgTable(
     turn: integer('turn'),
     status: runStatus('status').notNull().default('queued'),
     attempt: integer('attempt').notNull().default(0),
+    lostAttempts: integer('lost_attempts').notNull().default(0),
     workerId: text('worker_id'),
 
     repoUrl: text('repo_url'),
@@ -71,8 +72,12 @@ export const runs = pgTable(
     mode: text('mode').$type<RunMode>().notNull().default('confirm'),
     testCommand: text('test_command'),
     config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    /** W3C trace context of the request that created the run; every attempt joins that trace. */
+    traceContext: jsonb('trace_context').$type<Record<string, string>>(),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When the run last entered the queue: created, or put back after an approval. */
+    queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp('started_at', { withTimezone: true }),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
