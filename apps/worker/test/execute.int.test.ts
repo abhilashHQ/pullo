@@ -159,7 +159,15 @@ describe('executeRun', () => {
       'clone',
       'sandbox',
       'agent',
-      ...Array<string>(6).fill('event'),
+      'event',
+      'tool',
+      'event',
+      'event',
+      'tool',
+      'event',
+      'event',
+      'tool',
+      'event',
       'text',
       'event',
       'verify',
@@ -272,7 +280,7 @@ describe('executeRun', () => {
       provider: 'mock',
       model: 'mock',
       async complete(req) {
-        if (inner.calls.length === 0) await claimRun(db, run.id, 'other-worker');
+        if (inner.calls.length === 0) await claimRun(db, run.id, 'other-worker', 0);
         return inner.complete(req);
       },
     };

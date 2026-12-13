@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
-const RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'error', 'cancelled'] as const;
+const RUN_STATUSES = [
+  'queued',
+  'running',
+  'waiting',
+  'succeeded',
+  'failed',
+  'error',
+  'cancelled',
+] as const;
 
 const repoUrl = z.url({ protocol: /^(https|file)$/ });
 

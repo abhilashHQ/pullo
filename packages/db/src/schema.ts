@@ -29,6 +29,7 @@ export const runStatus = pgEnum('run_status', [
   'failed',
   'error',
   'cancelled',
+  'waiting',
 ]);
 
 export const sessions = pgTable(
@@ -73,6 +74,7 @@ export const runs = pgTable(
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp('started_at', { withTimezone: true }),
+    heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
 
     steps: integer('steps').notNull().default(0),
@@ -94,7 +96,7 @@ export const runs = pgTable(
     uniqueIndex('runs_session_turn_idx').on(t.sessionId, t.turn),
     uniqueIndex('runs_one_active_turn_idx')
       .on(t.sessionId)
-      .where(sql`${t.status} in ('queued', 'running')`),
+      .where(sql`${t.status} not in ('succeeded', 'failed', 'error', 'cancelled')`),
   ],
 );
 
@@ -140,6 +142,7 @@ export const approvals = pgTable(
       .notNull()
       .references(() => runs.id, { onDelete: 'cascade' }),
     attempt: integer('attempt').notNull(),
+    step: integer('step').notNull().default(0),
     callId: text('call_id').notNull(),
     tool: text('tool').notNull(),
     args: jsonb('args').$type<unknown>(),
@@ -148,7 +151,26 @@ export const approvals = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
   },
-  (t) => [index('approvals_run_idx').on(t.runId, t.attempt)],
+  (t) => [
+    index('approvals_run_idx').on(t.runId, t.attempt),
+    uniqueIndex('approvals_run_step_call_idx').on(t.runId, t.step, t.callId),
+  ],
+);
+
+export const runJournal = pgTable(
+  'run_journal',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    attempt: integer('attempt').notNull(),
+    entry: jsonb('entry').$type<Record<string, unknown>>().notNull(),
+    diff: text('diff'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('run_journal_run_seq_idx').on(t.runId, t.seq)],
 );
 
 export const settings = pgTable('settings', {
@@ -165,5 +187,6 @@ export const schema = {
   runEvents,
   commits,
   approvals,
+  runJournal,
   settings,
 };

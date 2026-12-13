@@ -23,6 +23,13 @@ const envSchema = z.object({
     .int()
     .min(1000)
     .default(10 * 60_000),
+  LEASE_MS: z.coerce.number().int().min(1000).default(30_000),
+  RECONCILE_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
+  APPROVAL_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .default(10 * 60_000),
   CODEX_AUTH_PATH: z.string().default(join(homedir(), '.codex', 'auth.json')),
   CODEX_MODEL: z.string().min(1).optional(),
   GITHUB_APP_ID: z.string().optional(),

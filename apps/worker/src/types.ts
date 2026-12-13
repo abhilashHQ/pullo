@@ -22,6 +22,7 @@ export type WorkerDeps = {
   allowFileRepos?: boolean;
   tokenBudget?: number;
   approvalTimeoutMs?: number;
+  leaseMs?: number;
   watchIntervalMs?: number;
   diskLimitMb?: number;
   diskCheckMs?: number;
@@ -38,4 +39,5 @@ export type WorkerDeps = {
 export type RunOutcome =
   | { kind: 'skipped' }
   | { kind: 'completed'; status: 'succeeded' | 'failed' | 'error'; recorded: boolean }
-  | { kind: 'fenced' };
+  | { kind: 'fenced' }
+  | { kind: 'suspended' };

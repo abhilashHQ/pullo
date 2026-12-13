@@ -137,4 +137,7 @@ export type LLMConfig = {
   apiKey: string | undefined;
   baseURL: string | undefined;
   timeoutMs: number | undefined;
+  /** mock only: answers by how far the conversation got, for load and chaos runs. */
+  mockScript?: MockTurn[];
+  mockLatencyMs?: number;
 };

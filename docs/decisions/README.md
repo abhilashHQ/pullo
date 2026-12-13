@@ -24,6 +24,7 @@ it and the old one gets a `Superseded by` line.
 | [0012](0012-single-vm-deployment.md)                     | Deploying on one VM with Docker Compose                      | Accepted                   |
 | [0013](0013-hosting-on-aws-ec2.md)                       | Hosting on AWS EC2                                           | Accepted                   |
 | [0014](0014-streaming-replies.md)                        | Streaming the reply, and ending turns with plain text        | Accepted                   |
+| [0015](0015-durable-turns.md)                            | Durable turns: a step journal in Postgres                    | Accepted                   |
 
 ## Template
 

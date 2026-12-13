@@ -15,7 +15,8 @@ export type Finding = {
   message: string;
 };
 
-export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'error' | 'cancelled';
+export type RunStatus =
+  'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'error' | 'cancelled';
 
 export type Run = {
   id: string;
@@ -62,7 +63,7 @@ export type FormState = {
   sent?: number;
 };
 
-export const ACTIVE: readonly RunStatus[] = ['queued', 'running'];
+export const ACTIVE: readonly RunStatus[] = ['queued', 'running', 'waiting'];
 
 export type LivePhase = {
   phase: 'clone' | 'sandbox' | 'restore' | 'setup' | 'agent' | 'verify';

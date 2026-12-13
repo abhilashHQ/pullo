@@ -1,4 +1,12 @@
-import { createRun, decideApproval, getApproval } from '@pullo/db';
+import {
+  cancelRun,
+  claimRun,
+  createRun,
+  decideApproval,
+  getApproval,
+  getRun,
+  resumeRun,
+} from '@pullo/db';
 import { reset, testDb, type TestDb } from '@pullo/db/testing';
 import type { LiveApproval } from '@pullo/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -15,47 +23,91 @@ afterAll(async () => {
   await db.$client.close();
 });
 
-const setup = async (timeoutMs = 60_000) => {
+const setup = async () => {
   const run = await createRun(db, { repoUrl: 'https://github.com/a/b', task: 't' });
+  const attempt = (await claimRun(db, run.id, 'w'))!;
   const shown: LiveApproval[] = [];
-  const abort = new AbortController();
+  let flushed = 0;
   const approve = approver({
     db,
     runId: run.id,
-    attempt: 1,
-    signal: abort.signal,
+    attempt,
     live: (a) => shown.push(a),
-    timeoutMs,
-    pollMs: 5,
+    beforeSuspend: () => {
+      flushed++;
+      return Promise.resolve();
+    },
+    timeoutMs: 10 * 60_000,
   });
-  return { approve, shown, abort };
+  return { run, approve, shown, flushed: () => flushed };
 };
 
-const call = { id: 'c1', name: 'run_command', args: { command: 'ls' } };
+const call = { step: 2, id: 'c1', name: 'run_command', args: { command: 'ls' } };
 
 describe('approver', () => {
-  it('waits for the decision and reports it live', async () => {
-    const { approve, shown } = await setup();
-    const decision = approve(call);
-    await expect.poll(() => shown.length).toBe(1);
-    expect(shown[0]).toMatchObject({ tool: 'run_command', status: 'pending' });
-    await decideApproval(db, shown[0]!.id, 'allowed', true);
-    expect(await decision).toEqual({ allow: true, forTurn: true });
-    expect(shown.at(-1)).toMatchObject({ status: 'allowed' });
+  it('parks the run on an undecided call instead of waiting', async () => {
+    const { run, approve, shown, flushed } = await setup();
+    expect(await approve(call)).toBe('suspend');
+    expect(flushed()).toBe(1);
+    expect((await getRun(db, run.id))?.status).toBe('waiting');
+    expect(shown).toEqual([
+      expect.objectContaining({ tool: 'run_command', status: 'pending' }) as unknown,
+    ]);
+    expect((await getApproval(db, shown[0]!.id))?.step).toBe(2);
   });
 
-  it('denies once the timeout passes', async () => {
-    const { approve, shown } = await setup(20);
-    expect(await approve(call)).toMatchObject({ allow: false });
-    expect((await getApproval(db, shown[0]!.id))?.status).toBe('expired');
+  it('answers from the recorded decision when the run resumes', async () => {
+    const first = await setup();
+    await first.approve(call);
+    await decideApproval(db, first.shown[0]!.id, 'allowed', true);
+    await resumeRun(db, first.run.id);
+    const attempt = (await claimRun(db, first.run.id, 'w2'))!;
+    const again = approver({
+      db,
+      runId: first.run.id,
+      attempt,
+      live: () => {},
+      beforeSuspend: () => Promise.resolve(),
+    });
+    expect(await again(call)).toEqual({ allow: true, forTurn: true });
   });
 
-  it('denies when the turn is stopped', async () => {
-    const { approve, shown, abort } = await setup();
-    const decision = approve(call);
-    await expect.poll(() => shown.length).toBe(1);
-    abort.abort();
-    expect(await decision).toMatchObject({ allow: false, reason: 'the turn was stopped' });
-    expect((await getApproval(db, shown[0]!.id))?.status).toBe('denied');
+  it('turns an expired approval into a denial with a reason', async () => {
+    const { run, approve, shown } = await setup();
+    await approve(call);
+    await decideApproval(db, shown[0]!.id, 'expired');
+    await resumeRun(db, run.id);
+    const attempt = (await claimRun(db, run.id, 'w2'))!;
+    const again = approver({
+      db,
+      runId: run.id,
+      attempt,
+      live: () => {},
+      beforeSuspend: () => Promise.resolve(),
+    });
+    expect(await again(call)).toMatchObject({ allow: false, reason: expect.any(String) as string });
+  });
+
+  it('denies instead of parking when the run was cancelled', async () => {
+    const { run, approve } = await setup();
+    await cancelRun(db, run.id);
+    expect(await approve(call)).toMatchObject({ allow: false, reason: 'the turn was stopped' });
+  });
+
+  it('keeps one approval per call even if two attempts ask', async () => {
+    const { run, approve } = await setup();
+    await approve(call);
+    await resumeRun(db, run.id);
+    const attempt = (await claimRun(db, run.id, 'w2'))!;
+    const again = approver({
+      db,
+      runId: run.id,
+      attempt,
+      live: () => {},
+      beforeSuspend: () => Promise.resolve(),
+    });
+    expect(await again(call)).toBe('suspend');
+    const rows = await db.query.approvals.findMany();
+    expect(rows).toHaveLength(1);
   });
 });

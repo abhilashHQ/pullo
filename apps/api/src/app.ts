@@ -7,6 +7,7 @@ import {
   decideApproval,
   getApproval,
   getRun,
+  resumeRun,
   commitRefusal,
   createCommit,
   getSession,
@@ -344,6 +345,10 @@ export function createApp(deps: AppDeps): Express {
       decision === 'allow_turn',
     );
     if (approval) {
+      // the run parked itself when it asked; put it back in line. If the queue is down, the
+      // reconciler finds the queued run in Postgres and enqueues it.
+      const run = await resumeRun(deps.db, approval.runId);
+      if (run) await deps.enqueue(run.id, run.attempt).catch(() => {});
       res.json({ approval });
       return;
     }
