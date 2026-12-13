@@ -27,6 +27,7 @@ export function containerSpec(opts: SandboxOptions): ContainerCreateOptions {
       ...(opts.owner ? { [OWNER_LABEL]: opts.owner } : {}),
     },
     HostConfig: {
+      ...(opts.runtime ? { Runtime: opts.runtime } : {}),
       NetworkMode: opts.network === 'bridge' ? 'bridge' : 'none',
       CapDrop: ['ALL'],
       SecurityOpt: ['no-new-privileges'],

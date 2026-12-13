@@ -5,7 +5,9 @@ import { githubApp } from '@pullo/github';
 import {
   createRedis,
   createRunsQueue,
+  drainRequested,
   enqueueRun,
+  markDrained,
   markWorkerAlive,
   markWorkerGone,
   PUBLISH_QUEUE,
@@ -22,6 +24,8 @@ import { Worker, type Job } from 'bullmq';
 import { loadEnv } from './env.ts';
 import { fileAuth } from './codex.ts';
 import { executeRun, REPO_ROOT } from './execute.ts';
+import { watchDrain } from './fleet.ts';
+import { watchSpot } from './spot.ts';
 import { reconcileRuns } from './reconcile.ts';
 import { dockerDepsImages, installCache } from './install-cache.ts';
 import { sessionSandboxes } from './session-sandboxes.ts';
@@ -97,6 +101,7 @@ await janitor();
 const janitorTimer = setInterval(() => void janitor(), env.JANITOR_INTERVAL_MS);
 
 let busy = 0;
+const evacuation = new AbortController();
 const worker = new Worker<RunJobData>(
   RUNS_QUEUE,
   async (job) => {
@@ -109,6 +114,19 @@ const worker = new Worker<RunJobData>(
   },
   { connection, concurrency: env.WORKER_CONCURRENCY },
 );
+
+const stopDrain = watchDrain({
+  worker,
+  drainRequested: () => drainRequested(publisher, env.WORKER_ID),
+  markDrained: () => markDrained(publisher, env.WORKER_ID),
+  busy: () => busy,
+  evacuate: evacuation.signal,
+  log: (line) => console.log(line),
+});
+const stopSpot =
+  env.SPOT_INTERRUPTION_POLL === '1'
+    ? watchSpot({ worker, evacuate: evacuation, log: (line) => console.log(line) })
+    : undefined;
 
 async function runJob(job: Job<RunJobData>) {
   if (typeof job.data?.runId !== 'string') {
@@ -123,6 +141,8 @@ async function runJob(job: Job<RunJobData>) {
       db,
       workerId: env.WORKER_ID,
       sandboxImage: env.SANDBOX_IMAGE,
+      sandboxRuntime: env.SANDBOX_RUNTIME,
+      evacuate: evacuation.signal,
       createLLM,
       allowFileRepos: env.ALLOW_FILE_REPOS,
       tokenBudget: env.TOKEN_BUDGET,
@@ -210,6 +230,8 @@ async function shutdown(signal: string) {
   clearInterval(janitorTimer);
   clearInterval(reconcileTimer);
   clearInterval(beatTimer);
+  stopDrain();
+  stopSpot?.();
   await worker.close();
   await publishWorker.close();
   await runsQueue.close();

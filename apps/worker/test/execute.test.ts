@@ -1,6 +1,8 @@
 import { claimRun, createSession, getRun, readJournal } from '@pullo/db';
+import * as runs from '@pullo/db';
 import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
+import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeRun } from '../src/execute.ts';
 
@@ -26,6 +28,38 @@ async function chat() {
 }
 
 describe('executeRun', () => {
+  it('releases the lease during an interrupted model call without completing the run', async () => {
+    const { run, deps, llm } = await chat();
+    const complete = vi.spyOn(runs, 'completeRun');
+    const evacuate = new AbortController();
+    const telemetry = memoryTelemetry();
+    let stopped = false;
+    let releasedDuringCall = false;
+    vi.spyOn(llm, 'complete').mockImplementationOnce(async ({ signal }) => {
+      evacuate.abort();
+      stopped = signal?.aborted === true;
+      releasedDuringCall = (await getRun(db, run.id))?.heartbeatAt === null;
+      throw new Error('interrupted');
+    });
+    try {
+      expect(await executeRun({ ...deps, evacuate: evacuate.signal }, run.id)).toEqual({
+        kind: 'abandoned',
+      });
+      expect(stopped).toBe(true);
+      expect(releasedDuringCall).toBe(true);
+      expect(complete).not.toHaveBeenCalled();
+      expect(await getRun(db, run.id)).toMatchObject({
+        status: 'running',
+        heartbeatAt: null,
+        finishedAt: null,
+      });
+      expect(await telemetry.points('pullo.worker.evacuations')).toMatchObject([{ value: 1 }]);
+      expect(await claimRun(db, run.id, 'other')).toEqual({ attempt: 2, lostAttempts: 1 });
+    } finally {
+      await telemetry.shutdown();
+    }
+  });
+
   it('abandons a dropped journal write and replays the committed step on takeover', async () => {
     const { run, deps, llm } = await chat();
     const transaction = db.transaction.bind(db);
@@ -93,12 +127,15 @@ describe('executeRun', () => {
     }
     await executeRun(deps, run.id);
     const result = await getRun(db, run.id);
-    expect(result?.lostAttempts).toBe(lostAttempts);
     if (lostAttempts === 5) {
-      expect(result?.status).toBe('succeeded');
+      expect(result).toMatchObject({ status: 'succeeded', lostAttempts: 0 });
     } else {
       expect(llm.calls).toHaveLength(0);
-      expect(result).toMatchObject({ status: 'error', failureKind: 'too_many_attempts' });
+      expect(result).toMatchObject({
+        status: 'error',
+        failureKind: 'too_many_attempts',
+        lostAttempts: 6,
+      });
       expect(result?.failureDetail).toContain('6');
     }
   });
