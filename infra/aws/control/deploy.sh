@@ -31,6 +31,14 @@ aws ecr get-login-password --region $region | docker login --username AWS --pass
 docker compose pull -q
 docker compose up -d --remove-orphans
 docker compose ps --format '{{.Name}} {{.Status}}'
+token=\$(curl -sfX PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+ip=\$(curl -sf -H "X-aws-ec2-metadata-token: \$token" http://169.254.169.254/latest/meta-data/local-ipv4)
+set -a; . ./.env; set +a
+put() { aws ssm put-parameter --region $region --overwrite --name "/pullo/\$1" --type "\$2" --value "\$3" >/dev/null; }
+put database_url SecureString "postgresql://pullo:\$POSTGRES_PASSWORD@\$ip:5432/pullo"
+put redis_url SecureString "redis://:\$REDIS_PASSWORD@\$ip:6379"
+put otlp_endpoint String "http://\$ip:4318"
+echo "published host config for \$ip"
 SCRIPT
 )
 
