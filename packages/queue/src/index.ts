@@ -72,3 +72,13 @@ export {
   type LivePhase,
   type LiveRetry,
 } from './live.ts';
+export {
+  cancelDrain,
+  drainedKey,
+  drainKey,
+  drainRequested,
+  FLEET_KEY_TTL_MS,
+  isDrained,
+  markDrained,
+  requestDrain,
+} from './fleet.ts';
