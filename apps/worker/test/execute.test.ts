@@ -93,12 +93,15 @@ describe('executeRun', () => {
     }
     await executeRun(deps, run.id);
     const result = await getRun(db, run.id);
-    expect(result?.lostAttempts).toBe(lostAttempts);
     if (lostAttempts === 5) {
-      expect(result?.status).toBe('succeeded');
+      expect(result).toMatchObject({ status: 'succeeded', lostAttempts: 0 });
     } else {
       expect(llm.calls).toHaveLength(0);
-      expect(result).toMatchObject({ status: 'error', failureKind: 'too_many_attempts' });
+      expect(result).toMatchObject({
+        status: 'error',
+        failureKind: 'too_many_attempts',
+        lostAttempts: 6,
+      });
       expect(result?.failureDetail).toContain('6');
     }
   });
