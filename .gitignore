@@ -13,3 +13,6 @@ packages/agent/eval/results/
 
 # keys
 *.pem
+
+# local session handoff, never committed
+docs/HANDOFF.md
