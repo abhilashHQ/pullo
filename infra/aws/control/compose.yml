@@ -72,10 +72,8 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  # Off until the host group exists: docker compose --profile fleet up -d fleet
   fleet:
     image: ${REGISTRY:?}/pullo-fleet:${TAG:-p3}
-    profiles: [fleet]
     environment:
       ASG_NAME: pullo-hosts
       AWS_REGION: ap-south-1
