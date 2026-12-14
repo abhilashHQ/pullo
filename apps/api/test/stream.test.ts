@@ -1,6 +1,14 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { appendRunEvents, cancelRun, claimRun, completeRun, createRun } from '@pullo/db';
+import {
+  appendRunEvents,
+  cancelRun,
+  claimRun,
+  completeRun,
+  createRun,
+  createApiKey,
+  DEFAULT_TENANT_ID,
+} from '@pullo/db';
 import { reset, testDb, type TestDb } from '@pullo/db/testing';
 import type { LiveMessage } from '@pullo/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -10,10 +18,12 @@ import { fakeLive } from './fake-live.ts';
 let db: TestDb;
 let server: Server;
 let base: string;
+let authorization: string;
 let live: ReturnType<typeof fakeLive>;
 
 beforeAll(async () => {
   db = await testDb();
+  authorization = `Bearer ${await createApiKey(db, DEFAULT_TENANT_ID)}`;
   const app = createApp({
     db,
     enqueue: () => Promise.resolve(),
@@ -42,7 +52,10 @@ async function sse(path: string, init: { headers?: Record<string, string>; ms?: 
   const timer = setTimeout(() => ctrl.abort(), init.ms ?? 5000);
   const messages: Message[] = [];
   try {
-    const res = await fetch(base + path, { headers: init.headers ?? {}, signal: ctrl.signal });
+    const res = await fetch(base + path, {
+      headers: { authorization, ...init.headers },
+      signal: ctrl.signal,
+    });
     expect(res.headers.get('content-type')).toMatch(/^text\/event-stream/);
     const decoder = new TextDecoder();
     let buf = '';
@@ -80,7 +93,11 @@ const later = (fn: () => unknown, ms = 150) =>
   );
 
 const newRun = () =>
-  createRun(db, { repoUrl: 'https://github.com/a/b', task: 't', testCommand: 'npm test' });
+  createRun(
+    db,
+    { repoUrl: 'https://github.com/a/b', task: 't', testCommand: 'npm test' },
+    DEFAULT_TENANT_ID,
+  );
 
 const row = (seq: number) => ({
   seq,
@@ -224,7 +241,7 @@ describe('GET /runs/:id/stream', () => {
     live.publish(run.id, event(1, 0));
     const [messages] = await Promise.all([
       sse(`/runs/${run.id}/stream`),
-      later(() => cancelRun(db, run.id)),
+      later(() => cancelRun(db, run.id, DEFAULT_TENANT_ID)),
     ]);
     expect(summary(messages)).toEqual(['1.0', 'end']);
     expect(messages[1]?.data).toEqual({ status: 'cancelled' });
@@ -236,7 +253,7 @@ describe('GET /runs/:id/stream', () => {
     await appendRunEvents(db, run.id, 1, [row(0), row(1)]);
     const [messages] = await Promise.all([
       sse(`/runs/${run.id}/stream`),
-      later(() => cancelRun(db, run.id), 400),
+      later(() => cancelRun(db, run.id, DEFAULT_TENANT_ID), 400),
     ]);
     expect(summary(messages)).toEqual(['1.0', '1.1', 'end']);
   });
@@ -250,11 +267,18 @@ describe('GET /runs/:id/stream', () => {
   });
 
   it('answers 404 for unknown runs and 400 for bad cursors', async () => {
-    expect((await fetch(`${base}/runs/00000000-0000-4000-8000-000000000000/stream`)).status).toBe(
-      404,
-    );
+    expect(
+      (
+        await fetch(`${base}/runs/00000000-0000-4000-8000-000000000000/stream`, {
+          headers: { authorization },
+        })
+      ).status,
+    ).toBe(404);
     const run = await newRun();
-    expect((await fetch(`${base}/runs/${run.id}/stream?after=-5`)).status).toBe(400);
+    expect(
+      (await fetch(`${base}/runs/${run.id}/stream?after=-5`, { headers: { authorization } }))
+        .status,
+    ).toBe(400);
     expect(live.open).toBe(0);
   });
 });

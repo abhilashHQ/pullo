@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { installationIds, type Db } from '@pullo/db';
 import { NotInstalledError, parseRepo, type RepoRef } from '@pullo/github';
 import { authEnv } from './publish.ts';
 
@@ -81,14 +82,18 @@ export async function cloneRepo(
  * Repos it isn't installed on (or a GitHub hiccup) fall back to an anonymous clone.
  */
 export async function repoToken(
-  github: { token(ref: RepoRef): Promise<string> } | undefined,
+  db: Db,
+  tenantId: string,
+  github: { token(ref: RepoRef, allowed: readonly number[]): Promise<string> } | undefined,
   url: string,
   log?: (line: string) => void,
 ): Promise<string | null> {
   const ref = github ? parseRepo(url) : null;
   if (!github || !ref) return null;
+  const allowed = await installationIds(db, tenantId);
+  if (!allowed.length) return null;
   try {
-    return await github.token(ref);
+    return await github.token(ref, allowed);
   } catch (err) {
     if (!(err instanceof NotInstalledError)) {
       log?.(

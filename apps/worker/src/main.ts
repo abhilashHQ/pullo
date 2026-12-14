@@ -115,8 +115,9 @@ const worker = new Worker<RunJobData>(
   { connection, concurrency: env.WORKER_CONCURRENCY },
 );
 
+const pausable = { pause: () => worker.pause(true), resume: () => worker.resume() };
 const stopDrain = watchDrain({
-  worker,
+  worker: pausable,
   drainRequested: () => drainRequested(publisher, env.WORKER_ID),
   markDrained: () => markDrained(publisher, env.WORKER_ID),
   busy: () => busy,
@@ -125,7 +126,7 @@ const stopDrain = watchDrain({
 });
 const stopSpot =
   env.SPOT_INTERRUPTION_POLL === '1'
-    ? watchSpot({ worker, evacuate: evacuation, log: (line) => console.log(line) })
+    ? watchSpot({ worker: pausable, evacuate: evacuation, log: (line) => console.log(line) })
     : undefined;
 
 async function runJob(job: Job<RunJobData>) {

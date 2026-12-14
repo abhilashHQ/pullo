@@ -1,4 +1,11 @@
-import { decideAndResume, expiredWaits, listRuns, staleRuns, type Db, type Run } from '@pullo/db';
+import {
+  decideAndResumeGlobal,
+  expiredWaits,
+  listRunsGlobal,
+  staleRuns,
+  type Db,
+  type Run,
+} from '@pullo/db';
 import { runJobId } from '@pullo/queue';
 import { meters } from '@pullo/telemetry';
 import { APPROVAL_TIMEOUT_MS } from './approvals.ts';
@@ -37,7 +44,7 @@ export async function reconcileRuns(
     return true;
   };
 
-  for (const run of await listRuns(db, { status: 'queued', limit: PAGE })) {
+  for (const run of await listRunsGlobal(db, { status: 'queued', limit: PAGE })) {
     if (await ensureJob(run)) out.requeued.push(run.id);
   }
   for (const run of await staleRuns(db, PAGE)) {
@@ -45,7 +52,7 @@ export async function reconcileRuns(
   }
   const timeoutMs = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS;
   for (const { approval } of await expiredWaits(db, timeoutMs, PAGE)) {
-    const result = await decideAndResume(db, approval.id, 'expired');
+    const result = await decideAndResumeGlobal(db, approval.id, 'expired');
     if (!result) continue;
     const { approval: expired, run } = result;
     meters().approvalWait.record(

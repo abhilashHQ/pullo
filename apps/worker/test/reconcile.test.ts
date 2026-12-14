@@ -1,4 +1,12 @@
-import { claimRun, completeRun, createRun, getApproval, getRun, suspendRun } from '@pullo/db';
+import {
+  DEFAULT_TENANT_ID,
+  claimRun,
+  completeRun,
+  createRun,
+  getApproval,
+  getRunGlobal,
+  suspendRun,
+} from '@pullo/db';
 import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { runJobId } from '@pullo/queue';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
@@ -13,7 +21,7 @@ beforeEach(async () => {
   await reset(db);
 });
 
-const run = () => createRun(db, { repoUrl: 'https://x/y', task: 't' });
+const run = () => createRun(db, { repoUrl: 'https://x/y', task: 't' }, DEFAULT_TENANT_ID);
 
 function queue(states: Record<string, string>) {
   const removed: string[] = [];
@@ -95,13 +103,13 @@ describe('reconcileRuns', () => {
     const { enqueued, enqueue } = collect();
     const out = await reconcileRuns(db, queue({}).lookup, enqueue);
     expect(out.expired).toEqual([parked.id]);
-    const expired = (await getApproval(db, approval.id))!;
+    const expired = (await getApproval(db, approval.id, DEFAULT_TENANT_ID))!;
     expect(expired.status).toBe('expired');
     const seconds = (expired.decidedAt!.getTime() - expired.createdAt.getTime()) / 1000;
     expect(await otel.points('pullo.approval.wait')).toMatchObject([
       { attributes: { decision: 'expired' }, value: { count: 1, sum: seconds } },
     ]);
-    expect((await getRun(db, parked.id))?.status).toBe('queued');
+    expect((await getRunGlobal(db, parked.id))?.status).toBe('queued');
     expect(enqueued).toContainEqual([parked.id, attempt]);
   });
 

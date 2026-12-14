@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cancelRun, claimRun, completeRun, getRun } from '../src/runs.ts';
-import { runs, sessions } from '../src/schema.ts';
+import { DEFAULT_TENANT_ID, runs, sessions } from '../src/schema.ts';
 import {
   addTurn,
   commitRefusal,
@@ -45,7 +45,7 @@ beforeEach(async () => {
 
 describe('createSession', () => {
   it('creates the session and its first turn', async () => {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     expect(session).toMatchObject({
       title: 'Why does the cache evict entries I just read?',
       repoUrl: input.repoUrl,
@@ -68,18 +68,27 @@ describe('createSession', () => {
 
 describe('addTurn', () => {
   it('refuses a new message while a turn is still active', async () => {
-    const { session } = await createSession(db, input);
-    expect(await addTurn(db, session.id, 'and another thing')).toEqual({
+    const { session } = await createSession(db, input, DEFAULT_TENANT_ID);
+    expect(
+      await addTurn(db, session.id, 'and another thing', undefined, undefined, DEFAULT_TENANT_ID),
+    ).toEqual({
       ok: false,
       reason: 'busy',
     });
   });
 
   it('adds the next turn once the previous one finished', async () => {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     await finishTurn(run.id);
 
-    const next = await addTurn(db, session.id, 'Now fix it');
+    const next = await addTurn(
+      db,
+      session.id,
+      'Now fix it',
+      undefined,
+      undefined,
+      DEFAULT_TENANT_ID,
+    );
     expect(next).toMatchObject({
       ok: true,
       run: { turn: 2, task: 'Now fix it', sessionId: session.id },
@@ -87,33 +96,51 @@ describe('addTurn', () => {
   });
 
   it('stores the mode of each turn, confirm unless asked', async () => {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     expect(run.mode).toBe('confirm');
     await finishTurn(run.id);
-    const next = await addTurn(db, session.id, 'What does this do?', 'plan');
+    const next = await addTurn(
+      db,
+      session.id,
+      'What does this do?',
+      'plan',
+      undefined,
+      DEFAULT_TENANT_ID,
+    );
     expect(next).toMatchObject({ ok: true, run: { turn: 2, mode: 'plan' } });
   });
 
   it('allows a new message after a cancelled turn', async () => {
-    const { session, run } = await createSession(db, input);
-    await cancelRun(db, run.id);
-    expect((await addTurn(db, session.id, 'try again')).ok).toBe(true);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
+    await cancelRun(db, run.id, DEFAULT_TENANT_ID);
+    expect(
+      (await addTurn(db, session.id, 'try again', undefined, undefined, DEFAULT_TENANT_ID)).ok,
+    ).toBe(true);
   });
 
   it('lets only one of two simultaneous messages through', async () => {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     await finishTurn(run.id);
 
     const results = await Promise.all([
-      addTurn(db, session.id, 'first'),
-      addTurn(db, session.id, 'second'),
+      addTurn(db, session.id, 'first', undefined, undefined, DEFAULT_TENANT_ID),
+      addTurn(db, session.id, 'second', undefined, undefined, DEFAULT_TENANT_ID),
     ]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'busy' }]);
   });
 
   it('reports unknown sessions', async () => {
-    expect(await addTurn(db, '00000000-0000-4000-8000-000000000000', 'hi')).toEqual({
+    expect(
+      await addTurn(
+        db,
+        '00000000-0000-4000-8000-000000000000',
+        'hi',
+        undefined,
+        undefined,
+        DEFAULT_TENANT_ID,
+      ),
+    ).toEqual({
       ok: false,
       reason: 'not_found',
     });
@@ -122,11 +149,11 @@ describe('addTurn', () => {
 
 describe('getSession / listSessions', () => {
   it('returns the conversation in turn order', async () => {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     await finishTurn(run.id);
-    await addTurn(db, session.id, 'Now fix it');
+    await addTurn(db, session.id, 'Now fix it', undefined, undefined, DEFAULT_TENANT_ID);
 
-    const full = await getSession(db, session.id);
+    const full = await getSession(db, session.id, DEFAULT_TENANT_ID);
     expect(full?.turns.map((t) => [t.turn, t.task, t.status])).toEqual([
       [1, input.message, 'succeeded'],
       [2, 'Now fix it', 'queued'],
@@ -134,12 +161,12 @@ describe('getSession / listSessions', () => {
   });
 
   it('lists the most recently active session first, with its latest status', async () => {
-    const a = await createSession(db, { ...input, message: 'session a' });
-    const b = await createSession(db, { ...input, message: 'session b' });
+    const a = await createSession(db, { ...input, message: 'session a' }, DEFAULT_TENANT_ID);
+    const b = await createSession(db, { ...input, message: 'session b' }, DEFAULT_TENANT_ID);
     await finishTurn(a.run.id);
-    await addTurn(db, a.session.id, 'follow-up in a');
+    await addTurn(db, a.session.id, 'follow-up in a', undefined, undefined, DEFAULT_TENANT_ID);
 
-    const list = await listSessions(db);
+    const list = await listSessions(db, undefined, DEFAULT_TENANT_ID);
     expect(list.map((s) => [s.title, s.turns, s.lastStatus])).toEqual([
       ['session a', 2, 'queued'],
       ['session b', 1, 'queued'],
@@ -148,9 +175,9 @@ describe('getSession / listSessions', () => {
   });
 
   it('deletes turns together with their session', async () => {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     await db.delete(sessions).where(eq(sessions.id, session.id));
-    expect(await getRun(db, run.id)).toBeUndefined();
+    expect(await getRun(db, run.id, DEFAULT_TENANT_ID)).toBeUndefined();
     expect(await db.select().from(runs).where(eq(runs.sessionId, session.id))).toEqual([]);
   });
 });
@@ -164,11 +191,14 @@ describe('titleFrom', () => {
 
 describe('recordPush / recordPublishError', () => {
   it('stores the branch and the last pushed turn, and clears an earlier error', async () => {
-    const { session } = await createSession(db, input);
-    expect(await getSession(db, session.id)).toMatchObject({ branch: null, pushedTurn: null });
+    const { session } = await createSession(db, input, DEFAULT_TENANT_ID);
+    expect(await getSession(db, session.id, DEFAULT_TENANT_ID)).toMatchObject({
+      branch: null,
+      pushedTurn: null,
+    });
 
     await recordPublishError(db, session.id, 'the latest turn failed its tests');
-    expect((await getSession(db, session.id))?.publishError).toBe(
+    expect((await getSession(db, session.id, DEFAULT_TENANT_ID))?.publishError).toBe(
       'the latest turn failed its tests',
     );
 
@@ -177,7 +207,7 @@ describe('recordPush / recordPublishError', () => {
       pushedTurn: 2,
       pushedSha: 'abc123',
     });
-    expect(await getSession(db, session.id)).toMatchObject({
+    expect(await getSession(db, session.id, DEFAULT_TENANT_ID)).toMatchObject({
       branch: 'pullo/why-cache-1a2b3c4d',
       pushedTurn: 2,
       pushedSha: 'abc123',
@@ -188,20 +218,20 @@ describe('recordPush / recordPublishError', () => {
 
 describe('publish state', () => {
   it('moves queued → pushing → pushed or failed; a push alone does not finish it', async () => {
-    const { session } = await createSession(db, input);
-    await setPublishState(db, session.id, 'queued');
-    expect((await getSession(db, session.id))?.publishState).toBe('queued');
+    const { session } = await createSession(db, input, DEFAULT_TENANT_ID);
+    await setPublishState(db, session.id, 'queued', DEFAULT_TENANT_ID);
+    expect((await getSession(db, session.id, DEFAULT_TENANT_ID))?.publishState).toBe('queued');
     await recordPublishError(db, session.id, 'nope');
-    expect((await getSession(db, session.id))?.publishState).toBe('failed');
-    await setPublishState(db, session.id, 'pushing');
+    expect((await getSession(db, session.id, DEFAULT_TENANT_ID))?.publishState).toBe('failed');
+    await setPublishState(db, session.id, 'pushing', DEFAULT_TENANT_ID);
     await recordPush(db, session.id, { branch: 'pullo/x-1', pushedTurn: 1, pushedSha: 'a' });
-    expect((await getSession(db, session.id))?.publishState).toBe('pushing');
+    expect((await getSession(db, session.id, DEFAULT_TENANT_ID))?.publishState).toBe('pushing');
     await recordPullRequest(db, session.id, {
       prNumber: 3,
       prUrl: 'https://github.com/a/b/pull/3',
     });
-    await setPublishState(db, session.id, 'pushed');
-    expect(await getSession(db, session.id)).toMatchObject({
+    await setPublishState(db, session.id, 'pushed', DEFAULT_TENANT_ID);
+    expect(await getSession(db, session.id, DEFAULT_TENANT_ID)).toMatchObject({
       publishState: 'pushed',
       prNumber: 3,
       prUrl: 'https://github.com/a/b/pull/3',
@@ -276,7 +306,7 @@ describe('publishRefusal', () => {
 
 describe('commits', () => {
   async function chat(diff: string) {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     const { attempt } = (await claimRun(db, run.id, 'w'))!;
     await completeRun(db, run.id, attempt, { status: 'succeeded', diff, summary: 'done' });
     return session.id;
@@ -284,9 +314,13 @@ describe('commits', () => {
 
   it('records commits in order with the session, sha empty until pushed', async () => {
     const id = await chat('diff --git a/a b/a\n');
-    const first = await createCommit(db, { sessionId: id, turn: 1, message: 'Add a' });
-    await recordCommitSha(db, first.id, 'abc123');
-    const saved = await getSession(db, id);
+    const first = await createCommit(
+      db,
+      { sessionId: id, turn: 1, message: 'Add a' },
+      DEFAULT_TENANT_ID,
+    );
+    await recordCommitSha(db, first!.id, 'abc123');
+    const saved = await getSession(db, id, DEFAULT_TENANT_ID);
     expect(saved?.commits.map((c) => ({ turn: c.turn, message: c.message, sha: c.sha }))).toEqual([
       { turn: 1, message: 'Add a', sha: 'abc123' },
     ]);
@@ -294,58 +328,60 @@ describe('commits', () => {
 
   it('refuses a commit when nothing changed since the last one', async () => {
     const id = await chat('diff --git a/a b/a\n');
-    expect(commitRefusal((await getSession(db, id))!)).toBeNull();
+    expect(commitRefusal((await getSession(db, id, DEFAULT_TENANT_ID))!)).toBeNull();
 
-    await createCommit(db, { sessionId: id, turn: 1, message: 'Add a' });
-    expect(commitRefusal((await getSession(db, id))!)).toBe(
+    await createCommit(db, { sessionId: id, turn: 1, message: 'Add a' }, DEFAULT_TENANT_ID);
+    expect(commitRefusal((await getSession(db, id, DEFAULT_TENANT_ID))!)).toBe(
       'nothing has changed since the last commit',
     );
 
-    const next = await addTurn(db, id, 'more');
+    const next = await addTurn(db, id, 'more', undefined, undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('refused');
     const { attempt } = (await claimRun(db, next.run.id, 'w'))!;
     await completeRun(db, next.run.id, attempt, {
       status: 'succeeded',
       diff: 'diff --git a/a b/a\n',
     });
-    expect(commitRefusal((await getSession(db, id))!)).toBe(
+    expect(commitRefusal((await getSession(db, id, DEFAULT_TENANT_ID))!)).toBe(
       'nothing has changed since the last commit',
     );
   });
 
   it('commits the latest Code turn when a question came after it', async () => {
     const id = await chat('diff --git a/a b/a\n');
-    const next = await addTurn(db, id, 'why?', 'plan');
+    const next = await addTurn(db, id, 'why?', 'plan', undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('refused');
     const { attempt } = (await claimRun(db, next.run.id, 'w'))!;
     await completeRun(db, next.run.id, attempt, { status: 'error', failureKind: 'llm_server' });
-    const session = (await getSession(db, id))!;
+    const session = (await getSession(db, id, DEFAULT_TENANT_ID))!;
     expect(commitRefusal(session)).toBeNull();
     expect(latestWork(session.turns)?.turn).toBe(1);
   });
 
   it('applies the publish rules too', async () => {
-    const { session, run } = await createSession(db, input);
+    const { session, run } = await createSession(db, input, DEFAULT_TENANT_ID);
     const { attempt } = (await claimRun(db, run.id, 'w'))!;
     await completeRun(db, run.id, attempt, {
       status: 'failed',
       failureKind: 'tests_failed',
       diff: 'd',
     });
-    expect(commitRefusal((await getSession(db, session.id))!)).toMatch(/tests fail/);
+    expect(commitRefusal((await getSession(db, session.id, DEFAULT_TENANT_ID))!)).toMatch(
+      /tests fail/,
+    );
   });
 
   it('only opens a pull request once every change is committed', async () => {
     const id = await chat('diff --git a/a b/a\n');
-    const refusal = async () => pullRequestRefusal((await getSession(db, id))!);
+    const refusal = async () => pullRequestRefusal((await getSession(db, id, DEFAULT_TENANT_ID))!);
     expect(await refusal()).toEqual({
       error: 'uncommitted',
       message: 'commit your changes before opening a pull request',
     });
-    await createCommit(db, { sessionId: id, turn: 1, message: 'Add a' });
+    await createCommit(db, { sessionId: id, turn: 1, message: 'Add a' }, DEFAULT_TENANT_ID);
     expect(await refusal()).toBeNull();
 
-    const next = await addTurn(db, id, 'more');
+    const next = await addTurn(db, id, 'more', undefined, undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('refused');
     expect(await refusal()).toMatchObject({ error: 'not_publishable' });
     const { attempt } = (await claimRun(db, next.run.id, 'w'))!;

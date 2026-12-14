@@ -15,7 +15,7 @@
 import { writeFile } from 'node:fs/promises';
 import { cpus, totalmem, type } from 'node:os';
 import { join } from 'node:path';
-import { createDb, getRun, type Run } from '@pullo/db';
+import { createDb, getRunGlobal, type Run } from '@pullo/db';
 import {
   fixScript,
   logger,
@@ -130,7 +130,7 @@ export async function runLoad(argv: string[]) {
   const drainUntil = Date.now() + target.drainMs;
   let runs: (Run | undefined)[] = [];
   while (Date.now() < drainUntil) {
-    runs = await Promise.all(ids.map((id) => getRun(db, id)));
+    runs = await Promise.all(ids.map((id) => getRunGlobal(db, id)));
     const open = runs.filter((r) => !r || !TERMINAL.has(r.status)).length;
     if (open === 0) break;
     await sleep(2000);

@@ -29,7 +29,12 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
 });
 
-const parts = { repoUrl: 'https://github.com/a/b', imageId: 'sha256:1', command: 'npm ci' };
+const parts = {
+  tenantId: 'a',
+  repoUrl: 'https://github.com/a/b',
+  imageId: 'sha256:1',
+  command: 'npm ci',
+};
 const monorepo = {
   'package.json': '{"workspaces":["apps/*"]}',
   'package-lock.json': '{"v":1}',
@@ -53,17 +58,18 @@ describe('installKey', () => {
     expect(b).toBe(a);
   });
 
-  it('changes with the lockfile, a nested package.json, the repo, the image or the command', async () => {
+  it('changes with the lockfile, a nested package.json, the repo, tenant, image or command', async () => {
     const key = await installKey(await tree(monorepo), parts);
     const changed = await Promise.all([
       installKey(await tree({ ...monorepo, 'package-lock.json': '{"v":2}' }), parts),
       installKey(await tree({ ...monorepo, 'apps/web/package.json': '{}' }), parts),
       installKey(await tree({ ...monorepo, 'apps/web/.npmrc': 'registry=x' }), parts),
       installKey(await tree(monorepo), { ...parts, repoUrl: 'https://github.com/c/d' }),
+      installKey(await tree(monorepo), { ...parts, tenantId: 'b' }),
       installKey(await tree(monorepo), { ...parts, imageId: 'sha256:2' }),
       installKey(await tree(monorepo), { ...parts, command: 'npm install' }),
     ]);
-    expect(new Set([key, ...changed]).size).toBe(7);
+    expect(new Set([key, ...changed]).size).toBe(changed.length + 1);
   });
 
   it('refuses to cache an install without a lockfile', async () => {
@@ -135,6 +141,7 @@ describe('touchesManifests', () => {
 });
 
 const origin = {
+  tenantId: 'a',
   repoUrl: 'https://github.com/a/b',
   base: 'sha256:base',
   manager: 'npm' as const,
@@ -253,7 +260,7 @@ describe('installCache', () => {
 
   it('finds the newest image for the same repo, base image and package manager, under the depth limit', async () => {
     const dir = await tree({});
-    const repo = repoId(origin.repoUrl);
+    const repo = repoId(origin.tenantId, origin.repoUrl);
     const image = (key: string, over: Partial<DepsImageInfo>): DepsImageInfo => ({
       key,
       bytes: 1,
@@ -267,7 +274,10 @@ describe('installCache', () => {
     const listed = [
       image('old', { createdAt: 1000 }),
       image('new', { createdAt: 3000, depth: 2 }),
-      image('other-repo', { createdAt: 9000, repo: repoId('https://github.com/x/y') }),
+      image('other-repo', {
+        createdAt: 9000,
+        repo: repoId(origin.tenantId, 'https://github.com/x/y'),
+      }),
       image('other-base', { createdAt: 9000, base: 'sha256:rebuilt' }),
       image('other-manager', { createdAt: 9000, manager: 'pnpm' }),
       image('unlabelled', { createdAt: 9000, repo: null }),
@@ -277,6 +287,7 @@ describe('installCache', () => {
     const cache = installCache({ dir, maxBytes: 1e9, images });
 
     expect(await cache.nearest(origin)).toEqual({ key: 'new', image: 'pullo-deps:new', depth: 2 });
+    expect(await cache.nearest({ ...origin, tenantId: 'b' })).toBeNull();
     expect(await cache.nearest({ ...origin, repoUrl: 'https://github.com/c/d' })).toBeNull();
     expect(await installCache({ dir, maxBytes: 1e9 }).nearest(origin)).toBeNull();
   });

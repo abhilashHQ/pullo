@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createDb } from '@pullo/db';
+import { createDb, ensureDefaultKey } from '@pullo/db';
 import { githubApp } from '@pullo/github';
 import { createProvider, loadLLMConfig } from '@pullo/llm';
 import {
@@ -17,6 +17,7 @@ import { loadEnv } from './env.ts';
 const telemetry = startTelemetry('pullo-api');
 const env = loadEnv();
 const { db, pool } = createDb(env.DATABASE_URL);
+if (env.DEFAULT_TENANT_API_KEY) await ensureDefaultKey(db, env.DEFAULT_TENANT_API_KEY);
 const redis = createRedis(env.REDIS_URL);
 const queue = createRunsQueue(redis);
 const publishQueue = createPublishQueue(redis);

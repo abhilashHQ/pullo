@@ -8,9 +8,11 @@ import type {
   runs,
   schema,
   sessions,
+  tenants,
 } from './schema.ts';
 
 export type Schema = typeof schema;
+export type Tenant = typeof tenants.$inferSelect;
 export type Db = PgDatabase<PgQueryResultHKT, Schema>;
 export type Run = typeof runs.$inferSelect;
 export type NewRun = typeof runs.$inferInsert;

@@ -113,6 +113,20 @@
       "when": 1797239474894,
       "tag": "0015_whole_garia",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797242190607,
+      "tag": "0016_brainy_rattler",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797242225523,
+      "tag": "0017_whole_living_tribunal",
+      "breakpoints": true
     }
   ]
 }

@@ -20,7 +20,13 @@ import { promisify } from 'node:util';
 import { buildImage, hasImage, listImages, removeImage, type Sandbox } from '@pullo/sandbox';
 import { SETUP_TIMEOUT_MS, SetupError, type Manager } from './setup.ts';
 
-export type DepsOrigin = { repoUrl: string; base: string; manager: Manager; depth: number };
+export type DepsOrigin = {
+  tenantId: string;
+  repoUrl: string;
+  base: string;
+  manager: Manager;
+  depth: number;
+};
 
 export type DepsImageInfo = {
   key: string;
@@ -39,8 +45,8 @@ export type DepsImages = {
   list(): Promise<DepsImageInfo[]>;
 };
 
-export const repoId = (repoUrl: string) =>
-  createHash('sha256').update(repoUrl).digest('hex').slice(0, 16);
+export const repoId = (tenantId: string, repoUrl: string) =>
+  createHash('sha256').update(tenantId).update('\n').update(repoUrl).digest('hex').slice(0, 16);
 
 export type InstallCacheConfig = {
   dir: string;
@@ -69,7 +75,7 @@ export function dockerDepsImages(dest: string): DepsImages {
         labels: {
           'pullo.deps': key,
           'pullo.bytes': String(size),
-          'pullo.repo': repoId(origin.repoUrl),
+          'pullo.repo': repoId(origin.tenantId, origin.repoUrl),
           'pullo.base': origin.base,
           'pullo.manager': origin.manager,
           'pullo.depth': String(origin.depth),
@@ -128,12 +134,12 @@ async function manifests(root: string, dir = root): Promise<string[]> {
 
 export async function installKey(
   root: string,
-  parts: { repoUrl: string; imageId: string; command: string },
+  parts: { tenantId: string; repoUrl: string; imageId: string; command: string },
 ): Promise<string | null> {
   const files = (await manifests(root)).sort();
   if (!files.some((f) => LOCKFILES.has(basename(f)))) return null;
   const hash = createHash('sha256').update(
-    `pullo-install-v2\n${parts.repoUrl}\n${parts.imageId}\n${parts.command}\n`,
+    `pullo-install-v3\n${parts.tenantId}\n${parts.repoUrl}\n${parts.imageId}\n${parts.command}\n`,
   );
   for (const file of files) {
     const digest = createHash('sha256')
@@ -264,7 +270,7 @@ export function installCache(config: InstallCacheConfig) {
     },
 
     async nearest(origin: Omit<DepsOrigin, 'depth'>) {
-      const repo = repoId(origin.repoUrl);
+      const repo = repoId(origin.tenantId, origin.repoUrl);
       const [best] = ((await config.images?.list()) ?? [])
         .filter(
           (i) =>

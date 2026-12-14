@@ -133,6 +133,7 @@ Make the secrets on your own machine, not on the instance:
 ```bash
 pnpm --filter @pullo/web auth:hash    # prints PULLO_PASSWORD_HASH=scrypt:...
 openssl rand -base64 32              # SESSION_SECRET
+node -e "console.log('pk_' + require('node:crypto').randomBytes(32).toString('base64url'))"  # DEFAULT_TENANT_API_KEY
 ```
 
 Choose a long, random password and keep it in a password manager; the hash is all the server
@@ -153,10 +154,26 @@ nano .env
 | `SANDBOX_IMAGE`                         | `ghcr.io/abhilash2429/pullo-sandbox:latest`              |
 | `DOCKER_GID`                            | from `bootstrap.sh`                                      |
 | `PULLO_PASSWORD_HASH`, `SESSION_SECRET` | from above                                               |
+| `DEFAULT_TENANT_API_KEY`                | generated above, shared only by the API and web server    |
 | `DATABASE_URL`                          | Neon's pooled connection string                          |
 | `LLM_PROVIDER`, `LLM_MODEL`, a key      | the default model and its API key                        |
 | `GITHUB_APP_ID`                         | the GitHub App's id (empty disables publishing)          |
 | `GITHUB_APP_PRIVATE_KEY_FILE`           | `./github-app.pem`                                       |
+
+For an upgrade, stop the API and workers before applying migrations 0016 and 0017.
+The API registers the hash of the web key for the default tenant on startup.
+Keep the raw key in the server environment. Revoked keys stay revoked after a restart.
+
+After migration, bind each GitHub App installation to its tenant before using private
+repositories or publishing. Run the admin commands from the repository root with
+`DATABASE_URL` set. Save the key immediately since the CLI prints it once.
+
+```bash
+corepack pnpm --filter @pullo/api exec node scripts/tenant.ts bind default 123456
+corepack pnpm --filter @pullo/api exec node scripts/tenant.ts create acme --weight 2
+corepack pnpm --filter @pullo/api exec node scripts/tenant.ts key acme --name ci
+corepack pnpm --filter @pullo/api exec node scripts/tenant.ts list
+```
 
 The GitHub App key goes next to it. From your machine:
 

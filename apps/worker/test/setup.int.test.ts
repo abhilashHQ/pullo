@@ -3,7 +3,14 @@ import { cp, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { addTurn, createRun, createSession, getRun, listRunEvents } from '@pullo/db';
+import {
+  DEFAULT_TENANT_ID,
+  addTurn,
+  createRun,
+  createSession,
+  getRunGlobal,
+  listRunEvents,
+} from '@pullo/db';
 import { reset, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider, type ContentBlock } from '@pullo/llm';
 import type { LiveMessage } from '@pullo/queue';
@@ -48,7 +55,11 @@ function run(
   published: LiveMessage[] = [],
   extra: Partial<WorkerDeps> = {},
 ) {
-  return createRun(db, { repoUrl, task: 'check', testCommand: 'node --test' }).then(async (r) => {
+  return createRun(
+    db,
+    { repoUrl, task: 'check', testCommand: 'node --test' },
+    DEFAULT_TENANT_ID,
+  ).then(async (r) => {
     await executeRun(
       {
         db,
@@ -93,8 +104,8 @@ describe('setup phase', () => {
       published,
     );
 
-    expect(await getRun(db, id)).toMatchObject({ status: 'succeeded', diff: '' });
-    const [, tests] = await listRunEvents(db, id, { attempt: 1 });
+    expect(await getRunGlobal(db, id)).toMatchObject({ status: 'succeeded', diff: '' });
+    const [, tests] = await listRunEvents(db, id, { attempt: 1 }, DEFAULT_TENANT_ID);
     expect(tests?.data.output).toMatch(/^Tests passed/);
     expect(
       lines.some((l) => l.endsWith('setup: npm ci --no-audit --no-fund --loglevel=error')),
@@ -129,8 +140,8 @@ describe('setup phase', () => {
       lines,
     );
 
-    expect(await getRun(db, id)).toMatchObject({ status: 'succeeded', diff: '' });
-    const [, tests, , caches] = await listRunEvents(db, id, { attempt: 1 });
+    expect(await getRunGlobal(db, id)).toMatchObject({ status: 'succeeded', diff: '' });
+    const [, tests, , caches] = await listRunEvents(db, id, { attempt: 1 }, DEFAULT_TENANT_ID);
     expect(tests?.data.output).toMatch(/^Tests passed/);
     expect(String(caches?.data.output)).not.toMatch(/\b(bun|npm|pnpm)\b/);
     expect(lines.some((l) => l.endsWith('setup: bun install --frozen-lockfile'))).toBe(true);
@@ -142,7 +153,7 @@ describe('setup phase', () => {
       say('edited'),
     ]);
 
-    const done = await getRun(db, id);
+    const done = await getRunGlobal(db, id);
     expect(done).toMatchObject({ status: 'succeeded' });
     expect(done?.diff).toContain('+// edited');
     expect(done?.diff).not.toContain('node_modules');
@@ -170,8 +181,8 @@ describe('setup phase', () => {
     );
     expect(second.some((l) => l.endsWith('setup: restoring dependencies from cache'))).toBe(true);
     expect(second.some((l) => l.includes('setup: npm ci'))).toBe(false);
-    expect(await getRun(db, id)).toMatchObject({ status: 'succeeded', diff: '' });
-    const [, tests, , probe] = await listRunEvents(db, id, { attempt: 1 });
+    expect(await getRunGlobal(db, id)).toMatchObject({ status: 'succeeded', diff: '' });
+    const [, tests, , probe] = await listRunEvents(db, id, { attempt: 1 }, DEFAULT_TENANT_ID);
     expect(tests?.data.output).toMatch(/^Tests passed/);
     expect(probe?.data.output).toContain('offline');
   }, 240_000);
@@ -191,13 +202,18 @@ describe('setup phase', () => {
       expect(await images.has(key!)).toBe(true);
       const built = (await images.list()).find((i) => i.key === key);
       expect(built).toMatchObject({
-        repo: repoId(repoUrl),
+        repo: repoId(DEFAULT_TENANT_ID, repoUrl),
         base: await imageId(image),
         manager: 'npm',
         depth: 0,
       });
       expect(
-        await installCache.nearest({ repoUrl, base: built!.base!, manager: 'npm' }),
+        await installCache.nearest({
+          tenantId: DEFAULT_TENANT_ID,
+          repoUrl,
+          base: built!.base!,
+          manager: 'npm',
+        }),
       ).toMatchObject({ key });
       expect((await readdir(dir)).filter((n) => n.endsWith('.tar'))).toHaveLength(0);
 
@@ -217,11 +233,11 @@ describe('setup phase', () => {
         true,
       );
       expect(second.some((l) => /setup: (npm ci|restoring)/.test(l))).toBe(false);
-      const done = await getRun(db, id);
+      const done = await getRunGlobal(db, id);
       expect(done).toMatchObject({ status: 'succeeded', diff: '' });
       expect(done?.timings?.map((t) => t.phase)).not.toContain('cacheRestore');
       expect(done?.timings?.map((t) => t.phase)).toContain('verifySandbox');
-      const [, tests, , probe] = await listRunEvents(db, id, { attempt: 1 });
+      const [, tests, , probe] = await listRunEvents(db, id, { attempt: 1 }, DEFAULT_TENANT_ID);
       expect(tests?.data.output).toMatch(/^Tests passed/);
       expect(probe?.data.output).toContain('offline');
     } finally {
@@ -250,20 +266,24 @@ describe('setup phase', () => {
         },
         runId,
       );
-      expect((await getRun(db, runId))?.status).toBe('succeeded');
+      expect((await getRunGlobal(db, runId))?.status).toBe('succeeded');
       return lines;
     };
 
-    const { session, run } = await createSession(db, {
-      mode: 'auto',
-      repoUrl: await origin(),
-      message: 'edit',
-    });
+    const { session, run } = await createSession(
+      db,
+      {
+        mode: 'auto',
+        repoUrl: await origin(),
+        message: 'edit',
+      },
+      DEFAULT_TENANT_ID,
+    );
     await turn(run.id, [call('run_command', { command: edit, timeout_sec: 20 }), say('edited')]);
-    expect((await getRun(db, run.id))?.diff).toContain('"description": "edited"');
+    expect((await getRunGlobal(db, run.id))?.diff).toContain('"description": "edited"');
 
     const next = async () => {
-      const added = await addTurn(db, session.id, 'again', 'auto');
+      const added = await addTurn(db, session.id, 'again', 'auto', undefined, DEFAULT_TENANT_ID);
       if (!added.ok) throw new Error('turn refused');
       return turn(added.run.id, [say('ok')]);
     };
@@ -305,15 +325,19 @@ describe('setup phase', () => {
     };
     const ours = async () =>
       (await images.list())
-        .filter((i) => i.repo === repoId(repoUrl))
+        .filter((i) => i.repo === repoId(DEFAULT_TENANT_ID, repoUrl))
         .sort((a, b) => a.depth - b.depth);
 
     try {
-      const { session, run } = await createSession(db, { mode: 'auto', repoUrl, message: 'edit' });
+      const { session, run } = await createSession(
+        db,
+        { mode: 'auto', repoUrl, message: 'edit' },
+        DEFAULT_TENANT_ID,
+      );
       await turn(run.id, [call('run_command', { command: edit, timeout_sec: 20 }), say('edited')]);
       expect((await ours()).map((i) => i.depth)).toEqual([0]);
 
-      const next = await addTurn(db, session.id, 'check', 'auto');
+      const next = await addTurn(db, session.id, 'check', 'auto', undefined, DEFAULT_TENANT_ID);
       if (!next.ok) throw new Error('turn refused');
       const lines = await turn(next.run.id, [
         call('run_command', { command: 'node --test', timeout_sec: 60 }),
@@ -326,10 +350,10 @@ describe('setup phase', () => {
         ),
       ).toBe(true);
       expect(lines.some((l) => l.includes('installing fresh'))).toBe(false);
-      const done = await getRun(db, next.run.id);
+      const done = await getRunGlobal(db, next.run.id);
       expect(done?.status).toBe('succeeded');
       expect(done?.timings?.map((t) => t.phase)).toContain('incrementalInstall');
-      const [, tests] = await listRunEvents(db, next.run.id, { attempt: 1 });
+      const [, tests] = await listRunEvents(db, next.run.id, { attempt: 1 }, DEFAULT_TENANT_ID);
       expect(tests?.data.output).toMatch(/exit code: 0/);
       expect((await ours()).map((i) => i.depth)).toEqual([0, 1]);
     } finally {
@@ -342,7 +366,7 @@ describe('setup phase', () => {
       call('run_command', { command: reach, timeout_sec: 20 }),
       say('checked'),
     ]);
-    const [, probe] = await listRunEvents(db, id, { attempt: 1 });
+    const [, probe] = await listRunEvents(db, id, { attempt: 1 }, DEFAULT_TENANT_ID);
     expect(probe?.data.output).toContain('offline');
     expect(probe?.data.output).not.toContain('online');
   }, 180_000);
@@ -357,7 +381,7 @@ describe('setup phase', () => {
     });
     const id = await run(repoUrl, [say('never reached')]);
 
-    const done = await getRun(db, id);
+    const done = await getRunGlobal(db, id);
     expect(done).toMatchObject({ status: 'error', failureKind: 'setup_failed' });
     expect(done?.failureDetail).toMatch(/npm install .* failed[\s\S]*ms/);
   }, 180_000);

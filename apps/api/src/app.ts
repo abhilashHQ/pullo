@@ -4,9 +4,11 @@ import {
   cancelRun,
   createRun,
   createSession,
-  decideAndResume,
+  decideAndResumeForTenant,
   getApproval,
-  getRun,
+  getRunForTenant,
+  installationIds,
+  tenantForKey,
   commitRefusal,
   createCommit,
   getSession,
@@ -15,7 +17,7 @@ import {
   saveSettings,
   setPublishState,
   listRunEvents,
-  listRuns,
+  listRunsForTenant,
   listSessions,
 } from '@pullo/db';
 import { carrier, meters } from '@pullo/telemetry';
@@ -40,7 +42,7 @@ import { traceRequests } from './tracing.ts';
 import { draftCommitMessage } from './commit-message.ts';
 import { parseCursor, streamRun } from './stream.ts';
 import type { AppDeps } from './types.ts';
-import { GitHubError } from '@pullo/github';
+import { GitHubError, NotInstalledError } from '@pullo/github';
 
 const APPROVAL_MODES = new Set(['confirm', 'edits']);
 const codexRefusal = {
@@ -78,7 +80,6 @@ export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(traceRequests);
-  app.use(express.json({ limit: '100kb' }));
 
   app.get('/healthz', (_req, res) => {
     res.json({ ok: true });
@@ -89,9 +90,25 @@ export function createApp(deps: AppDeps): Express {
     res.status(Object.values(checks).every(Boolean) ? 200 : 503).json(checks);
   });
 
+  app.use(async (req, res, next) => {
+    const key = /^Bearer +([^\s]+)$/i.exec(req.get('authorization') ?? '')?.[1];
+    const tenant = key && (await tenantForKey(deps.db, key));
+    if (!tenant) {
+      res.set('WWW-Authenticate', 'Bearer').status(401).json({ error: 'unauthorized' });
+      return;
+    }
+    req.tenant = tenant;
+    next();
+  });
+  app.use(express.json({ limit: '100kb' }));
+
   app.post('/runs', async (req, res) => {
     const body = createRunBody.parse(req.body);
-    const run = await createRun(deps.db, { ...definedOnly(body), traceContext: carrier() });
+    const run = await createRun(
+      deps.db,
+      { ...definedOnly(body), traceContext: carrier() },
+      req.tenant.id,
+    );
     try {
       await deps.enqueue(run.id);
     } catch (err) {
@@ -104,12 +121,12 @@ export function createApp(deps: AppDeps): Express {
 
   app.get('/runs', async (req, res) => {
     const query = definedOnly(listRunsQuery.parse(req.query));
-    res.json({ runs: await listRuns(deps.db, query) });
+    res.json({ runs: await listRunsForTenant(deps.db, query, req.tenant.id) });
   });
 
   app.get('/runs/:id', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
-    const run = await getRun(deps.db, id);
+    const run = await getRunForTenant(deps.db, id, req.tenant.id);
     if (!run) {
       res.status(404).json({ error: 'not_found' });
       return;
@@ -120,20 +137,20 @@ export function createApp(deps: AppDeps): Express {
   app.get('/runs/:id/events', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
     const query = definedOnly(listEventsQuery.parse(req.query));
-    const run = await getRun(deps.db, id);
+    const run = await getRunForTenant(deps.db, id, req.tenant.id);
     if (!run) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
     const attempt = query.attempt ?? run.attempt;
-    const events = await listRunEvents(deps.db, id, { ...query, attempt });
+    const events = await listRunEvents(deps.db, id, { ...query, attempt }, req.tenant.id);
     res.json({ attempt, status: run.status, events });
   });
 
   app.get('/runs/:id/stream', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
     const query = definedOnly(streamQuery.parse(req.query));
-    if (!(await getRun(deps.db, id))) {
+    if (!(await getRunForTenant(deps.db, id, req.tenant.id))) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
@@ -154,6 +171,7 @@ export function createApp(deps: AppDeps): Express {
     try {
       await streamRun({
         db: deps.db,
+        tenantId: req.tenant.id,
         reader,
         runId: id,
         cursor: parseCursor(req.get('last-event-id'), query),
@@ -176,16 +194,16 @@ export function createApp(deps: AppDeps): Express {
 
   app.post('/runs/:id/cancel', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
-    const run = await getRun(deps.db, id);
+    const run = await getRunForTenant(deps.db, id, req.tenant.id);
     if (!run) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
-    if (!(await cancelRun(deps.db, id))) {
+    if (!(await cancelRun(deps.db, id, req.tenant.id))) {
       res.status(409).json({ error: 'already_finished', status: run.status });
       return;
     }
-    res.json({ run: await getRun(deps.db, id) });
+    res.json({ run: await getRunForTenant(deps.db, id, req.tenant.id) });
   });
 
   const enqueueOr503 = async (runId: string): Promise<boolean> => {
@@ -201,17 +219,23 @@ export function createApp(deps: AppDeps): Express {
   app.post('/sessions', async (req, res) => {
     const body = createSessionBody.parse(req.body);
     const config =
-      Object.keys(body.config).length > 0 ? body.config : configFrom(await getSettings(deps.db));
+      Object.keys(body.config).length > 0
+        ? body.config
+        : configFrom(await getSettings(deps.db, req.tenant.id));
     const codex = 'engine' in config && config.engine === 'codex';
     const mode = body.mode ?? (codex ? 'auto' : undefined);
     if (codex && mode && APPROVAL_MODES.has(mode)) {
       res.status(400).json(codexRefusal);
       return;
     }
-    const { session, run } = await createSession(deps.db, {
-      ...definedOnly({ ...body, config, mode }),
-      traceContext: carrier(),
-    });
+    const { session, run } = await createSession(
+      deps.db,
+      {
+        ...definedOnly({ ...body, config, mode }),
+        traceContext: carrier(),
+      },
+      req.tenant.id,
+    );
     if (!(await enqueueOr503(run.id))) {
       res.status(503).json({ error: 'queue_unavailable', session, run });
       return;
@@ -219,13 +243,13 @@ export function createApp(deps: AppDeps): Express {
     res.status(201).location(`/sessions/${session.id}`).json({ session, run });
   });
 
-  app.get('/settings', async (_req, res) => {
-    res.json({ settings: await getSettings(deps.db) });
+  app.get('/settings', async (req, res) => {
+    res.json({ settings: await getSettings(deps.db, req.tenant.id) });
   });
 
   app.put('/settings', async (req, res) => {
     const body = definedOnly(settingsBody.parse(req.body));
-    res.json({ settings: await saveSettings(deps.db, body) });
+    res.json({ settings: await saveSettings(deps.db, req.tenant.id, body) });
   });
 
   const github = (res: express.Response) => {
@@ -238,15 +262,22 @@ export function createApp(deps: AppDeps): Express {
   };
 
   const githubFailed = (res: express.Response, err: unknown) => {
+    if (err instanceof NotInstalledError) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
     if (!(err instanceof GitHubError)) throw err;
     res.status(502).json({ error: 'github_failed', message: err.message });
   };
 
-  app.get('/github/repos', async (_req, res) => {
+  app.get('/github/repos', async (req, res) => {
     const gh = github(res);
     if (!gh) return;
     try {
-      const [repos, installUrl] = await Promise.all([gh.listRepos(), gh.installUrl()]);
+      const [repos, installUrl] = await Promise.all([
+        gh.listRepos(await installationIds(deps.db, req.tenant.id)),
+        gh.installUrl(),
+      ]);
       res.json({ repos, installUrl });
     } catch (err) {
       githubFailed(res, err);
@@ -258,7 +289,12 @@ export function createApp(deps: AppDeps): Express {
     const gh = github(res);
     if (!gh) return;
     try {
-      res.json({ branches: await gh.listBranches({ owner, repo }) });
+      res.json({
+        branches: await gh.listBranches(
+          { owner, repo },
+          await installationIds(deps.db, req.tenant.id),
+        ),
+      });
     } catch (err) {
       githubFailed(res, err);
     }
@@ -266,12 +302,12 @@ export function createApp(deps: AppDeps): Express {
 
   app.get('/sessions', async (req, res) => {
     const { limit } = listSessionsQuery.parse(req.query);
-    res.json({ sessions: await listSessions(deps.db, limit) });
+    res.json({ sessions: await listSessions(deps.db, limit, req.tenant.id) });
   });
 
   app.get('/sessions/:id', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
-    const session = await getSession(deps.db, id);
+    const session = await getSession(deps.db, id, req.tenant.id);
     if (!session) {
       res.status(404).json({ error: 'not_found' });
       return;
@@ -281,7 +317,7 @@ export function createApp(deps: AppDeps): Express {
 
   app.post('/sessions/:id/commits/draft', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
-    const session = await getSession(deps.db, id);
+    const session = await getSession(deps.db, id, req.tenant.id);
     if (!session) {
       res.status(404).json({ error: 'not_found' });
       return;
@@ -298,7 +334,7 @@ export function createApp(deps: AppDeps): Express {
   app.post('/sessions/:id/commits', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
     const { message } = commitBody.parse(req.body);
-    const session = await getSession(deps.db, id);
+    const session = await getSession(deps.db, id, req.tenant.id);
     if (!session) {
       res.status(404).json({ error: 'not_found' });
       return;
@@ -309,17 +345,21 @@ export function createApp(deps: AppDeps): Express {
       return;
     }
     const turn = latestWork(session.turns)!.turn!;
-    const commit = await createCommit(deps.db, { sessionId: id, turn, message });
+    const commit = await createCommit(deps.db, { sessionId: id, turn, message }, req.tenant.id);
+    if (!commit) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
     if (session.prNumber) {
       await deps.enqueuePublish({ sessionId: id, turn, openPullRequest: false }).catch(() => {});
-      await setPublishState(deps.db, id, 'queued');
+      await setPublishState(deps.db, id, 'queued', req.tenant.id);
     }
     res.status(201).json({ commit });
   });
 
   app.post('/sessions/:id/publish', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
-    const session = await getSession(deps.db, id);
+    const session = await getSession(deps.db, id, req.tenant.id);
     if (!session) {
       res.status(404).json({ error: 'not_found' });
       return;
@@ -336,18 +376,19 @@ export function createApp(deps: AppDeps): Express {
       res.status(503).json({ error: 'queue_unavailable' });
       return;
     }
-    await setPublishState(deps.db, id, 'queued');
+    await setPublishState(deps.db, id, 'queued', req.tenant.id);
     res.status(202).json({ session: { ...session, publishState: 'queued' } });
   });
 
   app.post('/approvals/:id', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
     const { decision } = decisionBody.parse(req.body);
-    const result = await decideAndResume(
+    const result = await decideAndResumeForTenant(
       deps.db,
       id,
       decision === 'deny' ? 'denied' : 'allowed',
       decision === 'allow_turn',
+      req.tenant.id,
     );
     if (result) {
       const { approval, run } = result;
@@ -360,7 +401,7 @@ export function createApp(deps: AppDeps): Express {
       res.json({ approval });
       return;
     }
-    const existing = await getApproval(deps.db, id);
+    const existing = await getApproval(deps.db, id, req.tenant.id);
     res
       .status(existing ? 409 : 404)
       .json(
@@ -371,14 +412,18 @@ export function createApp(deps: AppDeps): Express {
   app.post('/sessions/:id/messages', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
     const { message, mode: asked } = sendMessageBody.parse(req.body);
-    const session = await getSession(deps.db, id);
-    const codex = session?.config.engine === 'codex';
+    const session = await getSession(deps.db, id, req.tenant.id);
+    if (!session) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    const codex = session.config.engine === 'codex';
     const mode = asked ?? (codex ? 'auto' : undefined);
     if (codex && mode && APPROVAL_MODES.has(mode)) {
       res.status(400).json(codexRefusal);
       return;
     }
-    const result = await addTurn(deps.db, id, message, mode, carrier());
+    const result = await addTurn(deps.db, id, message, mode, carrier(), req.tenant.id);
     if (!result.ok) {
       res
         .status(result.reason === 'busy' ? 409 : 404)

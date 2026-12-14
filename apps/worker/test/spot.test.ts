@@ -9,7 +9,10 @@ afterEach(() => {
 });
 
 function spot() {
-  const worker = { pause: vi.fn().mockResolvedValue(undefined) };
+  const worker = {
+    pause: vi.fn().mockResolvedValue(undefined),
+    resume: vi.fn().mockResolvedValue(undefined),
+  };
   const evacuate = new AbortController();
   const abort = vi.spyOn(evacuate, 'abort');
   const fetch = vi.fn<typeof globalThis.fetch>();
@@ -55,7 +58,7 @@ describe('Spot interruption polling', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('unreachable'));
     expect(abort).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(worker.pause).toHaveBeenCalledWith(true);
+    expect(worker.pause).toHaveBeenCalledWith();
     expect(worker.pause).toHaveBeenCalledBefore(abort);
     expect(abort).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledTimes(3);

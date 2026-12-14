@@ -2,9 +2,11 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import {
   appendRunEvents,
+  createApiKey,
+  DEFAULT_TENANT_ID,
   claimRun,
   completeRun,
-  getRun,
+  getRunForTenant,
   getSession,
   recordPullRequest,
 } from '@pullo/db';
@@ -18,6 +20,7 @@ import { fakeLive } from './fake-live.ts';
 let db: TestDb;
 let server: Server;
 let base: string;
+let authorization: string;
 let queued: string[];
 let published: PublishJobData[];
 let queueDown: boolean;
@@ -25,6 +28,7 @@ let checks: Record<string, boolean>;
 
 beforeAll(async () => {
   db = await testDb();
+  authorization = `Bearer ${await createApiKey(db, DEFAULT_TENANT_ID)}`;
   const app = createApp({
     db,
     enqueue: (runId) => {
@@ -82,7 +86,7 @@ const idsOf = (body: Body) => body.runs!.map((r) => r.id);
 async function api(path: string, init: RequestInit = {}) {
   const res = await fetch(base + path, {
     ...init,
-    headers: { 'content-type': 'application/json', ...init.headers },
+    headers: { authorization, 'content-type': 'application/json', ...init.headers },
   });
   return { status: res.status, headers: res.headers, body: (await res.json()) as Body };
 }
@@ -134,7 +138,9 @@ describe('POST /runs', () => {
     const res = await post('/runs', valid);
     expect(res.status).toBe(503);
     expect(res.body.error).toBe('queue_unavailable');
-    expect((await getRun(db, runOf(res.body).id))?.status).toBe('queued');
+    expect((await getRunForTenant(db, runOf(res.body).id, DEFAULT_TENANT_ID))?.status).toBe(
+      'queued',
+    );
   });
 });
 
@@ -288,7 +294,7 @@ describe('sessions', () => {
     queueDown = true;
     const res = await post('/sessions', start);
     expect(res.status).toBe(503);
-    expect((await getRun(db, res.body.run!.id))?.status).toBe('queued');
+    expect((await getRunForTenant(db, res.body.run!.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
   });
 });
 
@@ -359,9 +365,9 @@ describe('commits', () => {
 
     const saved = await post(`/sessions/${id}/commits`, { message: '  Add isBlank to strings  ' });
     expect(saved.status).toBe(201);
-    expect((await getSession(db, id))?.commits.map((c) => [c.turn, c.message])).toEqual([
-      [1, 'Add isBlank to strings'],
-    ]);
+    expect(
+      (await getSession(db, id, DEFAULT_TENANT_ID))?.commits.map((c) => [c.turn, c.message]),
+    ).toEqual([[1, 'Add isBlank to strings']]);
     expect(published).toEqual([]);
 
     const again = await post(`/sessions/${id}/commits/draft`, {});

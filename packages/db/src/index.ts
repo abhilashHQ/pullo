@@ -1,13 +1,33 @@
 export type * from './types.ts';
 export { createDb } from './client.ts';
 export { MIGRATIONS_DIR } from './migrate.ts';
-export { runEvents, runEventType, runs, runStatus, schema, sessions } from './schema.ts';
+export {
+  DEFAULT_TENANT_ID,
+  runEvents,
+  runEventType,
+  runs,
+  runStatus,
+  schema,
+  sessions,
+} from './schema.ts';
+export {
+  bindInstallation,
+  createApiKey,
+  createTenant,
+  ensureDefaultKey,
+  installationIds,
+  listTenants,
+  tenantByName,
+  tenantForKey,
+} from './tenants.ts';
 export {
   addTurn,
   commitRefusal,
   createCommit,
   createSession,
+  createDefaultTenantSession,
   getSession,
+  getSessionGlobal,
   lastCommittedDiff,
   latestWork,
   listSessions,
@@ -25,7 +45,8 @@ export { appendRunEvents, listRunEvents } from './events.ts';
 export { getSettings, saveSettings } from './settings.ts';
 export {
   createApproval,
-  decideAndResume,
+  decideAndResume as decideAndResumeForTenant,
+  decideAndResumeGlobal,
   findApproval,
   getApproval,
   pendingApproval,
@@ -39,9 +60,11 @@ export {
   createRun,
   DEFAULT_LEASE_MS,
   expiredWaits,
-  getRun,
+  getRun as getRunForTenant,
+  getRunGlobal,
   heartbeat,
-  listRuns,
+  listRuns as listRunsForTenant,
+  listRunsGlobal,
   MAX_LOST_ATTEMPTS,
   recordProgress,
   recordTestCommand,
@@ -49,3 +72,5 @@ export {
   staleRuns,
   suspendRun,
 } from './runs.ts';
+
+export { claimNext, notifyRunsReady, RUNS_CHANNEL } from './claim.ts';

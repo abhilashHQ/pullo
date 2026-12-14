@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MIGRATIONS_DIR } from '../src/migrate.ts';
-import { runs } from '../src/schema.ts';
+import { DEFAULT_TENANT_ID, runs } from '../src/schema.ts';
 import { reset, testDb, type TestDb } from '../src/testing.ts';
 
 let db: TestDb;
@@ -22,6 +22,7 @@ beforeEach(async () => {
 });
 
 const newRun = {
+  tenantId: DEFAULT_TENANT_ID,
   repoUrl: 'https://github.com/abhilashHQ/pullo-fixture',
   task: 'make the failing test pass',
   testCommand: 'npm test',
@@ -56,7 +57,7 @@ describe('runs table', () => {
   it('rejects unknown statuses at the database level', async () => {
     const message = await pgError(
       db.execute(
-        sql`insert into runs (repo_url, task, test_command, status) values ('r', 't', 'c', 'bogus')`,
+        sql`insert into runs (tenant_id, repo_url, task, test_command, status) values (${DEFAULT_TENANT_ID}, 'r', 't', 'c', 'bogus')`,
       ),
     );
     expect(message).toMatch(/invalid input value for enum run_status/);
@@ -64,7 +65,9 @@ describe('runs table', () => {
 
   it('requires the task fields', async () => {
     const message = await pgError(
-      db.execute(sql`insert into runs (repo_url, test_command) values ('r', 'c')`),
+      db.execute(
+        sql`insert into runs (tenant_id, repo_url, test_command) values (${DEFAULT_TENANT_ID}, 'r', 'c')`,
+      ),
     );
     expect(message).toMatch(/null value in column "task"/);
   });
