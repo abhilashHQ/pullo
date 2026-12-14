@@ -10,7 +10,13 @@
  * sees its jobs. Needs the pullo-sandbox image and Redis on REDIS_URL.
  */
 import { parseArgs } from 'node:util';
-import { createDb, createDefaultTenantSession, getRunGlobal, readJournal, type Run } from '@pullo/db';
+import {
+  createDb,
+  createDefaultTenantSession,
+  getRunGlobal,
+  readJournal,
+  type Run,
+} from '@pullo/db';
 import {
   fixScript,
   logger,

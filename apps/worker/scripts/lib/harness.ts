@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { DEFAULT_TENANT_ID } from '@pullo/db';
 import { createRedis } from '@pullo/queue';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -42,8 +43,11 @@ export function parseLoadOptions(argv: string[]) {
       'db-url': { type: 'string' },
       'repo-url': { type: 'string' },
       slots: { type: 'string' },
+      policy: { type: 'string' },
     },
   });
+  const policy = (['fifo', 'sfq'] as const).find((p) => p === args.policy);
+  if (args.policy !== undefined && !policy) throw new Error('--policy must be fifo or sfq');
   if (args.tenants !== undefined && args.rates !== undefined)
     throw new Error('--tenants and --rates are mutually exclusive');
   const seed = Number(args.seed);
@@ -80,6 +84,7 @@ export function parseLoadOptions(argv: string[]) {
     stepMs: Number(args['step-s']) * 1000,
     drainMs: Number(args['drain-s']) * 1000,
     out: args.out,
+    policy,
   };
   if (args['api-url'] !== undefined) {
     if (args['latency-ms'] !== undefined || args.reads !== undefined)
@@ -193,7 +198,14 @@ export async function prepareBench(opts: {
     env: { ...process.env, DATABASE_URL_UNPOOLED: dbUrl },
     stdio: 'inherit',
   });
-  psql('truncate sessions, runs, settings cascade', opts.name);
+  psql(
+    `truncate sessions, runs, settings, api_keys, tenant_installations, attempt_service cascade;
+     delete from tenant_sched where tenant_id <> '${DEFAULT_TENANT_ID}';
+     delete from tenants where id <> '${DEFAULT_TENANT_ID}';
+     update tenant_sched set vtime = 0, service_seconds = 0;
+     update sched_floor set vtime = 0`,
+    opts.name,
+  );
 
   const redisUrl = Object.assign(new URL(process.env.REDIS_URL ?? 'redis://localhost:6379'), {
     pathname: `/${opts.redisDb}`,

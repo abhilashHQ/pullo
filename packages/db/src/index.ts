@@ -73,5 +73,5 @@ export {
   suspendRun,
 } from './runs.ts';
 
-export { claimNext, notifyRunsReady, RUNS_CHANNEL } from './claim.ts';
+export { claimNext, notifyRunsReady, RUNS_CHANNEL, type ClaimTiming } from './claim.ts';
 export { QuotaExceededError, tenantServiceGlobal } from './scheduling.ts';

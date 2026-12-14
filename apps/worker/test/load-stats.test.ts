@@ -25,6 +25,8 @@ vi.mock('node:fs/promises', () => ({ writeFile: vi.fn() }));
 vi.mock('@pullo/db', () => ({
   createDb: vi.fn(() => ({ db: {}, pool: { query: progressQuery, end: vi.fn() } })),
   getRunGlobal: vi.fn(() => ({ id: 'turn', status: 'succeeded', createdAt: new Date() })),
+  createApiKey: vi.fn(() => Promise.resolve('pk_test')),
+  DEFAULT_TENANT_ID: 'default',
 }));
 vi.mock(import('../scripts/lib/harness.ts'), async (original) => ({
   ...(await original()),

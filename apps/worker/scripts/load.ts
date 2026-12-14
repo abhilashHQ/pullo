@@ -11,11 +11,24 @@
  * Local runs use database pullo_load in the bench Postgres (5433) and Redis db 6.
  * For an existing fleet pass --api-url URL --db-url URL --slots N [--repo-url URL].
  * The hosts set the model. External reports default to ./load.json.
+ *
+ * Noisy neighbour: --tenants A:0.6@0-1000,B:0.1@60-1000 [--seed N] [--duration-s 1000]
+ * [--policy fifo|sfq] replays the same seeded arrivals for each tenant on its own API key and
+ * reports per-tenant queue wait at the end of the window, counting unstarted turns as censored.
  */
-import { writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { cpus, totalmem, type } from 'node:os';
 import { join } from 'node:path';
-import { createDb, getRunGlobal, type Run } from '@pullo/db';
+import {
+  createApiKey,
+  createDb,
+  createTenant,
+  DEFAULT_TENANT_ID,
+  getRunGlobal,
+  tenantByName,
+  type Db,
+  type Run,
+} from '@pullo/db';
 import {
   fixScript,
   logger,
@@ -29,8 +42,11 @@ import {
 } from './lib/harness.ts';
 import {
   formatProgress,
+  percentile,
   poissonArrivals,
   summarize,
+  summarizeTenants,
+  tenantArrivals,
   TERMINAL,
   type StatusCount,
   type StepSummary,
@@ -47,7 +63,13 @@ async function startLocal(args: Extract<ReturnType<typeof parseLoadOptions>, { m
   const api = await spawnApi(bench, args.port);
   const procs: Proc[] = [api];
   for (let i = 1; i <= workers; i++) {
-    procs.push(spawnWorker(bench, `load-w${i}`, { concurrency, latencyMs }));
+    procs.push(
+      spawnWorker(bench, `load-w${i}`, {
+        concurrency,
+        latencyMs,
+        ...(args.policy ? { policy: args.policy } : {}),
+      }),
+    );
   }
   await sleep(3000);
   return { ...args, apiUrl: api.url, dbUrl: bench.dbUrl, repoUrl: bench.repoUrl, bench, procs };
@@ -58,6 +80,13 @@ export async function runLoad(argv: string[]) {
   const target = args.mode === 'external' ? args : await startLocal(args);
   const { rates, stepMs, slots } = target;
   const { db, pool } = createDb(target.dbUrl);
+  if (target.tenants) {
+    await runTenantLoad(target, db);
+    if (target.mode === 'local') await stopLocal(target.procs);
+    await pool.end();
+    return;
+  }
+  const auth = { authorization: `Bearer ${await createApiKey(db, DEFAULT_TENANT_ID, 'load')}` };
 
   const byStep: string[][] = rates.map(() => []);
   const failedPosts: number[] = rates.map(() => 0);
@@ -98,7 +127,7 @@ export async function runLoad(argv: string[]) {
         inflight.push(
           fetch(`${target.apiUrl}/sessions`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: { 'content-type': 'application/json', ...auth },
             body: JSON.stringify({
               repoUrl: target.repoUrl,
               message: 'Make the tests pass.',
@@ -156,11 +185,7 @@ export async function runLoad(argv: string[]) {
     failedPosts: failedPosts[i]!,
   }));
 
-  if (target.mode === 'local') {
-    for (const p of target.procs) p.child.kill('SIGTERM');
-    await sleep(3000);
-    removeSandboxes((owner) => owner.startsWith('load-'));
-  }
+  if (target.mode === 'local') await stopLocal(target.procs);
 
   const report = {
     at: new Date().toISOString(),
@@ -202,6 +227,158 @@ export async function runLoad(argv: string[]) {
   await writeFile(out, JSON.stringify(report, null, 2));
   log(`report: ${out}`);
   await pool.end();
+}
+
+async function stopLocal(procs: Proc[]) {
+  for (const p of procs) p.child.kill('SIGTERM');
+  await sleep(3000);
+  removeSandboxes((owner) => owner.startsWith('load-'));
+}
+
+async function keyFor(db: Db, tenant: string) {
+  const found = await tenantByName(db, tenant);
+  const id = found?.id ?? (await createTenant(db, { name: tenant })).id;
+  return createApiKey(db, id, 'load');
+}
+
+/** Claim latency from the workers' `claim <outcome> total=..ms lock=..ms` lines. */
+async function claimLatency(logs: string) {
+  const out: Record<
+    string,
+    { n: number; p50: number; p99: number; lockP50: number; lockP99: number }
+  > = {};
+  const seen: Record<string, { total: number[]; lock: number[] }> = {};
+  for (const file of (await readdir(logs)).filter((f) => f.startsWith('load-w'))) {
+    for (const m of (await readFile(join(logs, file), 'utf8')).matchAll(
+      /claim (claimed|empty) total=([\d.]+)ms lock=([\d.]+)ms/g,
+    )) {
+      const bucket = (seen[m[1]!] ??= { total: [], lock: [] });
+      bucket.total.push(Number(m[2]));
+      bucket.lock.push(Number(m[3]));
+    }
+  }
+  for (const [outcome, { total, lock }] of Object.entries(seen)) {
+    out[outcome] = {
+      n: total.length,
+      p50: percentile(total, 50),
+      p99: percentile(total, 99),
+      lockP50: percentile(lock, 50),
+      lockP99: percentile(lock, 99),
+    };
+  }
+  return out;
+}
+
+type Target =
+  | Awaited<ReturnType<typeof startLocal>>
+  | Extract<ReturnType<typeof parseLoadOptions>, { mode: 'external' }>;
+
+async function runTenantLoad(target: Target, db: Db) {
+  const specs = target.tenants!;
+  const keys = new Map<string, string>();
+  for (const { tenant } of specs) keys.set(tenant, await keyFor(db, tenant));
+  const arrivals = tenantArrivals(specs, target.seed);
+  log(
+    `tenants ${specs.map((s) => `${s.tenant}@${s.rate}/s`).join(', ')}, seed ${target.seed}, ` +
+      `policy ${target.policy ?? 'worker default'}, ${arrivals.length} turns over ${target.durationMs / 1000}s`,
+  );
+  const submitted: { id: string; tenant: string }[] = [];
+  const failed: Record<string, Record<string, number>> = {};
+  const inflight: Promise<void>[] = [];
+  const start = Date.now();
+  for (const { atMs, tenant } of arrivals) {
+    const wait = start + atMs - Date.now();
+    if (wait > 0) await sleep(wait);
+    inflight.push(
+      fetch(`${target.apiUrl}/sessions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${keys.get(tenant)}`,
+        },
+        body: JSON.stringify({
+          repoUrl: target.repoUrl,
+          message: 'Make the tests pass.',
+          testCommand: 'node --test',
+          mode: 'auto',
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(String(res.status));
+          const { run } = (await res.json()) as { run: { id: string } };
+          submitted.push({ id: run.id, tenant });
+        })
+        .catch((err: unknown) => {
+          const reason = err instanceof Error ? err.message : String(err);
+          (failed[tenant] ??= {})[reason] = (failed[tenant][reason] ?? 0) + 1;
+        }),
+    );
+  }
+  const rest = start + target.durationMs - Date.now();
+  if (rest > 0) await sleep(rest);
+  await Promise.all(inflight);
+
+  const runs = await Promise.all(submitted.map(({ id }) => getRunGlobal(db, id)));
+  const rel = (d: Date | null) => (d ? d.getTime() - start : null);
+  const samples: TurnSample[] = runs
+    .map((r, i) => ({ r, tenant: submitted[i]!.tenant }))
+    .filter((x): x is { r: Run; tenant: string } => !!x.r)
+    .map(({ r, tenant }) => ({
+      tenant,
+      createdAt: r.createdAt.getTime() - start,
+      startedAt: rel(r.startedAt),
+      finishedAt: rel(r.finishedAt),
+      status: r.status,
+      phases: Object.fromEntries((r.timings ?? []).map((t) => [t.phase, t.ms])),
+    }));
+  const summary = summarizeTenants(samples, { endMs: target.durationMs, slots: target.slots });
+  const claims = target.mode === 'local' ? await claimLatency(join(target.bench.work, 'logs')) : {};
+
+  const f = (x: number) => (Number.isFinite(x) ? x.toFixed(1) : '-');
+  console.log(
+    '\n| tenant | offered | started | finished | censored | wait p50 | wait p95 | wait p99 | censored p95 | thru/s |',
+  );
+  console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  for (const [tenant, t] of Object.entries(summary.tenants)) {
+    console.log(
+      `| ${tenant} | ${t.offered} | ${t.started} | ${t.finished} | ${t.censored} | ${f(t.queueWait.p50)} | ${f(t.queueWait.p95)} | ${f(t.queueWait.p99)} | ${f(t.censoredWaitP95)} | ${t.throughput.toFixed(3)} |`,
+    );
+  }
+  console.log(`utilization ${summary.utilization.toFixed(2)}`);
+  for (const [outcome, c] of Object.entries(claims)) {
+    console.log(
+      `claim ${outcome}: n=${c.n} p50=${f(c.p50)}ms p99=${f(c.p99)}ms lock p50=${f(c.lockP50)}ms p99=${f(c.lockP99)}ms`,
+    );
+  }
+
+  const report = {
+    at: new Date().toISOString(),
+    mode: 'tenants',
+    policy: target.policy ?? null,
+    seed: target.seed,
+    durationS: target.durationMs / 1000,
+    slots: target.slots,
+    tenants: specs,
+    ...(target.mode === 'local'
+      ? {
+          setup: {
+            workers: target.workers,
+            concurrency: target.concurrency,
+            modelLatencyMs: target.latencyMs,
+            modelCallsPerTurn: target.bench.steps.llm,
+          },
+        }
+      : { apiUrl: target.apiUrl }),
+    summary,
+    failedPosts: failed,
+    claims,
+    samples,
+  };
+  const out =
+    target.out ??
+    (target.mode === 'local' ? join(target.bench.work, 'tenants.json') : 'tenants.json');
+  await writeFile(out, JSON.stringify(report, null, 2));
+  log(`report: ${out}`);
 }
 
 if (import.meta.main) {

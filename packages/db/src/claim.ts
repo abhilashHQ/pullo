@@ -71,14 +71,24 @@ async function selectNext(tx: Db, policy: Policy) {
   return { run, weight: tenant.weight };
 }
 
+/** Milliseconds spent in one claimNext call, and how much of it was waiting for the claim lock. */
+export type ClaimTiming = { outcome: 'claimed' | 'empty'; totalMs: number; lockWaitMs: number };
+
 export async function claimNext(
   db: Db,
   workerId: string,
-  { leaseMs = DEFAULT_LEASE_MS, policy = 'fifo' }: { leaseMs?: number; policy?: Policy } = {},
+  {
+    leaseMs = DEFAULT_LEASE_MS,
+    policy = 'fifo',
+    onTiming,
+  }: { leaseMs?: number; policy?: Policy; onTiming?: (timing: ClaimTiming) => void } = {},
 ): Promise<{ run: Run; attempt: number; lostAttempts: number } | undefined> {
-  return db.transaction(async (tx) => {
+  const started = performance.now();
+  let lockWaitMs = 0;
+  const result = await db.transaction(async (tx) => {
     // A separate statement gives the selection a fresh snapshot after waiting for the lock.
     await tx.execute(sql`select pg_advisory_xact_lock(482191052137::bigint)`);
+    lockWaitMs = performance.now() - started;
     const estimate = await estimateSeconds(tx);
     for (let tries = 0; tries < 3; tries++) {
       const selected = await selectNext(tx, policy);
@@ -107,4 +117,10 @@ export async function claimNext(
     }
     return undefined;
   });
+  onTiming?.({
+    outcome: result ? 'claimed' : 'empty',
+    totalMs: performance.now() - started,
+    lockWaitMs,
+  });
+  return result;
 }

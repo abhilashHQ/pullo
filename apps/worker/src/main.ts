@@ -15,7 +15,7 @@ import {
   workerAlive,
 } from '@pullo/queue';
 import { reapSandboxes } from '@pullo/sandbox';
-import { gauge, startTelemetry } from '@pullo/telemetry';
+import { gauge, meters, startTelemetry } from '@pullo/telemetry';
 import { Worker } from 'bullmq';
 import { createClaimLoop } from './claim-loop.ts';
 import { loadEnv } from './env.ts';
@@ -100,7 +100,16 @@ const janitorTimer = setInterval(() => void janitor(), env.JANITOR_INTERVAL_MS);
 const evacuation = new AbortController();
 const loop = createClaimLoop({
   slots: env.WORKER_CONCURRENCY,
-  claim: () => claimNext(db, env.WORKER_ID, { leaseMs: env.LEASE_MS, policy: env.SCHED_POLICY }),
+  claim: () =>
+    claimNext(db, env.WORKER_ID, {
+      leaseMs: env.LEASE_MS,
+      policy: env.SCHED_POLICY,
+      onTiming: ({ outcome, totalMs, lockWaitMs }) => {
+        meters().claimDuration.record(totalMs / 1000, { outcome });
+        meters().claimLockWait.record(lockWaitMs / 1000, { outcome });
+        console.log(`claim ${outcome} total=${totalMs.toFixed(1)}ms lock=${lockWaitMs.toFixed(1)}ms`);
+      },
+    }),
   run: runClaimed,
   onLateClaim: ({ run, attempt }) => abandonRun(db, run.id, attempt),
   signal: evacuation.signal,
