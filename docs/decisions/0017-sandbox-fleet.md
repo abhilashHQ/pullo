@@ -127,7 +127,33 @@ experiment (`infra/aws/fis.tf`) sent one busy host the real two-minute notice.
 - 06:41:15 EC2 terminated the host on schedule.
 - 140 of 140 turns succeeded; wait p95 20.1 s, turn p95 33.3 s.
 
-Still to measure: first-turn latency cold vs with a warm spare.
+The fleet also took one real spot reclaim during the runc run: AWS terminated a c7i.large at
+06:03:19 with `instance-terminated-no-capacity`. Its two running turns evacuated the same way and
+succeeded on attempt 2.
+
+Drain on scale-in: across 515 runs that day and dozens of controller scale-ins under load, no
+turn was cut off. The only retries were the three spot evacuations, all of which succeeded; the
+only failures were 34 clone errors from a bake bug (the fixture repo owned by root), fixed in the
+bake.
+
+Scale-in was flapping. The group's activity history shows hosts launched and drained 30 to 90 s
+later, for example one up at 06:14:17 and gone at 06:14:48. The controller sized from the instant
+queued + running count, which swings with every Poisson burst, and drained as soon as it dipped.
+Fixed: scale-out stays immediate, draining only goes below the highest need of the last
+`FLEET_SCALE_IN_DELAY_S` (300 s). A side effect is that the fleet now empties about 5 minutes
+after need reaches zero, close to the 10 minutes this ADR planned.
+
+First turn after a quiet spell, one turn each through the control box API:
+
+| fleet               | wait   | turn   |
+| ------------------- | ------ | ------ |
+| cold, zero hosts    | 35.8 s | 48.7 s |
+| one warm spare host | 0.0 s  | 12.6 s |
+
+A spare saves about 36 s on the first turn, for about $0.04 an hour on spot while it is held. It
+stays off by default (`FLEET_WARM_SPARE=0`); with no traffic most of the day, paying for an idle
+host to save half a minute on the first turn is the wrong trade at this scale. One sample each,
+so it says how big the gap is, not its spread.
 
 ## Alternatives considered
 
