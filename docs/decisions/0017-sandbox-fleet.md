@@ -1,6 +1,6 @@
 # 0017. Sandbox fleet: spot hosts, a queue-driven autoscaler and gVisor
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 
 ## Context
@@ -141,7 +141,10 @@ later, for example one up at 06:14:17 and gone at 06:14:48. The controller sized
 queued + running count, which swings with every Poisson burst, and drained as soon as it dipped.
 Fixed: scale-out stays immediate, draining only goes below the highest need of the last
 `FLEET_SCALE_IN_DELAY_S` (300 s). A side effect is that the fleet now empties about 5 minutes
-after need reaches zero, close to the 10 minutes this ADR planned.
+after need reaches zero, close to the 10 minutes this ADR planned. Rerun of the drill's profile
+(0.2/s for 600 s from zero hosts, no FIS) with the fix: 3 launches and no terminations during the
+load, against 7 launches and 4 terminations in the same window before; 106 of 106 turns
+succeeded. Its wait p95 of 41.1 s is the cold start of the first turns while the hosts booted.
 
 First turn after a quiet spell, one turn each through the control box API:
 
