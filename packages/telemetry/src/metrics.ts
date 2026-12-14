@@ -37,10 +37,7 @@ function create() {
     toolDuration: seconds('pullo.tool.duration', 'One tool call in the sandbox'),
     journalAppend: seconds('pullo.journal.append', 'Diffing the workspace and appending a step'),
     approvalWait: seconds('pullo.approval.wait', 'From asking for approval to the decision'),
-    claimDuration: seconds(
-      'pullo.claim.duration',
-      'One claimNext call. outcome: claimed, empty',
-    ),
+    claimDuration: seconds('pullo.claim.duration', 'One claimNext call. outcome: claimed, empty'),
     claimLockWait: seconds('pullo.claim.lock_wait', 'Waiting for the global claim lock'),
     runsFinished: count('pullo.run.finished', 'Turns that reached a final status', '{run}'),
     evacuations: count('pullo.worker.evacuations', 'Runs released on Spot interruption', '{run}'),

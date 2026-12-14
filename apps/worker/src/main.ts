@@ -107,7 +107,9 @@ const loop = createClaimLoop({
       onTiming: ({ outcome, totalMs, lockWaitMs }) => {
         meters().claimDuration.record(totalMs / 1000, { outcome });
         meters().claimLockWait.record(lockWaitMs / 1000, { outcome });
-        console.log(`claim ${outcome} total=${totalMs.toFixed(1)}ms lock=${lockWaitMs.toFixed(1)}ms`);
+        console.log(
+          `claim ${outcome} total=${totalMs.toFixed(1)}ms lock=${lockWaitMs.toFixed(1)}ms`,
+        );
       },
     }),
   run: runClaimed,

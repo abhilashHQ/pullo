@@ -154,7 +154,7 @@ nano .env
 | `SANDBOX_IMAGE`                         | `ghcr.io/abhilash2429/pullo-sandbox:latest`              |
 | `DOCKER_GID`                            | from `bootstrap.sh`                                      |
 | `PULLO_PASSWORD_HASH`, `SESSION_SECRET` | from above                                               |
-| `DEFAULT_TENANT_API_KEY`                | generated above, shared only by the API and web server    |
+| `DEFAULT_TENANT_API_KEY`                | generated above, shared only by the API and web server   |
 | `DATABASE_URL`                          | Neon's pooled connection string                          |
 | `LLM_PROVIDER`, `LLM_MODEL`, a key      | the default model and its API key                        |
 | `GITHUB_APP_ID`                         | the GitHub App's id (empty disables publishing)          |
