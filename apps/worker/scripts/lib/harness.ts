@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { createRedis } from '@pullo/queue';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -20,6 +21,69 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const logger = (tag: string) => (line: string) =>
   console.log(`[${tag} ${new Date().toISOString().slice(11, 23)}] ${line}`);
 const docker = (...a: string[]) => execFileSync('docker', a, { encoding: 'utf8' });
+
+export function parseLoadOptions(argv: string[]) {
+  const { values: args } = parseArgs({
+    args: argv,
+    options: {
+      rates: { type: 'string', default: '0.05,0.1,0.2,0.3' },
+      'step-s': { type: 'string', default: '120' },
+      workers: { type: 'string', default: '2' },
+      concurrency: { type: 'string', default: '2' },
+      'latency-ms': { type: 'string' },
+      reads: { type: 'string' },
+      'drain-s': { type: 'string', default: '600' },
+      port: { type: 'string', default: '3099' },
+      out: { type: 'string' },
+      'api-url': { type: 'string' },
+      'db-url': { type: 'string' },
+      'repo-url': { type: 'string' },
+      slots: { type: 'string' },
+    },
+  });
+  const common = {
+    rates: args.rates.split(',').map(Number),
+    stepMs: Number(args['step-s']) * 1000,
+    drainMs: Number(args['drain-s']) * 1000,
+    out: args.out,
+  };
+  if (args['api-url'] !== undefined) {
+    if (args['latency-ms'] !== undefined || args.reads !== undefined)
+      throw new Error(
+        '--latency-ms and --reads cannot be used with --api-url. The hosts set the model.',
+      );
+    const apiUrl = args['api-url'].trim().replace(/\/+$/, '');
+    if (!URL.canParse(apiUrl) || !/^https?:\/\//i.test(apiUrl))
+      throw new Error('--api-url must be an HTTP or HTTPS URL');
+    const dbUrl = args['db-url'];
+    if (!dbUrl?.trim()) throw new Error('--db-url is required with --api-url');
+    const slots = Number(args.slots);
+    if (!Number.isSafeInteger(slots) || slots < 1)
+      throw new Error('--slots is required with --api-url and must be a positive integer');
+    return {
+      ...common,
+      mode: 'external' as const,
+      apiUrl,
+      dbUrl,
+      repoUrl: args['repo-url'] ?? 'file:///srv/pullo/fixture.git',
+      slots,
+    };
+  }
+  if (args['db-url'] !== undefined || args['repo-url'] !== undefined || args.slots !== undefined)
+    throw new Error('--db-url, --repo-url and --slots require --api-url');
+  const workers = Number(args.workers);
+  const concurrency = Number(args.concurrency);
+  return {
+    ...common,
+    mode: 'local' as const,
+    workers,
+    concurrency,
+    slots: workers * concurrency,
+    latencyMs: Number(args['latency-ms'] ?? 1500),
+    reads: Number(args.reads ?? 2),
+    port: Number(args.port),
+  };
+}
 
 const call = (id: string, name: string, input: unknown) => ({
   content: [{ type: 'tool_call', id, name, input }],

@@ -5,6 +5,11 @@ describe('containerSpec', () => {
   const spec = containerSpec({ image: 'img' });
   const host = spec.HostConfig!;
 
+  it('leaves the runtime to Docker unless one is requested', () => {
+    expect(host).not.toHaveProperty('Runtime');
+    expect(containerSpec({ image: 'img', runtime: 'runsc' }).HostConfig?.Runtime).toBe('runsc');
+  });
+
   it('locks the container down', () => {
     expect(spec.User).toBe('1000:1000');
     expect(host.NetworkMode).toBe('none');

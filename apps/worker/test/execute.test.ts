@@ -1,6 +1,8 @@
 import { claimRun, createSession, getRun, readJournal } from '@pullo/db';
+import * as runs from '@pullo/db';
 import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
+import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeRun } from '../src/execute.ts';
 
@@ -26,6 +28,39 @@ async function chat() {
 }
 
 describe('executeRun', () => {
+  it('releases the lease during an interrupted model call without completing the run', async () => {
+    const { run, deps, llm } = await chat();
+    const complete = vi.spyOn(runs, 'completeRun');
+    const evacuate = new AbortController();
+    const telemetry = memoryTelemetry();
+    let stopped = false;
+    let releasedDuringCall = false;
+    vi.spyOn(llm, 'complete').mockImplementationOnce(async ({ signal }) => {
+      evacuate.abort();
+      stopped = signal?.aborted === true;
+      releasedDuringCall = (await getRun(db, run.id))?.heartbeatAt === null;
+      throw new Error('interrupted');
+    });
+    try {
+      expect(await executeRun({ ...deps, evacuate: evacuate.signal }, run.id)).toEqual({
+        kind: 'abandoned',
+        cause: 'evacuated',
+      });
+      expect(stopped).toBe(true);
+      expect(releasedDuringCall).toBe(true);
+      expect(complete).not.toHaveBeenCalled();
+      expect(await getRun(db, run.id)).toMatchObject({
+        status: 'running',
+        heartbeatAt: null,
+        finishedAt: null,
+      });
+      expect(await telemetry.points('pullo.worker.evacuations')).toMatchObject([{ value: 1 }]);
+      expect(await claimRun(db, run.id, 'other')).toEqual({ attempt: 2, lostAttempts: 1 });
+    } finally {
+      await telemetry.shutdown();
+    }
+  });
+
   it('abandons a dropped journal write and replays the committed step on takeover', async () => {
     const { run, deps, llm } = await chat();
     const transaction = db.transaction.bind(db);
@@ -34,7 +69,7 @@ describe('executeRun', () => {
       throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
     });
 
-    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned' });
+    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
     expect(deps.log).toHaveBeenCalledWith(
       expect.stringContaining('infra error, abandoning attempt 1: read ECONNRESET'),
     );
@@ -66,7 +101,7 @@ describe('executeRun', () => {
       });
       return Promise.reject(error);
     });
-    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned' });
+    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
     const abandoned = await getRun(db, run.id);
     expect(abandoned?.status).toBe('running');
     expect(abandoned?.heartbeatAt).toBeInstanceOf(Date);

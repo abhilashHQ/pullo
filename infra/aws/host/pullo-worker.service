@@ -1,0 +1,21 @@
+[Unit]
+Description=pullo worker
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+ExecStartPre=-/usr/bin/docker rm -f pullo-worker
+ExecStart=/bin/sh -c 'exec /usr/bin/docker run --rm --name pullo-worker --network host \
+  --env-file /etc/pullo/worker.env \
+  --group-add "$(getent group docker | cut -d: -f3)" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /srv/pullo:/srv/pullo:ro \
+  -v pullo-installs:/var/lib/pullo/installs \
+  "$(cat /etc/pullo/worker-image)"'
+ExecStop=/usr/bin/docker stop -t 600 pullo-worker
+TimeoutStopSec=620
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

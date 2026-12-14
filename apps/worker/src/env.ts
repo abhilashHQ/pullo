@@ -7,6 +7,8 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   SANDBOX_IMAGE: z.string().min(1).default('pullo-sandbox:dev'),
+  SANDBOX_RUNTIME: z.enum(['runc', 'runsc']).optional(),
+  SPOT_INTERRUPTION_POLL: z.enum(['0', '1']).default('0'),
   WORKER_ID: z
     .string()
     .min(1)

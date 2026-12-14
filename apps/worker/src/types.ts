@@ -1,6 +1,7 @@
 import type { Db } from '@pullo/db';
 import type { LLMProvider, RetryOptions } from '@pullo/llm';
 import type { LiveMessage } from '@pullo/queue';
+import type { SandboxOptions } from '@pullo/sandbox';
 import type { CodexAuth } from './codex.ts';
 import type { Publisher } from './publish-session.ts';
 import type { InstallCache } from './install-cache.ts';
@@ -18,6 +19,8 @@ export type WorkerDeps = {
   db: Db;
   workerId: string;
   sandboxImage: string;
+  sandboxRuntime?: SandboxOptions['runtime'];
+  evacuate?: AbortSignal;
   createLLM: (config: RunConfig) => LLMProvider;
   allowFileRepos?: boolean;
   tokenBudget?: number;
@@ -40,5 +43,5 @@ export type RunOutcome =
   | { kind: 'skipped' }
   | { kind: 'completed'; status: 'succeeded' | 'failed' | 'error'; recorded: boolean }
   | { kind: 'fenced' }
-  | { kind: 'abandoned' }
+  | { kind: 'abandoned'; cause: 'infra' | 'evacuated' }
   | { kind: 'suspended' };

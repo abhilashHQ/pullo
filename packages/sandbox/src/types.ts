@@ -10,6 +10,7 @@ export type SandboxLimits = {
 
 export type SandboxOptions = {
   image: string;
+  runtime?: 'runc' | 'runsc';
   limits?: Partial<SandboxLimits>;
   labels?: Record<string, string>;
   owner?: string;

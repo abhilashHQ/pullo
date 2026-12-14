@@ -38,6 +38,7 @@ function create() {
     journalAppend: seconds('pullo.journal.append', 'Diffing the workspace and appending a step'),
     approvalWait: seconds('pullo.approval.wait', 'From asking for approval to the decision'),
     runsFinished: count('pullo.run.finished', 'Turns that reached a final status', '{run}'),
+    evacuations: count('pullo.worker.evacuations', 'Runs released on Spot interruption', '{run}'),
     takeovers: count(
       'pullo.run.takeovers',
       'Attempts that took a run over from a dead worker',

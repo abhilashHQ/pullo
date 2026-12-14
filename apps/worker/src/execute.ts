@@ -141,6 +141,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
   const log = (line: string) => deps.log?.(`run ${shortId(runId)} ${line}`);
   const usage = { steps: 0, ...emptyUsage() };
   const abort = new AbortController();
+  const runtime = deps.sandboxRuntime ? { runtime: deps.sandboxRuntime } : {};
   let fenced = false;
   let progress = Promise.resolve();
   let checkout: Checkout | undefined;
@@ -213,11 +214,34 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     });
   };
 
+  let journalWrite: Promise<boolean> | undefined;
+  const abandon = async (cause: 'infra' | 'evacuated', reason: string): Promise<RunOutcome> => {
+    deps.evacuate?.removeEventListener('abort', evacuate);
+    stopWatching();
+    text.close();
+    keepDiff = undefined;
+    log(reason);
+    // A journal append renews the lease, so release it after any pending write.
+    if (journalWrite) await journalWrite.catch(() => {});
+    await abandonRun(db, runId, attempt).catch(() => {});
+    return { kind: 'abandoned', cause };
+  };
+  let evacuation: Promise<RunOutcome> | undefined;
+  const evacuate = () => {
+    if (fenced || suspending) return;
+    lose();
+    meters().evacuations.add(1);
+    // Release the lease even if an in-flight clone or model call takes time to stop.
+    evacuation = abandon('evacuated', `spot interruption, abandoning attempt ${attempt}`);
+  };
+
   const finish = async (outcome: CompleteRunInput): Promise<RunOutcome> => {
     text.close();
     flushEvents();
     await progress;
+    if (evacuation) return evacuation;
     if (fenced) return { kind: 'fenced' };
+    deps.evacuate?.removeEventListener('abort', evacuate);
     log(`timings: ${describeTimings(timings)}`);
     const recorded = await completeRun(db, runId, attempt, {
       steps: usage.steps,
@@ -244,7 +268,10 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       }
       if (now.stdout !== (workspaceDiff ?? '')) diff = workspaceDiff = now.stdout;
     }
-    const appended = await appendJournal(db, runId, attempt, { seq: journalSeq, entry, diff });
+    deps.evacuate?.throwIfAborted();
+    journalWrite = appendJournal(db, runId, attempt, { seq: journalSeq, entry, diff });
+    const appended = await journalWrite;
+    journalWrite = undefined;
     meters().journalAppend.record((performance.now() - started) / 1000, {
       kind: entry.kind,
       diff: diff !== null,
@@ -256,10 +283,11 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     journalSeq++;
   };
   const beforeSuspend = async () => {
-    suspending = true;
     text.close();
     flushEvents();
     await progress;
+    deps.evacuate?.throwIfAborted();
+    suspending = true;
   };
   const suspended = (pending: { name: string } | undefined): RunOutcome => {
     log(`waiting for approval of ${pending?.name ?? 'a call'}, slot released`);
@@ -293,6 +321,9 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
   };
 
   try {
+    deps.evacuate?.addEventListener('abort', evacuate, { once: true });
+    if (deps.evacuate?.aborted) evacuate();
+    if (evacuation) return await evacuation;
     const journal = await readJournal(db, runId);
     const replay = journal.map((row) => row.entry as JournalEntry);
     const journaledDiff = journal.findLast((row) => row.diff !== null)?.diff ?? null;
@@ -331,6 +362,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     };
 
     const repoUrl = run.repoUrl;
+    deps.evacuate?.throwIfAborted();
     if (!repoUrl) {
       phase('agent');
       const result = await timed('agent', async () => {
@@ -349,6 +381,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
         const auth = codexAuth();
         sandbox = await createSandbox({
           image: deps.sandboxImage,
+          ...runtime,
           owner: workerId,
           labels: { 'pullo.run': runId },
           network: 'bridge',
@@ -410,6 +443,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     const boxFrom = (image: string, network = false) =>
       createSandbox({
         image,
+        ...runtime,
         owner: workerId,
         labels: { 'pullo.run': runId },
         onKilled: (reason) => onKilled.current(reason),
@@ -431,6 +465,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       checkout = await timed('clone', () =>
         cloneRepo(repoUrl, run.baseRef, { allowFileRepos, token }),
       );
+      deps.evacuate?.throwIfAborted();
       const { dir } = checkout;
       const baseId = deps.installCache ? await imageId(deps.sandboxImage) : null;
       const detect = () => depsAfter(dir, restore, baseId ? { repoUrl: repoUrl, baseId } : null);
@@ -511,6 +546,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       }
       env.depsPrint = await manifestPrint(box, REPO_ROOT).catch(() => 'unknown');
     }
+    deps.evacuate?.throwIfAborted();
     const box = sandbox;
     const { dir } = checkout;
     const { plan } = env;
@@ -623,6 +659,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       if (clean) {
         target = await timed('verifySandbox', async () => {
           checker = await boxFrom(clean);
+          abort.signal.throwIfAborted();
           await checker.putFiles(dir, REPO_ROOT);
           if (diff.stdout) {
             const applied = await checker.exec(['git', 'apply', '--whitespace=nowarn', '-'], {
@@ -688,19 +725,16 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       }),
     );
   } catch (err) {
+    if (evacuation) return await evacuation;
     if (err instanceof Fenced) return await finish({ status: 'error' });
     if (killed) return await finish(diskLimit(killed));
     if (isTransientInfra(err)) {
-      stopWatching();
-      text.close();
-      keepDiff = undefined;
       const message = err instanceof Error ? err.message : String(err);
-      log(`infra error, abandoning attempt ${attempt}: ${message}`);
-      await abandonRun(db, runId, attempt).catch(() => {});
-      return { kind: 'abandoned' };
+      return await abandon('infra', `infra error, abandoning attempt ${attempt}: ${message}`);
     }
     return await finish({ status: 'error', ...describeError(err) });
   } finally {
+    deps.evacuate?.removeEventListener('abort', evacuate);
     stopWatching();
     const kept =
       keepDiff !== undefined &&
