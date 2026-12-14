@@ -116,8 +116,18 @@ start 0.18 s vs 0.19 s.
   the 5 minute arrival window drained to 0, before the 10 minute idle mark. The idle mark only
   holds hosts when `warm_spare` is set.
 
-Still to measure: spot interruption under load (FIS), and first-turn latency cold vs with a warm
-spare.
+Spot interruption drill, 2026-12-14. Load at 0.2/s for 600 s on gVisor with 3 hosts busy; an FIS
+experiment (`infra/aws/fis.tf`) sent one busy host the real two-minute notice.
+
+- 06:38:40 experiment started; the notice reached the host's metadata about 35 s later.
+- 06:39:18 the worker saw it on its 5 s poll, stopped claiming and abandoned its running turn 80 ms
+  later, releasing the lease without waiting for the reconciler.
+- Another host took the turn over as attempt 2 and replayed its journal (13 entries). It
+  succeeded in 19.7 s end to end against a 12.6 s median, so the interruption cost it about 7 s.
+- 06:41:15 EC2 terminated the host on schedule.
+- 140 of 140 turns succeeded; wait p95 20.1 s, turn p95 33.3 s.
+
+Still to measure: first-turn latency cold vs with a warm spare.
 
 ## Alternatives considered
 
