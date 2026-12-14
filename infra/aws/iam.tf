@@ -65,6 +65,18 @@ resource "aws_iam_role_policy" "control" {
           StringEquals = { "autoscaling:ResourceTag/project" = "pullo" }
         }
       },
+      # The box builds the fleet image itself (it is arm64), so the laptop needs no Docker for it.
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:InitiateLayerUpload",
+          "ecr:UploadLayerPart",
+          "ecr:CompleteLayerUpload",
+          "ecr:PutImage",
+        ]
+        Resource = aws_ecr_repository.images["pullo-fleet"].arn
+      },
     ]
   })
 }
