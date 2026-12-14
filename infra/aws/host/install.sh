@@ -37,6 +37,11 @@ git -C /tmp/fixture-work -c user.name=t -c user.email=t@t add -A
 git -C /tmp/fixture-work -c user.name=t -c user.email=t@t commit -qm init
 git clone -q --bare /tmp/fixture-work /srv/pullo/fixture.git
 chmod -R a+rX /srv/pullo
+# git refuses repos owned by another uid, so the fixture belongs to the worker image's user.
+chown -R "$(docker run --rm --entrypoint id "$REGISTRY/pullo-worker:$TAG" -u)" /srv/pullo/fixture.git
+docker run --rm -v /srv/pullo:/srv/pullo:ro --entrypoint git "$REGISTRY/pullo-worker:$TAG" \
+  clone -q file:///srv/pullo/fixture.git /tmp/fixture-check
+echo "fixture clone ok"
 
 install -m 0644 pullo-worker.service /etc/systemd/system/pullo-worker.service
 systemctl daemon-reload
