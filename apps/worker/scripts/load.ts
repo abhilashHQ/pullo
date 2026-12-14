@@ -27,11 +27,17 @@ import {
   spawnWorker,
   type Proc,
 } from './lib/harness.ts';
-import { poissonArrivals, summarize, type StepSummary, type TurnSample } from './lib/stats.ts';
+import {
+  formatProgress,
+  poissonArrivals,
+  summarize,
+  TERMINAL,
+  type StatusCount,
+  type StepSummary,
+  type TurnSample,
+} from './lib/stats.ts';
 
 const log = logger('load');
-
-const TERMINAL = new Set(['succeeded', 'failed', 'error', 'cancelled']);
 
 async function startLocal(args: Extract<ReturnType<typeof parseLoadOptions>, { mode: 'local' }>) {
   const { workers, concurrency, latencyMs } = args;
@@ -58,40 +64,66 @@ export async function runLoad(argv: string[]) {
   const inflight: Promise<void>[] = [];
   const started = Date.now();
 
-  for (const [i, rate] of rates.entries()) {
-    const stepStart = Date.now();
-    const arrivals = poissonArrivals(rate, stepMs);
-    log(
-      `step ${i + 1}/${rates.length}: ${rate} turns/s for ${stepMs / 1000}s (${arrivals.length} turns)`,
-    );
-    for (const at of arrivals) {
-      const wait = stepStart + at - Date.now();
-      if (wait > 0) await sleep(wait);
-      inflight.push(
-        fetch(`${target.apiUrl}/sessions`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            repoUrl: target.repoUrl,
-            message: 'Make the tests pass.',
-            testCommand: 'node --test',
-            mode: 'auto',
-          }),
-        })
-          .then(async (res) => {
-            if (!res.ok) throw new Error(String(res.status));
-            const { run } = (await res.json()) as { run: { id: string } };
-            byStep[i]!.push(run.id);
-          })
-          .catch(() => {
-            failedPosts[i]!++;
-          }),
-      );
+  // Even an empty batch keeps an idle SSM port-forward alive until the drain.
+  const progress = async () => {
+    const ids = byStep.flat();
+    try {
+      const query = {
+        text: 'select status, count(*)::int as count from runs where id = any($1::uuid[]) group by status',
+        values: [ids],
+        query_timeout: 10_000,
+      };
+      const { rows } = await pool.query<StatusCount>(query);
+      log(formatProgress(ids.length, rows));
+    } catch (err) {
+      log(`progress query failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-    const rest = stepStart + stepMs - Date.now();
-    if (rest > 0) await sleep(rest);
+  };
+  let polling: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    polling ??= progress().finally(() => {
+      polling = undefined;
+    });
+  }, 30_000);
+  try {
+    for (const [i, rate] of rates.entries()) {
+      const stepStart = Date.now();
+      const arrivals = poissonArrivals(rate, stepMs);
+      log(
+        `step ${i + 1}/${rates.length}: ${rate} turns/s for ${stepMs / 1000}s (${arrivals.length} turns)`,
+      );
+      for (const at of arrivals) {
+        const wait = stepStart + at - Date.now();
+        if (wait > 0) await sleep(wait);
+        inflight.push(
+          fetch(`${target.apiUrl}/sessions`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              repoUrl: target.repoUrl,
+              message: 'Make the tests pass.',
+              testCommand: 'node --test',
+              mode: 'auto',
+            }),
+          })
+            .then(async (res) => {
+              if (!res.ok) throw new Error(String(res.status));
+              const { run } = (await res.json()) as { run: { id: string } };
+              byStep[i]!.push(run.id);
+            })
+            .catch(() => {
+              failedPosts[i]!++;
+            }),
+        );
+      }
+      const rest = stepStart + stepMs - Date.now();
+      if (rest > 0) await sleep(rest);
+    }
+    await Promise.all(inflight);
+  } finally {
+    clearInterval(timer);
+    await polling;
   }
-  await Promise.all(inflight);
 
   const ids = byStep.flat();
   log(`offered ${ids.length} turns in ${Math.round((Date.now() - started) / 1000)}s; draining`);

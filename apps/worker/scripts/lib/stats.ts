@@ -1,3 +1,23 @@
+import type { RunStatus } from '@pullo/db';
+
+export const TERMINAL = new Set<RunStatus>(['succeeded', 'failed', 'error', 'cancelled']);
+
+export type StatusCount = { status: RunStatus; count: number };
+
+export function formatProgress(offered: number, rows: StatusCount[]): string {
+  let queued = 0;
+  let running = 0;
+  let finished = 0;
+  let failed = 0;
+  for (const { status, count } of rows) {
+    if (status === 'queued') queued += count;
+    if (status === 'running') running += count;
+    if (TERMINAL.has(status)) finished += count;
+    if (status === 'failed' || status === 'error') failed += count;
+  }
+  return `progress: offered=${offered} queued=${queued} running=${running} finished=${finished} failed=${failed}`;
+}
+
 /** Nearest-rank percentile; NaN for no samples. */
 export function percentile(xs: number[], p: number): number {
   if (xs.length === 0) return NaN;

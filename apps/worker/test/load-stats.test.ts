@@ -8,14 +8,22 @@ import {
   parseLoadOptions,
   prepareBench,
   removeSandboxes,
+  sleep,
   spawnApi,
   spawnWorker,
 } from '../scripts/lib/harness.ts';
-import { mean, percentile, poissonArrivals, summarize } from '../scripts/lib/stats.ts';
+import {
+  formatProgress,
+  mean,
+  percentile,
+  poissonArrivals,
+  summarize,
+} from '../scripts/lib/stats.ts';
 
+const progressQuery = vi.hoisted(() => vi.fn());
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn() }));
 vi.mock('@pullo/db', () => ({
-  createDb: vi.fn(() => ({ db: {}, pool: { end: vi.fn() } })),
+  createDb: vi.fn(() => ({ db: {}, pool: { query: progressQuery, end: vi.fn() } })),
   getRun: vi.fn(() => ({ id: 'turn', status: 'succeeded', createdAt: new Date() })),
 }));
 vi.mock(import('../scripts/lib/harness.ts'), async (original) => ({
@@ -79,11 +87,79 @@ describe('parseLoadOptions', () => {
   });
 });
 
+describe('formatProgress', () => {
+  it('counts terminal runs and distinguishes failures from cancellations', () => {
+    expect(
+      formatProgress(12, [
+        { status: 'queued', count: 2 },
+        { status: 'running', count: 3 },
+        { status: 'waiting', count: 1 },
+        { status: 'succeeded', count: 2 },
+        { status: 'cancelled', count: 1 },
+        { status: 'failed', count: 2 },
+        { status: 'error', count: 1 },
+      ]),
+    ).toBe('progress: offered=12 queued=2 running=3 finished=6 failed=3');
+    expect(formatProgress(0, [])).toBe(
+      'progress: offered=0 queued=0 running=0 finished=0 failed=0',
+    );
+  });
+});
+
 describe('runLoad', () => {
   afterEach(() => {
+    vi.useRealTimers();
+    vi.mocked(sleep).mockReset();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it.each(['local', 'external'])(
+    'polls once per 30s in %s mode and stops before draining',
+    async (mode) => {
+      vi.useFakeTimers();
+      vi.mocked(sleep).mockImplementation((ms) => vi.advanceTimersByTimeAsync(ms));
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      let posted = 0;
+      vi.stubGlobal('fetch', () =>
+        Promise.resolve(Response.json({ run: { id: String(++posted) } })),
+      );
+      progressQuery.mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce({
+        rows: [{ status: 'running', count: 2 }],
+      });
+      vi.mocked(getRun).mockImplementationOnce(() => {
+        expect(vi.getTimerCount()).toBe(0);
+        return Promise.resolve(undefined);
+      });
+
+      const flags = mode === 'external' ? [...external, '--slots', '2'] : [];
+      await runLoad([...flags, '--rates', '0,0.05', '--step-s', '31']);
+      expect(progressQuery).toHaveBeenCalledTimes(2);
+      expect(progressQuery).toHaveBeenNthCalledWith(1, expect.objectContaining({ values: [[]] }));
+      expect(progressQuery).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ values: [['1', '2']] }),
+      );
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('progress query failed: connection lost'),
+      );
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('progress: offered=2 queued=0 running=2 finished=0 failed=0'),
+      );
+      expect(writeFile).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('clears the poll if a step throws', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.mocked(sleep).mockRejectedValueOnce(new Error('step interrupted'));
+    await expect(runLoad([...external, '--slots', '2', '--rates', '0'])).rejects.toThrow(
+      'step interrupted',
+    );
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   async function drive(argv: string[]) {
