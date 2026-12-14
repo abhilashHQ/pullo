@@ -1,4 +1,4 @@
 {
   "extends": "@pullo/tsconfig/node.json",
-  "include": ["src", "test"]
+  "include": ["src", "test", "vitest.config.ts"]
 }
