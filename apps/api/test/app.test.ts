@@ -21,9 +21,7 @@ let db: TestDb;
 let server: Server;
 let base: string;
 let authorization: string;
-let queued: string[];
 let published: PublishJobData[];
-let queueDown: boolean;
 let checks: Record<string, boolean>;
 
 beforeAll(async () => {
@@ -31,11 +29,6 @@ beforeAll(async () => {
   authorization = `Bearer ${await createApiKey(db, DEFAULT_TENANT_ID)}`;
   const app = createApp({
     db,
-    enqueue: (runId) => {
-      if (queueDown) return Promise.reject(new Error('redis down'));
-      queued.push(runId);
-      return Promise.resolve();
-    },
     enqueuePublish: (job) => {
       published.push(job);
       return Promise.resolve();
@@ -55,9 +48,7 @@ afterAll(() => {
 
 beforeEach(async () => {
   await reset(db);
-  queued = [];
   published = [];
-  queueDown = false;
   checks = { db: true, redis: true };
 });
 
@@ -101,7 +92,7 @@ const valid = {
 };
 
 describe('POST /runs', () => {
-  it('creates a queued run and enqueues it', async () => {
+  it('persists a queued run', async () => {
     const res = await post('/runs', { ...valid, config: { provider: 'gemini', maxSteps: 20 } });
 
     expect(res.status).toBe(201);
@@ -111,7 +102,9 @@ describe('POST /runs', () => {
       config: { maxSteps: 20 },
     });
     expect(res.headers.get('location')).toBe(`/runs/${runOf(res.body).id}`);
-    expect(queued).toEqual([runOf(res.body).id]);
+    expect((await getRunForTenant(db, runOf(res.body).id, DEFAULT_TENANT_ID))?.status).toBe(
+      'queued',
+    );
   });
 
   it.each([
@@ -125,22 +118,12 @@ describe('POST /runs', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('invalid_request');
     expect(res.body.issues!.map((i) => i.path)).toContain(path);
-    expect(queued).toEqual([]);
+    expect((await api('/runs')).body.runs).toEqual([]);
   });
 
   it('rejects malformed json', async () => {
     const res = await post('/runs', '{"task": ');
     expect(res).toMatchObject({ status: 400, body: { error: 'invalid_json' } });
-  });
-
-  it('keeps the run and answers 503 when the queue is down', async () => {
-    queueDown = true;
-    const res = await post('/runs', valid);
-    expect(res.status).toBe(503);
-    expect(res.body.error).toBe('queue_unavailable');
-    expect((await getRunForTenant(db, runOf(res.body).id, DEFAULT_TENANT_ID))?.status).toBe(
-      'queued',
-    );
   });
 });
 
@@ -214,7 +197,7 @@ describe('sessions', () => {
     await completeRun(db, runId, attempt, { status: 'succeeded', summary: 'answered' });
   }
 
-  it('starts a session with its first turn and enqueues it', async () => {
+  it('starts a session with its first turn', async () => {
     const res = await post('/sessions', start);
     expect(res.status).toBe(201);
     expect(res.body.session).toMatchObject({
@@ -224,7 +207,7 @@ describe('sessions', () => {
     });
     expect(res.body.run).toMatchObject({ turn: 1, task: start.message, status: 'queued' });
     expect(res.headers.get('location')).toBe(`/sessions/${res.body.session!.id}`);
-    expect(queued).toEqual([res.body.run!.id]);
+    expect((await getRunForTenant(db, res.body.run!.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
   });
 
   it('holds a conversation: busy while working, next turn after', async () => {
@@ -236,7 +219,6 @@ describe('sessions', () => {
     await finish(run!.id);
     const next = await post(`/sessions/${session!.id}/messages`, { message: 'Now fix it' });
     expect(next).toMatchObject({ status: 201, body: { run: { turn: 2, task: 'Now fix it' } } });
-    expect(queued).toEqual([run!.id, next.body.run!.id]);
 
     expect(next.body.run).toMatchObject({ mode: 'confirm' });
 
@@ -288,13 +270,6 @@ describe('sessions', () => {
     expect(
       (await post(`/sessions/${unknown}/messages`, { message: 'hi', mode: 'yolo' })).status,
     ).toBe(400);
-  });
-
-  it('answers 503 but keeps the session when the queue is down', async () => {
-    queueDown = true;
-    const res = await post('/sessions', start);
-    expect(res.status).toBe(503);
-    expect((await getRunForTenant(db, res.body.run!.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
   });
 });
 

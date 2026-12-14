@@ -1,4 +1,4 @@
-export { gauge, meters, type Gauge } from './metrics.ts';
+export { gauge, meters, observeTenantSlotSeconds, type Gauge } from './metrics.ts';
 export { startTelemetry, type Telemetry } from './sdk.ts';
 export {
   carrier,

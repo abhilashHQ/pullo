@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { checkAdmission, lastHeartbeat, notifyRunsReady, settleAttempt } from './scheduling.ts';
 import { approvals, runs } from './schema.ts';
 import type {
   Approval,
@@ -32,11 +33,21 @@ export const holdsLease = (id: string, attempt: number) =>
   and(fenced(id, attempt), gt(runs.leaseExpiresAt, sql`clock_timestamp()`));
 
 export async function createRun(db: Db, input: CreateRunInput, tenantId: string): Promise<Run> {
-  const [run] = await db
-    .insert(runs)
-    .values({ ...input, tenantId, mode: 'auto' })
-    .returning();
-  return run!;
+  return db.transaction(async (tx) => {
+    await checkAdmission(tx, tenantId);
+    const [run] = await tx
+      .insert(runs)
+      .values({
+        ...input,
+        tenantId,
+        mode: 'auto',
+        createdAt: sql`clock_timestamp()`,
+        queuedAt: sql`clock_timestamp()`,
+      })
+      .returning();
+    await notifyRunsReady(tx);
+    return run!;
+  });
 }
 
 export async function getRunGlobal(db: Db, id: string): Promise<Run | undefined> {
@@ -105,7 +116,16 @@ export async function claimRun(
 }
 
 export async function abandonRun(db: Db, id: string, attempt: number): Promise<void> {
-  await db.update(runs).set({ leaseExpiresAt: null }).where(fenced(id, attempt));
+  await db.transaction(async (tx) => {
+    const [released] = await tx
+      .update(runs)
+      .set({ leaseExpiresAt: null })
+      .where(holdsLease(id, attempt))
+      .returning({ id: runs.id });
+    if (!released) return;
+    await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
+    await notifyRunsReady(tx);
+  });
 }
 
 /** Renews the current lease only. A heartbeat in flight must not revive an abandoned lease. */
@@ -146,12 +166,14 @@ export async function suspendRun(
     const [row] = await tx
       .update(runs)
       .set({ status: 'waiting', heartbeatAt: null, leaseExpiresAt: null })
-      .where(fenced(id, attempt))
+      .where(holdsLease(id, attempt))
       .returning({ id: runs.id });
     if (!row) return undefined;
+    await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
+    await notifyRunsReady(tx);
     await tx
       .insert(approvals)
-      .values({ runId: id, attempt, ...call })
+      .values({ runId: id, attempt, ...call, createdAt: sql`clock_timestamp()` })
       .onConflictDoNothing();
     const [approval] = await tx
       .select()
@@ -169,12 +191,15 @@ export async function suspendRun(
 
 /** Puts a waiting run back in the queue. False if it wasn't waiting. */
 export async function resumeRun(db: Db, id: string, tenantId: string): Promise<Run | undefined> {
-  const [row] = await db
-    .update(runs)
-    .set({ status: 'queued', queuedAt: sql`clock_timestamp()` })
-    .where(and(eq(runs.id, id), eq(runs.tenantId, tenantId), eq(runs.status, 'waiting')))
-    .returning();
-  return row;
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(runs)
+      .set({ status: 'queued', queuedAt: sql`clock_timestamp()` })
+      .where(and(eq(runs.id, id), eq(runs.tenantId, tenantId), eq(runs.status, 'waiting')))
+      .returning();
+    if (row) await notifyRunsReady(tx);
+    return row;
+  });
 }
 
 /** Waiting runs whose approval nobody answered in time. */
@@ -212,12 +237,17 @@ export async function completeRun(
   attempt: number,
   input: CompleteRunInput,
 ): Promise<boolean> {
-  const rows = await db
-    .update(runs)
-    .set({ ...input, finishedAt: sql`now()` })
-    .where(fenced(id, attempt))
-    .returning({ id: runs.id });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    const [done] = await tx
+      .update(runs)
+      .set({ ...input, finishedAt: sql`clock_timestamp()` })
+      .where(holdsLease(id, attempt))
+      .returning({ id: runs.id });
+    if (!done) return false;
+    await settleAttempt(tx, id, attempt, sql`finished_at`);
+    await notifyRunsReady(tx);
+    return true;
+  });
 }
 
 export const approvalBelongsToTenant = (db: Db, tenantId: string) =>
@@ -228,15 +258,24 @@ export const approvalBelongsToTenant = (db: Db, tenantId: string) =>
 
 export async function cancelRun(db: Db, id: string, tenantId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const rows = await tx
+    const [cancelled] = await tx
       .update(runs)
-      .set({ status: 'cancelled', finishedAt: sql`now()` })
+      .set({ status: 'cancelled', finishedAt: sql`clock_timestamp()` })
       .where(and(eq(runs.id, id), eq(runs.tenantId, tenantId), inArray(runs.status, ACTIVE)))
-      .returning({ id: runs.id });
-    if (rows.length === 0) return false;
+      .returning({ attempt: runs.attempt, chargeOpen: runs.chargeOpen });
+    if (!cancelled) return false;
+    if (cancelled.chargeOpen) {
+      await settleAttempt(
+        tx,
+        id,
+        cancelled.attempt,
+        sql`case when lease_expires_at > finished_at then finished_at else ${lastHeartbeat} end`,
+      );
+    }
+    await notifyRunsReady(tx);
     await tx
       .update(approvals)
-      .set({ status: 'expired', decidedAt: new Date() })
+      .set({ status: 'expired', decidedAt: sql`clock_timestamp()` })
       .where(
         and(
           eq(approvals.runId, id),

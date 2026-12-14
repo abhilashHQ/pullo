@@ -26,7 +26,6 @@ beforeAll(async () => {
   authorization = `Bearer ${await createApiKey(db, DEFAULT_TENANT_ID)}`;
   const app = createApp({
     db,
-    enqueue: () => Promise.resolve(),
     enqueuePublish: () => Promise.resolve(),
     ready: () => Promise.resolve({}),
     live: () => live.reader(),

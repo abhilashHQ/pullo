@@ -47,7 +47,6 @@ beforeAll(async () => {
   await bindInstallation(db, tenantId, 77);
   const app = createApp({
     db,
-    enqueue: () => Promise.resolve(),
     enqueuePublish: () => Promise.resolve(),
     ready: () => Promise.resolve({ db: true }),
     live: () => fakeLive().reader(),
@@ -165,4 +164,21 @@ it('isolates settings and installation access', async () => {
   const branches = '/github/repos/org/repo/branches';
   expect((await request(branches, other)).status).toBe(404);
   expect((await request(branches, owner)).status).toBe(200);
+});
+
+it('limits all three admissions and gives a positive retry delay', async () => {
+  const capped = await createTenant(db, { name: 'capped', maxQueued: 1 });
+  const key = await createApiKey(db, capped.id);
+  const first = await request('/sessions', key, { message: 'first' });
+  const { session } = (await first.json()) as { session: { id: string } };
+  for (const [path, body] of [
+    ['/runs', { repoUrl: 'https://github.com/org/repo', task: 'fix', testCommand: 'test' }],
+    ['/sessions', { message: 'second' }],
+    ['/sessions/' + session.id + '/messages', { message: 'more' }],
+  ] as const) {
+    const response = await request(path, key, body);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toMatch(/^[1-9]\d*$/);
+    expect(await response.json()).toEqual({ error: 'quota_exceeded' });
+  }
 });

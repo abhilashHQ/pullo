@@ -1,0 +1,82 @@
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { attemptService, runs, tenants, tenantSched } from './schema.ts';
+import type { Db } from './types.ts';
+
+export const RUNS_CHANNEL = 'pullo_runs';
+
+export async function notifyRunsReady(tx: Db): Promise<void> {
+  await tx.execute(sql`select pg_notify(${RUNS_CHANNEL}, '')`);
+}
+
+export async function estimateSeconds(tx: Db): Promise<number> {
+  const recent = tx
+    .select({ seconds: attemptService.seconds })
+    .from(attemptService)
+    .orderBy(desc(attemptService.settledAt))
+    .limit(50)
+    .as('recent');
+  const [row] = await tx
+    .select({
+      estimate: sql<number>`case when count(*) < 5 then 15
+      else percentile_cont(0.5) within group (order by ${recent.seconds}) end`,
+    })
+    .from(recent);
+  return row!.estimate;
+}
+
+export class QuotaExceededError extends Error {
+  readonly retryAfterS: number;
+  constructor({ retryAfterS }: { retryAfterS: number }) {
+    super('Tenant queue is full');
+    this.retryAfterS = retryAfterS;
+  }
+}
+
+export async function checkAdmission(tx: Db, tenantId: string) {
+  const [tenant] = await tx
+    .select({ maxQueued: tenants.maxQueued })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .for('no key update');
+  if (tenant?.maxQueued == null) return;
+
+  const [counts] = await tx
+    .select({
+      queued: sql<number>`count(*) filter (where status = 'queued')::int`,
+      occupied: sql<number>`count(*) filter (where status = 'running' and lease_expires_at > clock_timestamp())::int`,
+    })
+    .from(runs)
+    .where(and(eq(runs.tenantId, tenantId), inArray(runs.status, ['queued', 'running'])));
+  const { queued, occupied } = counts!;
+  if (queued >= tenant.maxQueued) {
+    const wait = (queued * (await estimateSeconds(tx))) / Math.max(1, occupied);
+    throw new QuotaExceededError({ retryAfterS: Math.ceil(Math.max(1, wait)) });
+  }
+}
+
+export function tenantServiceGlobal(db: Db) {
+  return db
+    .select({ tenant: tenantSched.tenantId, seconds: tenantSched.serviceSeconds })
+    .from(tenantSched);
+}
+
+export const lastHeartbeat = sql`least(coalesce(heartbeat_at, attempt_started_at), lease_expires_at)`;
+
+// The ownership transition already holds the run lock. Only the winning attempt closes its charge.
+export async function settleAttempt(tx: Db, runId: string, attempt: number, end: SQL) {
+  await tx.execute(sql`
+    with closed as (
+      update runs set charge_open = false
+      where id = ${runId} and attempt = ${attempt} and charge_open
+      returning id, attempt, tenant_id, estimated_seconds, weight_at_claim,
+        greatest(0, extract(epoch from (${end} - attempt_started_at)))::float8 as seconds
+    ), recorded as (
+      insert into attempt_service (run_id, attempt, tenant_id, seconds, settled_at)
+      select id, attempt, tenant_id, seconds, clock_timestamp() from closed
+    )
+    update tenant_sched s set
+      vtime = s.vtime + (c.seconds - c.estimated_seconds) / c.weight_at_claim,
+      service_seconds = s.service_seconds + c.seconds
+    from closed c where s.tenant_id = c.tenant_id
+  `);
+}

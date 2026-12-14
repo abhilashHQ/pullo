@@ -241,7 +241,7 @@ function launch(bench: Bench, id: string, entry: string, env: Record<string, str
 export function spawnWorker(
   bench: Bench,
   id: string,
-  opts: { concurrency: number; latencyMs: number; leaseMs?: number },
+  opts: { concurrency: number; latencyMs: number; leaseMs?: number; policy?: 'fifo' | 'sfq' },
 ): Proc {
   return launch(bench, id, join(WORKER_DIR, 'src', 'main.ts'), {
     WORKER_ID: id,
@@ -252,7 +252,8 @@ export function spawnWorker(
     LLM_MOCK_SCRIPT: bench.scriptPath,
     LLM_MOCK_LATENCY_MS: String(opts.latencyMs),
     ...(opts.leaseMs ? { LEASE_MS: String(opts.leaseMs) } : {}),
-    RECONCILE_INTERVAL_MS: '1000',
+    LISTEN_DATABASE_URL: bench.dbUrl,
+    ...(opts.policy ? { SCHED_POLICY: opts.policy } : {}),
     JANITOR_INTERVAL_MS: '5000',
     ALLOW_FILE_REPOS: 'true',
     SESSION_SANDBOXES_MAX: '0',

@@ -57,6 +57,20 @@ let instruments: ReturnType<typeof create> | undefined;
 /** The instruments, created on first use so they bind to the meter provider started by then. */
 export const meters = () => (instruments ??= create());
 
+export function observeTenantSlotSeconds(
+  read: () => Promise<{ tenant: string; seconds: number }[]>,
+) {
+  metrics
+    .getMeter('pullo')
+    .createObservableCounter('pullo.tenant.slot_seconds', {
+      description: 'Cumulative seconds of worker service by tenant',
+      unit: 's',
+    })
+    .addCallback(async (result) => {
+      for (const { tenant, seconds } of await read()) result.observe(seconds, { tenant });
+    });
+}
+
 /** For tests that swap the meter provider. */
 export const resetMeters = () => {
   instruments = undefined;

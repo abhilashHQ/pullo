@@ -1,5 +1,6 @@
 import {
   addTurn,
+  QuotaExceededError,
   latestWork,
   cancelRun,
   createRun,
@@ -20,7 +21,7 @@ import {
   listRunsForTenant,
   listSessions,
 } from '@pullo/db';
-import { carrier, meters } from '@pullo/telemetry';
+import { carrier } from '@pullo/telemetry';
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import { ZodError } from 'zod';
 import {
@@ -38,6 +39,7 @@ import {
   sendMessageBody,
   streamQuery,
 } from './schemas.ts';
+import { recordApprovalWait } from './expiry.ts';
 import { traceRequests } from './tracing.ts';
 import { draftCommitMessage } from './commit-message.ts';
 import { parseCursor, streamRun } from './stream.ts';
@@ -56,6 +58,10 @@ const configFrom = ({ provider, model }: { provider?: string; model?: string }) 
 });
 
 const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
+  if (err instanceof QuotaExceededError) {
+    res.set('Retry-After', String(err.retryAfterS)).status(429).json({ error: 'quota_exceeded' });
+    return;
+  }
   if (err instanceof ZodError) {
     res.status(400).json({
       error: 'invalid_request',
@@ -109,13 +115,6 @@ export function createApp(deps: AppDeps): Express {
       { ...definedOnly(body), traceContext: carrier() },
       req.tenant.id,
     );
-    try {
-      await deps.enqueue(run.id);
-    } catch (err) {
-      console.error(`enqueue failed for run ${run.id}`, err);
-      res.status(503).json({ error: 'queue_unavailable', run });
-      return;
-    }
     res.status(201).location(`/runs/${run.id}`).json({ run });
   });
 
@@ -206,16 +205,6 @@ export function createApp(deps: AppDeps): Express {
     res.json({ run: await getRunForTenant(deps.db, id, req.tenant.id) });
   });
 
-  const enqueueOr503 = async (runId: string): Promise<boolean> => {
-    try {
-      await deps.enqueue(runId);
-      return true;
-    } catch (err) {
-      console.error(`enqueue failed for run ${runId}`, err);
-      return false;
-    }
-  };
-
   app.post('/sessions', async (req, res) => {
     const body = createSessionBody.parse(req.body);
     const config =
@@ -236,10 +225,6 @@ export function createApp(deps: AppDeps): Express {
       },
       req.tenant.id,
     );
-    if (!(await enqueueOr503(run.id))) {
-      res.status(503).json({ error: 'queue_unavailable', session, run });
-      return;
-    }
     res.status(201).location(`/sessions/${session.id}`).json({ session, run });
   });
 
@@ -391,13 +376,8 @@ export function createApp(deps: AppDeps): Express {
       req.tenant.id,
     );
     if (result) {
-      const { approval, run } = result;
-      meters().approvalWait.record(
-        ((approval.decidedAt ?? new Date()).getTime() - approval.createdAt.getTime()) / 1000,
-        { decision: approval.status },
-      );
-      // If the queue is down, the reconciler finds the resumed run in Postgres.
-      if (run) await deps.enqueue(run.id, run.attempt).catch(() => {});
+      const { approval } = result;
+      recordApprovalWait(approval);
       res.json({ approval });
       return;
     }
@@ -432,10 +412,6 @@ export function createApp(deps: AppDeps): Express {
             ? { error: 'busy', message: 'the agent is still working on the previous message' }
             : { error: 'not_found' },
         );
-      return;
-    }
-    if (!(await enqueueOr503(result.run.id))) {
-      res.status(503).json({ error: 'queue_unavailable', run: result.run });
       return;
     }
     res.status(201).json({ run: result.run });

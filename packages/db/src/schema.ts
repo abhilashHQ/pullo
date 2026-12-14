@@ -20,6 +20,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -147,6 +148,10 @@ export const runs = pgTable(
     /** When the run last entered the queue: created, or put back after an approval. */
     queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp('started_at', { withTimezone: true }),
+    attemptStartedAt: timestamp('attempt_started_at', { withTimezone: true }),
+    estimatedSeconds: doublePrecision('estimated_seconds'),
+    weightAtClaim: doublePrecision('weight_at_claim'),
+    chargeOpen: boolean('charge_open').notNull().default(false),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
     leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
@@ -177,6 +182,26 @@ export const runs = pgTable(
     uniqueIndex('runs_one_active_turn_idx')
       .on(t.sessionId)
       .where(sql`${t.status} not in ('succeeded', 'failed', 'error', 'cancelled')`),
+  ],
+);
+
+export const attemptService = pgTable(
+  'attempt_service',
+  {
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    attempt: integer('attempt').notNull(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    seconds: doublePrecision('seconds').notNull(),
+    settledAt: timestamp('settled_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.attempt] }),
+    check('attempt_service_seconds_nonnegative', sql`${t.seconds} >= 0`),
+    index('attempt_service_settled_idx').on(t.settledAt.desc()),
   ],
 );
 
@@ -270,6 +295,7 @@ export const schema = {
   runStatus,
   sessions,
   runs,
+  attemptService,
   runEventType,
   runEvents,
   commits,

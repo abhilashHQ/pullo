@@ -1,5 +1,6 @@
 import { blocking } from '@pullo/checks';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { checkAdmission, notifyRunsReady } from './scheduling.ts';
 import { commits, DEFAULT_TENANT_ID, runs, sessions } from './schema.ts';
 import type {
   AddTurnResult,
@@ -30,6 +31,8 @@ function isUniqueViolation(err: unknown): boolean {
 
 const turnValues = (session: Session, message: string, turn: number, mode: RunMode) => ({
   tenantId: session.tenantId,
+  createdAt: sql`clock_timestamp()`,
+  queuedAt: sql`clock_timestamp()`,
   sessionId: session.id,
   turn,
   repoUrl: session.repoUrl,
@@ -50,10 +53,13 @@ export async function createSession(
   tenantId: string,
 ): Promise<{ session: Session; run: Run }> {
   return db.transaction(async (tx) => {
+    await checkAdmission(tx, tenantId);
     const [session] = await tx
       .insert(sessions)
       .values({
         tenantId,
+        createdAt: sql`clock_timestamp()`,
+        updatedAt: sql`clock_timestamp()`,
         title: titleFrom(input.message),
         repoUrl: input.repoUrl ?? null,
         baseRef: input.baseRef ?? null,
@@ -68,6 +74,7 @@ export async function createSession(
         ...(input.traceContext ? { traceContext: input.traceContext } : {}),
       })
       .returning();
+    await notifyRunsReady(tx);
     return { session: session!, run: run! };
   });
 }
@@ -86,13 +93,18 @@ export async function addTurn(
       const [session] = await tx.select().from(sessions).where(owned);
       if (!session) return { ok: false, reason: 'not_found' } as const;
 
+      await checkAdmission(tx, tenantId);
       const [last] = await tx
-        .select({ turn: runs.turn })
+        .select({ turn: runs.turn, status: runs.status })
         .from(runs)
         .where(and(eq(runs.sessionId, sessionId), eq(runs.tenantId, tenantId)))
         .orderBy(desc(runs.turn))
         .limit(1);
 
+      // Don't block on the active-turn index while settlement needs a key-share lock on this tenant.
+      if (last && ['queued', 'running', 'waiting'].includes(last.status)) {
+        return { ok: false, reason: 'busy' } as const;
+      }
       const [run] = await tx
         .insert(runs)
         .values({
@@ -102,8 +114,9 @@ export async function addTurn(
         .returning();
       await tx
         .update(sessions)
-        .set({ updatedAt: sql`now()` })
+        .set({ updatedAt: sql`clock_timestamp()` })
         .where(owned);
+      await notifyRunsReady(tx);
       return { ok: true, run: run! } as const;
     });
   } catch (err) {

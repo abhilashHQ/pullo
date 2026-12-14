@@ -55,7 +55,7 @@ export function createClaimLoop<Claim>({
 
   async function dispatch(claimed: Claim) {
     try {
-      if (paused || stopped) await onLateClaim(claimed);
+      if (signal?.aborted) await onLateClaim(claimed);
       else await run(claimed);
     } catch (err) {
       log(`handling claimed run failed: ${String(err)}`);

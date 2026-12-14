@@ -1,3 +1,4 @@
+import { RUNS_CHANNEL } from '@pullo/db';
 import pg from 'pg';
 
 type ListenOptions = {
@@ -33,12 +34,12 @@ export function listenForRuns({ url, onWake, log }: ListenOptions) {
     client.on('error', reconnect);
     client.on('end', reconnect);
     client.on('notification', ({ channel }: pg.Notification) => {
-      if (current === client && channel === 'pullo_runs') onWake();
+      if (current === client && channel === RUNS_CHANNEL) onWake();
     });
     async function subscribe() {
       await client.connect();
       if (current !== client) return;
-      await client.query('LISTEN pullo_runs');
+      await client.query(`LISTEN ${RUNS_CHANNEL}`);
       if (current !== client) return;
       backoffMs = 250;
       onWake();

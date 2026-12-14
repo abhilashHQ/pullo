@@ -4,7 +4,7 @@ import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { executeRun } from '../src/execute.ts';
+import { executeClaimed, executeRun } from '../src/execute.ts';
 
 let db: TestDb;
 beforeAll(async () => {
@@ -26,6 +26,24 @@ async function chat() {
   const deps = { db, workerId: 'w', sandboxImage: 'unused', createLLM: () => llm, log: vi.fn() };
   return { run, deps, llm };
 }
+
+it.each(['fifo', 'sfq'] as const)(
+  'executes a %s claim without fetching or claiming again',
+  async (policy) => {
+    const { run, deps } = await chat();
+    const claimed = (await runs.claimNext(db, deps.workerId, { policy }))!;
+    const claim = vi.spyOn(runs, 'claimRun');
+    const get = vi.spyOn(runs, 'getRunGlobal');
+    expect(await executeClaimed(deps, claimed)).toEqual({
+      kind: 'completed',
+      status: 'succeeded',
+      recorded: true,
+    });
+    expect(claim).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(await getRunGlobal(db, run.id)).toMatchObject({ attempt: 1, status: 'succeeded' });
+  },
+);
 
 describe('executeRun', () => {
   it('releases the lease during an interrupted model call without completing the run', async () => {
@@ -95,13 +113,10 @@ describe('executeRun', () => {
   it('falls back to lease expiry when the database is still down', async () => {
     const { run, deps } = await chat();
     const error = new Error('Connection terminated unexpectedly');
-    vi.spyOn(db, 'transaction').mockImplementationOnce(() => {
-      vi.spyOn(db, 'update').mockImplementationOnce(() => {
-        throw error;
-      });
-      return Promise.reject(error);
-    });
+    vi.spyOn(db, 'transaction').mockRejectedValueOnce(error);
+    const release = vi.spyOn(runs, 'abandonRun').mockRejectedValueOnce(error);
     expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
+    expect(release).toHaveBeenCalledWith(db, run.id, 1);
     const abandoned = await getRunGlobal(db, run.id);
     expect(abandoned?.status).toBe('running');
     expect(abandoned?.heartbeatAt).toBeInstanceOf(Date);

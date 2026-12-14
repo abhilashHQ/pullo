@@ -55,21 +55,21 @@ describe('claim loop', () => {
     expect(opts.claim).toHaveBeenCalledTimes(3);
   });
 
-  it('reserves a slot before claiming and abandons a late claim before going idle', async () => {
+  it('keeps the slot busy through a claim and run that span a drain pause', async () => {
     const opts = options();
     const claim = deferred<number>();
-    const abandoned = deferred<void>();
+    const finished = deferred<void>();
     opts.claim.mockReturnValueOnce(claim.promise);
-    opts.onLateClaim.mockReturnValueOnce(abandoned.promise);
+    opts.run.mockReturnValueOnce(finished.promise);
     const loop = createClaimLoop(opts);
     expect(loop.busy()).toBe(1);
     await loop.pause();
     claim.resolve(42);
     await settle();
-    expect(opts.onLateClaim).toHaveBeenCalledWith(42);
-    expect(opts.run).not.toHaveBeenCalled();
+    expect(opts.run).toHaveBeenCalledWith(42);
+    expect(opts.onLateClaim).not.toHaveBeenCalled();
     expect(loop.busy()).toBe(1);
-    abandoned.resolve();
+    finished.resolve();
     loop.wake();
     await vi.advanceTimersByTimeAsync(5000);
     expect(loop.busy()).toBe(0);
@@ -110,18 +110,37 @@ describe('claim loop', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('stops on abort, waiting for an in-flight claim to be handed back', async () => {
+  it('abandons a claim that lands after evacuation and stays busy until release', async () => {
     const opts = options();
     const controller = new AbortController();
     const claim = deferred<number>();
+    const abandoned = deferred<void>();
     opts.claim.mockReturnValueOnce(claim.promise);
+    opts.onLateClaim.mockReturnValueOnce(abandoned.promise);
     const loop = createClaimLoop({ ...opts, signal: controller.signal });
+    await loop.pause();
     controller.abort();
     claim.resolve(4);
     await settle();
     expect(opts.onLateClaim).toHaveBeenCalledWith(4);
     expect(opts.run).not.toHaveBeenCalled();
+    expect(loop.busy()).toBe(1);
+    abandoned.resolve();
     await loop.stop();
+    expect(loop.busy()).toBe(0);
+  });
+
+  it('finishes a claim that lands during graceful shutdown', async () => {
+    const opts = options();
+    const claim = deferred<number>();
+    opts.claim.mockReturnValueOnce(claim.promise);
+    const loop = createClaimLoop(opts);
+    const stopped = loop.stop();
+    claim.resolve(7);
+    await stopped;
+    expect(opts.run).toHaveBeenCalledWith(7);
+    expect(opts.onLateClaim).not.toHaveBeenCalled();
+    expect(opts.claim).toHaveBeenCalledOnce();
   });
 
   it('releases reservations after errors and retries an empty slot on the next poll', async () => {

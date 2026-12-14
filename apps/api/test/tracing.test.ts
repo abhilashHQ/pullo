@@ -1,11 +1,12 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { claimRun, createApiKey, DEFAULT_TENANT_ID, getRunForTenant, suspendRun } from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
+import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
+import { startApprovalExpiry } from '../src/expiry.ts';
 import { fakeLive } from './fake-live.ts';
 
 let db: TestDb;
@@ -20,7 +21,6 @@ beforeAll(async () => {
   authorization = `Bearer ${await createApiKey(db, DEFAULT_TENANT_ID)}`;
   const app = createApp({
     db,
-    enqueue: () => Promise.resolve(),
     enqueuePublish: () => Promise.resolve(),
     createLLM: () => createMockProvider(() => ({ content: [{ type: 'text', text: 'x' }] })),
     ready: () => Promise.resolve({ db: true }),
@@ -49,6 +49,29 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
   });
 
 describe('request tracing', () => {
+  it('resumes expired approvals once when two API replicas sweep', async () => {
+    const response = await post('/sessions', { message: 'hi' });
+    const { run } = (await response.json()) as { run: { id: string } };
+    const claimed = await claimRun(db, run.id, 'worker');
+    const approval = await suspendRun(db, run.id, claimed!.attempt, {
+      step: 1,
+      callId: 'one',
+      tool: 'shell',
+      args: {},
+    });
+    await db.execute(sql`update approvals set created_at=clock_timestamp()-interval '20 minutes'`);
+    const stops = [
+      startApprovalExpiry(db, 600_000, 10_000),
+      startApprovalExpiry(db, 600_000, 10_000),
+    ];
+    await Promise.all(stops.map((stop) => stop()));
+    expect((await getRunForTenant(db, run.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
+    expect((await post('/approvals/' + approval!.id, { decision: 'allow' })).status).toBe(409);
+    const point = (await otel.points('pullo.approval.wait')).find(
+      (p) => p.attributes.decision === 'expired',
+    );
+    expect(point?.value).toMatchObject({ count: 1 });
+  });
   it('stores the request trace on the turn it creates, inside an incoming trace', async () => {
     const res = await post(
       '/sessions',
@@ -100,7 +123,9 @@ describe('request tracing', () => {
     expect((await getRunForTenant(db, run.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
     expect((await post(path, { decision: 'deny' })).status).toBe(409);
     expect((await post(`/approvals/${run.id}`, { decision: 'allow' })).status).toBe(404);
-    const [point] = await otel.points('pullo.approval.wait');
+    const point = (await otel.points('pullo.approval.wait')).find(
+      (p) => p.attributes.decision === 'allowed',
+    );
     expect(point?.attributes).toEqual({ decision: 'allowed' });
     expect((point?.value as { count: number }).count).toBe(1);
   });

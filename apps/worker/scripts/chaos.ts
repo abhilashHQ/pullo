@@ -11,7 +11,6 @@
  */
 import { parseArgs } from 'node:util';
 import { createDb, createDefaultTenantSession, getRunGlobal, readJournal, type Run } from '@pullo/db';
-import { createRedis, createRunsQueue, enqueueRun } from '@pullo/queue';
 import {
   fixScript,
   logger,
@@ -46,8 +45,6 @@ async function main() {
   const { repoUrl } = bench;
   log(`work dir ${bench.work}`);
   const { db, pool } = createDb(bench.dbUrl);
-  const redis = createRedis(bench.redisUrl);
-  const queue = createRunsQueue(redis);
 
   let generation = 0;
   const spawn = (): Proc =>
@@ -66,7 +63,6 @@ async function main() {
       message: `Make the tests pass (${i + 1}).`,
       testCommand: 'node --test',
     });
-    await enqueueRun(queue, run.id, 0);
     runIds.push(run.id);
   }
   log(`queued ${RUNS} turns; starting ${WORKERS} workers x ${args.concurrency}`);
@@ -174,8 +170,6 @@ async function main() {
   };
   console.log(JSON.stringify(summary, null, 2));
 
-  await queue.close();
-  await redis.quit();
   await pool.end();
   process.exit(failures.length ? 1 : 0);
 }

@@ -86,7 +86,16 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   if (!run) return { kind: 'skipped' };
   const claim = await claimRun(deps.db, runId, deps.workerId, deps.leaseMs);
   if (!claim) return { kind: 'skipped' };
-  const { attempt, lostAttempts } = claim;
+  return executeClaimed(deps, { run, ...claim });
+}
+
+export type ClaimedRun = { run: Run; attempt: number; lostAttempts: number };
+
+export async function executeClaimed(
+  deps: WorkerDeps,
+  { run, attempt, lostAttempts }: ClaimedRun,
+): Promise<RunOutcome> {
+  const runId = run.id;
   const claimedAt = Date.now();
 
   // every attempt joins the trace of the request that created the turn, so a takeover or a resume
