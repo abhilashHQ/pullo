@@ -1,0 +1,28 @@
+{
+  "name": "@pullo/fleet",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=../../.env --watch src/main.ts",
+    "start": "node src/main.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-auto-scaling": "3.1176.0",
+    "@pullo/db": "workspace:*",
+    "@pullo/queue": "workspace:*",
+    "@pullo/telemetry": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@pullo/eslint-config": "workspace:*",
+    "@pullo/tsconfig": "workspace:*",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.13.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.5"
+  }
+}
