@@ -215,7 +215,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
   };
 
   let journalWrite: Promise<boolean> | undefined;
-  const abandon = async (reason: string): Promise<RunOutcome> => {
+  const abandon = async (cause: 'infra' | 'evacuated', reason: string): Promise<RunOutcome> => {
     deps.evacuate?.removeEventListener('abort', evacuate);
     stopWatching();
     text.close();
@@ -224,7 +224,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     // A journal append renews the lease, so release it after any pending write.
     if (journalWrite) await journalWrite.catch(() => {});
     await abandonRun(db, runId, attempt).catch(() => {});
-    return { kind: 'abandoned' };
+    return { kind: 'abandoned', cause };
   };
   let evacuation: Promise<RunOutcome> | undefined;
   const evacuate = () => {
@@ -232,7 +232,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     lose();
     meters().evacuations.add(1);
     // Release the lease even if an in-flight clone or model call takes time to stop.
-    evacuation = abandon(`spot interruption, abandoning attempt ${attempt}`);
+    evacuation = abandon('evacuated', `spot interruption, abandoning attempt ${attempt}`);
   };
 
   const finish = async (outcome: CompleteRunInput): Promise<RunOutcome> => {
@@ -730,7 +730,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     if (killed) return await finish(diskLimit(killed));
     if (isTransientInfra(err)) {
       const message = err instanceof Error ? err.message : String(err);
-      return await abandon(`infra error, abandoning attempt ${attempt}: ${message}`);
+      return await abandon('infra', `infra error, abandoning attempt ${attempt}: ${message}`);
     }
     return await finish({ status: 'error', ...describeError(err) });
   } finally {

@@ -44,6 +44,7 @@ describe('executeRun', () => {
     try {
       expect(await executeRun({ ...deps, evacuate: evacuate.signal }, run.id)).toEqual({
         kind: 'abandoned',
+        cause: 'evacuated',
       });
       expect(stopped).toBe(true);
       expect(releasedDuringCall).toBe(true);
@@ -68,7 +69,7 @@ describe('executeRun', () => {
       throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
     });
 
-    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned' });
+    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
     expect(deps.log).toHaveBeenCalledWith(
       expect.stringContaining('infra error, abandoning attempt 1: read ECONNRESET'),
     );
@@ -100,7 +101,7 @@ describe('executeRun', () => {
       });
       return Promise.reject(error);
     });
-    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned' });
+    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
     const abandoned = await getRun(db, run.id);
     expect(abandoned?.status).toBe('running');
     expect(abandoned?.heartbeatAt).toBeInstanceOf(Date);

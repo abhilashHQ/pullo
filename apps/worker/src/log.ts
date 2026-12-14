@@ -26,7 +26,9 @@ export function describeOutcome(outcome: RunOutcome): string {
     case 'fenced':
       return 'stopped: cancelled or taken over';
     case 'abandoned':
-      return 'abandoned: infrastructure error';
+      return outcome.cause === 'evacuated'
+        ? 'abandoned: host evacuated'
+        : 'abandoned: infrastructure error';
     case 'suspended':
       return 'waiting for approval';
     case 'completed':
