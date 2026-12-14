@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'phase-*']
   pull_request:
 
 concurrency:
@@ -41,6 +41,12 @@ jobs:
       - run: pnpm --filter @pullo/sandbox test:integration
       - run: pnpm --filter @pullo/agent test:integration
       - run: pnpm --filter @pullo/worker test:integration
+      - name: postgres for contention tests
+        run: |
+          docker run -d --name bench-pg -p 5433:5432 -e POSTGRES_USER=pullo \
+            -e POSTGRES_PASSWORD=pullo -e POSTGRES_DB=pullo postgres:17-alpine
+          for i in $(seq 30); do docker exec bench-pg pg_isready -U pullo && break; sleep 1; done
+      - run: pnpm --filter @pullo/db test:integration
       - run: docker compose -f infra/compose.yml up -d --wait
       - run: docker compose -f infra/compose.yml exec -T redis redis-cli config get maxmemory-policy | grep -q noeviction
       - run: pnpm --filter @pullo/queue test:integration
