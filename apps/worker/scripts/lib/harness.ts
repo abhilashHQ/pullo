@@ -26,7 +26,10 @@ export function parseLoadOptions(argv: string[]) {
   const { values: args } = parseArgs({
     args: argv,
     options: {
-      rates: { type: 'string', default: '0.05,0.1,0.2,0.3' },
+      rates: { type: 'string' },
+      tenants: { type: 'string' },
+      seed: { type: 'string', default: '1' },
+      'duration-s': { type: 'string', default: '1000' },
       'step-s': { type: 'string', default: '120' },
       workers: { type: 'string', default: '2' },
       concurrency: { type: 'string', default: '2' },
@@ -41,8 +44,39 @@ export function parseLoadOptions(argv: string[]) {
       slots: { type: 'string' },
     },
   });
+  if (args.tenants !== undefined && args.rates !== undefined)
+    throw new Error('--tenants and --rates are mutually exclusive');
+  const seed = Number(args.seed);
+  if (!args.seed.trim() || !Number.isSafeInteger(seed))
+    throw new Error('--seed must be an integer');
+  const durationMs = Number(args['duration-s']) * 1000;
+  if (!Number.isFinite(durationMs) || durationMs <= 0)
+    throw new Error('--duration-s must be positive');
+  const names = new Set<string>();
+  const tenants = args.tenants?.split(',').map((entry) => {
+    const spec = /^([^:@\s]+):([^:@]*)(?:@(.*))?$/.exec(entry.trim());
+    if (!spec) throw new Error('--tenants expects name:rate or name:rate@start-end');
+    const tenant = spec[1]!;
+    if (names.has(tenant)) throw new Error(`Duplicate tenant: ${tenant}`);
+    names.add(tenant);
+    const rate = Number(spec[2]);
+    if (!Number.isFinite(rate) || rate <= 0)
+      throw new Error(`Expected a positive rate for tenant ${tenant}`);
+    if (spec[3] === undefined) return { tenant, rate, startMs: 0, endMs: durationMs };
+    const window = /^(\d*\.?\d+)-(\d*\.?\d+)$/.exec(spec[3]);
+    const startMs = Number(window?.[1]) * 1000;
+    const endMs = Number(window?.[2]) * 1000;
+    if (!(startMs >= 0 && startMs < endMs && endMs <= durationMs))
+      throw new Error(
+        `Invalid window for tenant ${tenant}: expected 0 <= start < end <= --duration-s`,
+      );
+    return { tenant, rate, startMs, endMs };
+  });
   const common = {
-    rates: args.rates.split(',').map(Number),
+    rates: tenants ? [] : (args.rates ?? '0.05,0.1,0.2,0.3').split(',').map(Number),
+    tenants,
+    seed,
+    durationMs,
     stepMs: Number(args['step-s']) * 1000,
     drainMs: Number(args['drain-s']) * 1000,
     out: args.out,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { RunStatus } from '@pullo/db';
 
 export const TERMINAL = new Set<RunStatus>(['succeeded', 'failed', 'error', 'cancelled']);
@@ -45,7 +46,31 @@ export function poissonArrivals(rate: number, durationMs: number, random = Math.
   }
 }
 
+export function seededRandom(seed: number): () => number {
+  // Mulberry32 keeps the stream reproducible with 32-bit integer arithmetic.
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+export type TenantSpec = { tenant: string; rate: number; startMs: number; endMs: number };
+
+export function tenantArrivals(specs: TenantSpec[], seed: number) {
+  const arrivals: { atMs: number; tenant: string }[] = [];
+  for (const { tenant, rate, startMs, endMs } of specs) {
+    const streamSeed = createHash('sha256').update(`${seed}:${tenant}`).digest().readUInt32LE();
+    for (const offset of poissonArrivals(rate, endMs - startMs, seededRandom(streamSeed))) {
+      arrivals.push({ atMs: startMs + offset, tenant });
+    }
+  }
+  return arrivals.sort((a, b) => a.atMs - b.atMs);
+}
+
 export type TurnSample = {
+  tenant?: string;
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
@@ -73,6 +98,52 @@ export type StepSummary = {
 };
 
 const seconds = (ms: number) => ms / 1000;
+
+/** Times are milliseconds from run start. Drain activity after endMs is excluded. */
+export function summarizeTenants(
+  samples: TurnSample[],
+  { endMs, slots }: { endMs: number; slots: number },
+) {
+  if (!Number.isFinite(endMs) || endMs <= 0) throw new Error('endMs must be positive');
+  if (!Number.isSafeInteger(slots) || slots <= 0)
+    throw new Error('slots must be a positive integer');
+  const groups = new Map<string, { waits: number[]; censoredWaits: number[]; finished: number }>();
+  let busyMs = 0;
+  for (const { tenant, createdAt, startedAt, finishedAt } of samples) {
+    if (createdAt > endMs) continue;
+    if (!tenant) throw new Error('Tenant summary requires a tenant on every sample');
+    let group = groups.get(tenant);
+    if (!group) {
+      group = { waits: [], censoredWaits: [], finished: 0 };
+      groups.set(tenant, group);
+    }
+    if (startedAt === null || startedAt > endMs) {
+      group.censoredWaits.push(seconds(endMs - createdAt));
+      continue;
+    }
+    group.waits.push(seconds(startedAt - createdAt));
+    if (finishedAt !== null && finishedAt <= endMs) group.finished++;
+    busyMs += Math.min(finishedAt ?? endMs, endMs) - startedAt;
+  }
+
+  const summaries = Array.from(groups, ([tenant, { waits, censoredWaits, finished }]) => {
+    const summary = {
+      offered: waits.length + censoredWaits.length,
+      started: waits.length,
+      finished,
+      censored: censoredWaits.length,
+      queueWait: {
+        p50: percentile(waits, 50),
+        p95: percentile(waits, 95),
+        p99: percentile(waits, 99),
+      },
+      censoredWaitP95: percentile([...waits, ...censoredWaits], 95),
+      throughput: finished / seconds(endMs),
+    };
+    return [tenant, summary] as const;
+  });
+  return { tenants: Object.fromEntries(summaries), utilization: busyMs / (slots * endMs) };
+}
 
 export function summarize(
   rate: number,
