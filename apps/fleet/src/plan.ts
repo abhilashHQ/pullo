@@ -7,6 +7,7 @@ export type Params = {
   warmSpare: number;
   maxHosts: number;
   idleToZeroS: number;
+  scaleInDelayS: number;
 };
 
 export type Host = Instance & {
@@ -20,6 +21,8 @@ export type Input = Omit<Demand, 'busy'> & {
   now: number;
   hosts: Host[];
   desired?: number;
+  /** The most hosts needed at any tick within the scale-in delay. Draining stops above it. */
+  peak?: number;
   params: Params;
 };
 
@@ -43,9 +46,12 @@ export function capacity(input: Input) {
 export function plan(input: Input) {
   const { serving, draining, needed } = capacity(input);
   const minServing = Math.ceil((input.queued + input.running) / input.params.slotsPerHost);
+  // Scale out at once, scale in only below the recent peak, so a lull between Poisson bursts does
+  // not drain a host the next burst needs.
+  const keep = Math.max(needed, input.peak ?? 0, minServing);
   const drain = serving
     .sort((a, b) => a.busy - b.busy)
-    .slice(0, Math.max(0, serving.length - Math.max(needed, minServing)))
+    .slice(0, Math.max(0, serving.length - keep))
     .map((host) => host.instanceId);
   const undrain = draining
     .filter((host) => !host.drained)

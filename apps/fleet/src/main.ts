@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { autoScalingGroup } from './asg.ts';
 import { demandSql, type Demand } from './demand.ts';
-import { tick, type Dependencies } from './tick.ts';
+import { tick, type Dependencies, type Sample } from './tick.ts';
 
 const env = z
   .object({
@@ -21,6 +21,7 @@ const env = z
     FLEET_WARM_SPARE: z.coerce.number().int().nonnegative().default(0),
     FLEET_MAX_HOSTS: z.coerce.number().int().nonnegative().default(3),
     FLEET_IDLE_TO_ZERO_S: z.coerce.number().int().nonnegative().default(600),
+    FLEET_SCALE_IN_DELAY_S: z.coerce.number().int().nonnegative().default(300),
   })
   .parse(process.env);
 
@@ -30,6 +31,7 @@ const params = {
   warmSpare: env.FLEET_WARM_SPARE,
   maxHosts: env.FLEET_MAX_HOSTS,
   idleToZeroS: env.FLEET_IDLE_TO_ZERO_S,
+  scaleInDelayS: env.FLEET_SCALE_IN_DELAY_S,
 };
 const telemetry = startTelemetry('pullo-fleet');
 const { pool } = createDb(env.DATABASE_URL);
@@ -55,6 +57,7 @@ const deps: Dependencies = {
 };
 
 let last: Awaited<ReturnType<typeof tick>> | undefined;
+const history: Sample[] = [];
 gauge('pullo.fleet.hosts.desired', 'Planned group capacity', (observe) => {
   if (last) observe(last.actions.desiredHosts);
 });
@@ -74,7 +77,7 @@ process.once('SIGINT', () => stop.abort());
 while (!stop.signal.aborted) {
   const started = Date.now();
   try {
-    last = await tick(deps, params, env.FLEET_DRY_RUN === '1');
+    last = await tick(deps, params, env.FLEET_DRY_RUN === '1', history);
     console.log(JSON.stringify(last));
   } catch (err) {
     console.error(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));

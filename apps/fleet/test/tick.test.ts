@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { tick } from '../src/tick.ts';
+import { peakNeeded, tick, type Sample } from '../src/tick.ts';
 
 const params = {
   slotsPerHost: 2,
@@ -7,6 +7,7 @@ const params = {
   warmSpare: 0,
   maxHosts: 3,
   idleToZeroS: 600,
+  scaleInDelayS: 300,
 };
 
 function setup() {
@@ -86,5 +87,17 @@ describe('tick', () => {
     await expect(tick(deps, params, false)).rejects.toThrow('redis down');
     expect(asg.terminate).not.toHaveBeenCalled();
     expect((await tick(deps, params, false)).draining).toBe(1);
+  });
+});
+
+describe('peakNeeded', () => {
+  it('keeps the highest need inside the window and forgets older ones', () => {
+    const history: Sample[] = [];
+    expect(peakNeeded(history, { at: 0, needed: 3 }, 300_000)).toBe(3);
+    expect(peakNeeded(history, { at: 60_000, needed: 1 }, 300_000)).toBe(3);
+    expect(peakNeeded(history, { at: 299_999, needed: 0 }, 300_000)).toBe(3);
+    expect(peakNeeded(history, { at: 300_000, needed: 0 }, 300_000)).toBe(1);
+    expect(peakNeeded(history, { at: 360_000, needed: 0 }, 300_000)).toBe(0);
+    expect(history.map((s) => s.at)).toEqual([299_999, 300_000, 360_000]);
   });
 });

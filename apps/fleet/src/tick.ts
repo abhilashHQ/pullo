@@ -13,7 +13,20 @@ export type Dependencies = {
   asg: Asg;
 };
 
-export async function tick(deps: Dependencies, params: Params, dryRun: boolean) {
+export type Sample = { at: number; needed: number };
+
+export function peakNeeded(history: Sample[], sample: Sample, windowMs: number) {
+  history.push(sample);
+  while (history.length > 0 && history[0]!.at <= sample.at - windowMs) history.shift();
+  return Math.max(...history.map((s) => s.needed));
+}
+
+export async function tick(
+  deps: Dependencies,
+  params: Params,
+  dryRun: boolean,
+  history: Sample[] = [],
+) {
   const { asg, redis } = deps;
   const demand = await deps.demand();
   const group = dryRun ? { desired: 0, instances: [] } : await asg.describe();
@@ -30,9 +43,11 @@ export async function tick(deps: Dependencies, params: Params, dryRun: boolean) 
       };
     }),
   );
-  const input = { ...demand, now: Date.now(), hosts, desired: group.desired, params };
-  const { slots, needed, serving, draining } = capacity(input);
-  const actions = plan(input);
+  const now = Date.now();
+  const base = { ...demand, now, hosts, desired: group.desired, params };
+  const { slots, needed, serving, draining } = capacity(base);
+  const peak = peakNeeded(history, { at: now, needed }, params.scaleInDelayS * 1000);
+  const actions = plan({ ...base, peak });
   const report = {
     λ: demand.arrivalRatePerS,
     S: demand.serviceTimeS,
@@ -40,6 +55,7 @@ export async function tick(deps: Dependencies, params: Params, dryRun: boolean) 
     running: demand.running,
     slots,
     needed,
+    peak,
     serving: serving.length,
     draining: draining.length,
     actions,

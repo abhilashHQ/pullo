@@ -8,6 +8,7 @@ const params = {
   warmSpare: 0,
   maxHosts: 3,
   idleToZeroS: 600,
+  scaleInDelayS: 300,
 };
 const idle: Input = {
   now,
@@ -91,6 +92,16 @@ describe('plan', () => {
       'adds a warm spare for recent arrivals',
       { queued: 1, lastArrivalAt: now - 1, params: { ...params, warmSpare: 1 } },
       { desiredHosts: 2 },
+    ],
+    [
+      'holds hosts up to the recent peak instead of draining in a lull',
+      { hosts: [b, a], running: 1, peak: 2 },
+      { desiredHosts: 2 },
+    ],
+    [
+      'drains below the recent peak once it falls',
+      { hosts: [b, a, host('e')], running: 1, peak: 2 },
+      { desiredHosts: 3, drain: ['a'] },
     ],
     ['clamps scale-out at maxHosts', { queued: 100 }, { desiredHosts: 3 }],
     ['avoids duplicate launches during ASG lag', { desired: 3, queued: 3 }, { desiredHosts: 3 }],
