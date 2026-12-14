@@ -3,17 +3,19 @@
 # sandbox images, the benchmark fixture repo and the worker's systemd unit. Expects REGISTRY and
 # TAG in the environment and the bundle unpacked in the current directory.
 set -euxo pipefail
-dnf install -y docker git
+dnf install -y docker git bzip2
 systemctl enable --now docker
 
-url=https://storage.googleapis.com/gvisor/releases/release/latest/x86_64
+# Releases ship as one tarball: runsc and the containerd shim at the top, plus a gvisor-bin/ dir
+# that runsc loads its helpers from, so the layout is kept next to runsc.
+gvisor=20261207
+url=https://storage.googleapis.com/gvisor/releases/release/$gvisor/x86_64
 cd /tmp
-for f in runsc containerd-shim-runsc-v1; do
-  curl -fsSLO "$url/$f"
-  curl -fsSLO "$url/$f.sha512"
-  sha512sum -c "$f.sha512"
-  install -m 0755 "$f" /usr/local/bin/
-done
+curl -fsSLO "$url/gvisor.tar.bz2"
+curl -fsSLO "$url/gvisor.tar.bz2.sha512"
+sha512sum -c gvisor.tar.bz2.sha512
+tar -xjf gvisor.tar.bz2 -C /usr/local/bin --no-same-owner
+rm gvisor.tar.bz2 gvisor.tar.bz2.sha512
 cd -
 /usr/local/bin/runsc install
 systemctl restart docker

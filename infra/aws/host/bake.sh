@@ -7,9 +7,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 tag=${1:-p3}
 region=ap-south-1
-tf() { terraform -chdir="$here/.." output -raw "$1"; }
+# Git Bash rewrites /-prefixed args such as SSM parameter names, so conversion stays off and
+# Windows-native terraform gets a C:/ style path (pwd -W) instead.
+export MSYS_NO_PATHCONV=1
+# The AWS CLI on Windows prints through cp1252 and dies on the install log's non-ASCII output.
+export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+infra=$(cd "$here/.." && { pwd -W 2>/dev/null || pwd; })
+tf() { terraform -chdir="$infra" output -raw "$1"; }
 registry=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$region.amazonaws.com
-subnet=$(terraform -chdir="$here/.." output -json subnet_ids | python -c 'import json,sys; print(json.load(sys.stdin)[0])')
+subnet=$(terraform -chdir="$infra" output -json subnet_ids | python -c 'import json,sys; print(json.load(sys.stdin)[0])')
 base=$(aws ssm get-parameter --region $region \
   --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
   --query Parameter.Value --output text)
