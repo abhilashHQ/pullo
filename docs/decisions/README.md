@@ -27,6 +27,7 @@ it and the old one gets a `Superseded by` line.
 | [0015](0015-durable-turns.md)                            | Durable turns: a step journal in Postgres                       | Accepted                   |
 | [0016](0016-observability-and-load.md)                   | Observability: one trace per turn, and an open-loop load test   | Accepted                   |
 | [0017](0017-sandbox-fleet.md)                            | Sandbox fleet: spot hosts, a queue-driven autoscaler and gVisor | Accepted                   |
+| [0018](0018-tenancy-and-fair-queueing.md)                | Tenancy and fair queueing: Postgres run queue, SFQ              | Proposed                   |
 
 ## Template
 
