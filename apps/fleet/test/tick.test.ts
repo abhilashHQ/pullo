@@ -32,7 +32,22 @@ function setup() {
     setDesired: vi.fn().mockResolvedValue(undefined),
     terminate: vi.fn().mockResolvedValue(undefined),
   };
-  const deps = { demand: () => Promise.resolve(load), redis, asg };
+  const deps = {
+    demand: () =>
+      Promise.resolve({
+        ...load,
+        tenants: [
+          {
+            arrivalRatePerS: load.arrivalRatePerS,
+            eligible: load.queued,
+            occupied: load.running,
+            maxRunning: null,
+          },
+        ],
+      }),
+    redis,
+    asg,
+  };
   return { deps, load, redis, requests, asg };
 }
 
