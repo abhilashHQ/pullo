@@ -16,8 +16,11 @@ resource "aws_instance" "control" {
     encrypted   = true
   }
 
+  # Hop limit 2: the fleet controller runs in a container behind Docker's bridge and takes the
+  # instance role's credentials from metadata.
   metadata_options {
-    http_tokens = "required"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
   }
 
   lifecycle {

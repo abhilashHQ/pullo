@@ -72,6 +72,24 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # Off until the host group exists: docker compose --profile fleet up -d fleet
+  fleet:
+    image: ${REGISTRY:?}/pullo-fleet:${TAG:-p3}
+    profiles: [fleet]
+    environment:
+      ASG_NAME: pullo-hosts
+      AWS_REGION: ap-south-1
+      DATABASE_URL: postgresql://pullo:${POSTGRES_PASSWORD}@postgres:5432/pullo
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+      FLEET_DRY_RUN: ${FLEET_DRY_RUN:-0}
+      FLEET_WARM_SPARE: ${FLEET_WARM_SPARE:-0}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
   collector:
     image: otel/opentelemetry-collector-contrib:0.167.0
     command: ['--config=/etc/otelcol/config.yaml']
