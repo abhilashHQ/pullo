@@ -1,5 +1,5 @@
 resource "aws_ecr_repository" "images" {
-  for_each             = toset(["pullo-api", "pullo-worker", "pullo-sandbox"])
+  for_each             = toset(["pullo-api", "pullo-worker", "pullo-sandbox", "pullo-fleet"])
   name                 = each.key
   image_tag_mutability = "MUTABLE"
   force_delete         = true
