@@ -83,7 +83,41 @@ runc it is 0.2 s of a 13 s turn.
 
 ## Results
 
-Pending.
+Runtime comparison, 2026-12-14. Same profile as 0016: open-loop Poisson arrivals, three 300 s steps,
+scripted mock model at 1.5 s per call, the add-bug fixture repo. Fleet of c7i.large spot hosts,
+2 slots each, group max 3 (6 slots), no warm spare, every run starting from zero hosts. Numbers are
+recomputed from the runs table with `summarize()`, steps bucketed by the control box's clock.
+
+| runtime | asked/s | arrived/s | ok    | util | service | wait p50 | wait p95 | turn p50 | turn p95 | turn p99 |
+| ------- | ------- | --------- | ----- | ---- | ------- | -------- | -------- | -------- | -------- | -------- |
+| runc    | 0.1     | 0.077     | 23/23 | 0.16 | 12.1 s  | 0.0 s    | 62.5 s   | 11.9 s   | 75.5 s   | 79.1 s   |
+| runc    | 0.2     | 0.190     | 57/57 | 0.38 | 11.9 s  | 0.0 s    | 28.0 s   | 12.1 s   | 39.9 s   | 49.7 s   |
+| runc    | 0.3     | 0.293     | 88/88 | 0.59 | 12.1 s  | 0.0 s    | 8.4 s    | 11.9 s   | 20.9 s   | 22.1 s   |
+| runsc   | 0.1     | 0.080     | 24/24 | 0.17 | 12.9 s  | 0.0 s    | 40.8 s   | 12.4 s   | 54.0 s   | 57.5 s   |
+| runsc   | 0.2     | 0.210     | 63/63 | 0.43 | 12.1 s  | 0.0 s    | 12.9 s   | 12.5 s   | 25.0 s   | 30.5 s   |
+| runsc   | 0.3     | 0.280     | 84/84 | 0.58 | 12.4 s  | 0.0 s    | 3.9 s    | 12.5 s   | 16.8 s   | 24.8 s   |
+
+Median phase times at 0.3/s, runc vs runsc: verify 0.13 s vs 0.30 s, copy 0.04 s vs 0.09 s,
+diff 0.04 s vs 0.07 s, agent (model calls plus the commands it runs) 11.06 s vs 11.28 s, sandbox
+start 0.18 s vs 0.19 s.
+
+- gVisor costs about 0.5 s on a 12 s turn (4%). The tax sits on work that runs inside the sandbox:
+  the test run and file copies take roughly twice as long under systrap, container start does not
+  move. The mock model dominates these turns, so on a turn that spends more of its time running
+  code inside the sandbox the share grows. It is still small enough that runsc stays the default.
+- Every turn succeeded under both runtimes: 339 of 339.
+- The tail is cold start, not the runtime. Each run began with zero hosts; the first turns waited
+  40 to 60 s for a spot host to boot and pull, which is the whole p95 of the first step. Wait p50
+  is 0 at every rate. The runsc run's lower tails come from how the cold backlog spread over the
+  steps, not from gVisor being faster.
+- Against 0016's laptop fleet (4 slots), 0.3/s pushed wait p95 to 37.4 s there; here the
+  controller sized to 6 slots and held it at 3.9 to 8.4 s at 0.58 utilization.
+- Scale to zero: with no warm spare the fleet emptied about 6 minutes after the last arrival, when
+  the 5 minute arrival window drained to 0, before the 10 minute idle mark. The idle mark only
+  holds hosts when `warm_spare` is set.
+
+Still to measure: spot interruption under load (FIS), and first-turn latency cold vs with a warm
+spare.
 
 ## Alternatives considered
 
