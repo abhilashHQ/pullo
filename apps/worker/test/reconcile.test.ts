@@ -14,10 +14,6 @@ beforeEach(async () => {
 });
 
 const run = () => createRun(db, { repoUrl: 'https://x/y', task: 't' });
-const age = (id: string, column: 'heartbeat_at', secs: number) =>
-  db.execute(
-    sql`update runs set ${sql.raw(column)} = now() - make_interval(secs => ${secs}) where id = ${id}`,
-  );
 
 function queue(states: Record<string, string>) {
   const removed: string[] = [];
@@ -69,14 +65,13 @@ describe('reconcileRuns', () => {
     const healthy = await run();
     await claimRun(db, healthy.id, 'alive');
     const dead = await run();
-    await claimRun(db, dead.id, 'dead');
-    await age(dead.id, 'heartbeat_at', 60);
+    await claimRun(db, dead.id, 'dead', 0);
     const done = await run();
     const { attempt } = (await claimRun(db, done.id, 'w'))!;
     await completeRun(db, done.id, attempt, { status: 'succeeded' });
 
     const { enqueued, enqueue } = collect();
-    const out = await reconcileRuns(db, queue({}).lookup, enqueue, { leaseMs: 30_000 });
+    const out = await reconcileRuns(db, queue({}).lookup, enqueue);
     expect(out.takenOver).toEqual([dead.id]);
     expect(enqueued).toEqual([[dead.id, 1]]);
     expect(await claimRun(db, dead.id, 'rescuer', 30_000)).toEqual({ attempt: 2, lostAttempts: 1 });

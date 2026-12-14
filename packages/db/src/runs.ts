@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { approvals, runs } from './schema.ts';
 import type {
   Approval,
@@ -17,14 +17,19 @@ export const DEFAULT_LEASE_MS = 30_000;
 /** Takeovers in a row without a new journal step before a turn is given up as a crash loop. */
 export const MAX_LOST_ATTEMPTS = 5;
 
-const leaseExpired = (leaseMs: number) =>
-  or(
-    isNull(runs.heartbeatAt),
-    lt(runs.heartbeatAt, sql`now() - make_interval(secs => ${leaseMs / 1000})`),
-  );
+const leaseExpired = () =>
+  or(isNull(runs.leaseExpiresAt), lte(runs.leaseExpiresAt, sql`clock_timestamp()`));
+
+export const leaseRenewal = (leaseMs: number) => ({
+  heartbeatAt: sql`clock_timestamp()`,
+  leaseExpiresAt: sql`clock_timestamp() + make_interval(secs => ${leaseMs / 1000})`,
+});
 
 const fenced = (id: string, attempt: number) =>
   and(eq(runs.id, id), eq(runs.attempt, attempt), eq(runs.status, 'running'));
+
+export const holdsLease = (id: string, attempt: number) =>
+  and(fenced(id, attempt), gt(runs.leaseExpiresAt, sql`clock_timestamp()`));
 
 export async function createRun(db: Db, input: CreateRunInput): Promise<Run> {
   const [run] = await db
@@ -66,12 +71,12 @@ export async function claimRun(
       lostAttempts: sql`${runs.lostAttempts} + case when ${runs.status} = 'running' then 1 else 0 end`,
       workerId,
       startedAt: sql`coalesce(${runs.startedAt}, now())`,
-      heartbeatAt: sql`now()`,
+      ...leaseRenewal(leaseMs),
     })
     .where(
       and(
         eq(runs.id, id),
-        or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired(leaseMs))),
+        or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired())),
       ),
     )
     .returning({ attempt: runs.attempt, lostAttempts: runs.lostAttempts });
@@ -79,25 +84,30 @@ export async function claimRun(
 }
 
 export async function abandonRun(db: Db, id: string, attempt: number): Promise<void> {
-  await db.update(runs).set({ heartbeatAt: null }).where(fenced(id, attempt));
+  await db.update(runs).set({ leaseExpiresAt: null }).where(fenced(id, attempt));
 }
 
 /** Renews the current lease only. A heartbeat in flight must not revive an abandoned lease. */
-export async function heartbeat(db: Db, id: string, attempt: number): Promise<boolean> {
+export async function heartbeat(
+  db: Db,
+  id: string,
+  attempt: number,
+  leaseMs = DEFAULT_LEASE_MS,
+): Promise<boolean> {
   const rows = await db
     .update(runs)
-    .set({ heartbeatAt: sql`now()` })
-    .where(and(fenced(id, attempt), isNotNull(runs.heartbeatAt)))
+    .set(leaseRenewal(leaseMs))
+    .where(holdsLease(id, attempt))
     .returning({ id: runs.id });
   return rows.length === 1;
 }
 
 /** Running attempts whose lease ran out: their worker died or lost its connection. */
-export async function staleRuns(db: Db, leaseMs = DEFAULT_LEASE_MS, limit = 200): Promise<Run[]> {
+export async function staleRuns(db: Db, limit = 200): Promise<Run[]> {
   return db
     .select()
     .from(runs)
-    .where(and(eq(runs.status, 'running'), leaseExpired(leaseMs)))
+    .where(and(eq(runs.status, 'running'), leaseExpired()))
     .limit(limit);
 }
 
@@ -114,7 +124,7 @@ export async function suspendRun(
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(runs)
-      .set({ status: 'waiting', heartbeatAt: null })
+      .set({ status: 'waiting', heartbeatAt: null, leaseExpiresAt: null })
       .where(fenced(id, attempt))
       .returning({ id: runs.id });
     if (!row) return undefined;
@@ -140,7 +150,7 @@ export async function suspendRun(
 export async function resumeRun(db: Db, id: string): Promise<Run | undefined> {
   const [row] = await db
     .update(runs)
-    .set({ status: 'queued', queuedAt: sql`now()` })
+    .set({ status: 'queued', queuedAt: sql`clock_timestamp()` })
     .where(and(eq(runs.id, id), eq(runs.status, 'waiting')))
     .returning();
   return row;

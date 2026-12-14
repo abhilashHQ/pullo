@@ -1,6 +1,7 @@
-import { and, eq } from 'drizzle-orm';
-import { approvals } from './schema.ts';
-import type { Approval, ApprovalStatus, Db } from './types.ts';
+import { and, eq, sql } from 'drizzle-orm';
+import { resumeRun } from './runs.ts';
+import { approvals, runs } from './schema.ts';
+import type { Approval, ApprovalStatus, Db, Run } from './types.ts';
 
 export async function createApproval(
   db: Db,
@@ -45,17 +46,28 @@ export async function pendingApproval(db: Db, runId: string): Promise<Approval |
   return row;
 }
 
-/** Settles a pending approval. Returns the row, or undefined if it was already settled. */
-export async function decideApproval(
+export async function decideAndResume(
   db: Db,
-  id: string,
+  approvalId: string,
   status: Exclude<ApprovalStatus, 'pending'>,
   forTurn = false,
-): Promise<Approval | undefined> {
-  const [row] = await db
-    .update(approvals)
-    .set({ status, forTurn, decidedAt: new Date() })
-    .where(and(eq(approvals.id, id), eq(approvals.status, 'pending')))
-    .returning();
-  return row;
+): Promise<{ approval: Approval; run: Run | undefined } | undefined> {
+  return db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ runId: approvals.runId })
+      .from(approvals)
+      .where(eq(approvals.id, approvalId));
+    if (!target) return undefined;
+
+    // Match cancelRun's lock order before competing for the pending decision.
+    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, target.runId)).for('update');
+    const [approval] = await tx
+      .update(approvals)
+      .set({ status, forTurn, decidedAt: sql`clock_timestamp()` })
+      .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'pending')))
+      .returning();
+    if (!approval) return undefined;
+    const run = await resumeRun(tx, target.runId);
+    return { approval, run };
+  });
 }

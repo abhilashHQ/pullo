@@ -2,7 +2,7 @@ import {
   cancelRun,
   claimRun,
   createRun,
-  decideApproval,
+  decideAndResume,
   getApproval,
   getRun,
   resumeRun,
@@ -59,8 +59,7 @@ describe('approver', () => {
   it('answers from the recorded decision when the run resumes', async () => {
     const first = await setup();
     await first.approve(call);
-    await decideApproval(db, first.shown[0]!.id, 'allowed', true);
-    await resumeRun(db, first.run.id);
+    await decideAndResume(db, first.shown[0]!.id, 'allowed', true);
     const { attempt } = (await claimRun(db, first.run.id, 'w2'))!;
     const again = approver({
       db,
@@ -75,8 +74,7 @@ describe('approver', () => {
   it('turns an expired approval into a denial with a reason', async () => {
     const { run, approve, shown } = await setup();
     await approve(call);
-    await decideApproval(db, shown[0]!.id, 'expired');
-    await resumeRun(db, run.id);
+    await decideAndResume(db, shown[0]!.id, 'expired');
     const { attempt } = (await claimRun(db, run.id, 'w2'))!;
     const again = approver({
       db,

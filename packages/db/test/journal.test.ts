@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { appendJournal, readJournal } from '../src/journal.ts';
-import { cancelRun, claimRun, createRun } from '../src/runs.ts';
-import { expireLease, reset, testDb, type TestDb } from '../src/testing.ts';
+import { abandonRun, cancelRun, claimRun, createRun, getRun } from '../src/runs.ts';
+import { reset, testDb, type TestDb } from '../src/testing.ts';
 
 let db: TestDb;
 beforeAll(async () => {
@@ -18,14 +18,26 @@ const input = { repoUrl: 'https://github.com/x/y', task: 't' };
 const entry = (n: number) => ({ kind: 'llm', step: n });
 
 describe('journal', () => {
+  it.each(['abandoned', 'expired'])('leaves an %s lease untouched', async (state) => {
+    const run = await createRun(db, input);
+    const { attempt } = (await claimRun(db, run.id, 'a', state === 'expired' ? 0 : 30_000))!;
+    if (state === 'abandoned') await abandonRun(db, run.id, attempt);
+    const before = await getRun(db, run.id);
+    expect(await appendJournal(db, run.id, attempt, { seq: 0, entry: entry(1) })).toBe(false);
+    expect(await getRun(db, run.id)).toEqual(before);
+    expect(await readJournal(db, run.id)).toEqual([]);
+  });
+
   it('appends in order and reads back across attempts', async () => {
     const run = await createRun(db, input);
     const { attempt: first } = (await claimRun(db, run.id, 'a'))!;
-    expect(await appendJournal(db, run.id, first, { seq: 0, entry: entry(1) })).toBe(true);
-    expect(await appendJournal(db, run.id, first, { seq: 1, entry: entry(1), diff: 'd1' })).toBe(
+    expect(await appendJournal(db, run.id, first, { seq: 0, entry: entry(1) }, 5000)).toBe(true);
+    const renewed = (await getRun(db, run.id))!;
+    const duration = renewed.leaseExpiresAt!.getTime() - renewed.heartbeatAt!.getTime();
+    expect(duration).toBeCloseTo(5000, -1);
+    expect(await appendJournal(db, run.id, first, { seq: 1, entry: entry(1), diff: 'd1' }, 0)).toBe(
       true,
     );
-    await expireLease(db, run.id);
     const { attempt: second } = (await claimRun(db, run.id, 'b'))!;
     expect(await appendJournal(db, run.id, second, { seq: 2, entry: entry(2) })).toBe(true);
 
@@ -39,21 +51,19 @@ describe('journal', () => {
 
   it('clears the lost-attempt count when a takeover makes progress', async () => {
     const run = await createRun(db, input);
-    await claimRun(db, run.id, 'a');
-    await expireLease(db, run.id);
-    await claimRun(db, run.id, 'b');
-    await expireLease(db, run.id);
+    await claimRun(db, run.id, 'a', 0);
+    await claimRun(db, run.id, 'b', 0);
     const third = (await claimRun(db, run.id, 'c'))!;
     expect(third.lostAttempts).toBe(2);
-    expect(await appendJournal(db, run.id, third.attempt, { seq: 0, entry: entry(1) })).toBe(true);
-    await expireLease(db, run.id);
+    expect(await appendJournal(db, run.id, third.attempt, { seq: 0, entry: entry(1) }, 0)).toBe(
+      true,
+    );
     expect((await claimRun(db, run.id, 'd'))!.lostAttempts).toBe(1);
   });
 
   it('refuses appends from an attempt that lost the run', async () => {
     const run = await createRun(db, input);
-    const { attempt: stale } = (await claimRun(db, run.id, 'a'))!;
-    await expireLease(db, run.id);
+    const { attempt: stale } = (await claimRun(db, run.id, 'a', 0))!;
     await claimRun(db, run.id, 'b');
     expect(await appendJournal(db, run.id, stale, { seq: 0, entry: entry(1) })).toBe(false);
     await cancelRun(db, run.id);

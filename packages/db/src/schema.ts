@@ -80,6 +80,7 @@ export const runs = pgTable(
     queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp('started_at', { withTimezone: true }),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
 
     steps: integer('steps').notNull().default(0),

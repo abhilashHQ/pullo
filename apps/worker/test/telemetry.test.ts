@@ -74,7 +74,7 @@ describe('turn traces', () => {
 
   it('records a takeover in the same trace, waiting from the dead worker’s last heartbeat', async () => {
     const { run } = await chatFromRequest();
-    await claimRun(db, run.id, 'dead');
+    await claimRun(db, run.id, 'dead', 0);
     await expireLease(db, run.id);
     await executeRun(deps(reply()), run.id);
 

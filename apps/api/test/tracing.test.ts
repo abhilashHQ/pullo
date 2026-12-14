@@ -93,7 +93,11 @@ describe('request tracing', () => {
       tool: 'run_command',
       args: {},
     }))!;
-    await post(`/approvals/${approval.id}`, { decision: 'allow' });
+    const path = `/approvals/${approval.id}`;
+    expect((await post(path, { decision: 'allow' })).status).toBe(200);
+    expect((await getRun(db, run.id))?.status).toBe('queued');
+    expect((await post(path, { decision: 'deny' })).status).toBe(409);
+    expect((await post(`/approvals/${run.id}`, { decision: 'allow' })).status).toBe(404);
     const [point] = await otel.points('pullo.approval.wait');
     expect(point?.attributes).toEqual({ decision: 'allowed' });
     expect((point?.value as { count: number }).count).toBe(1);

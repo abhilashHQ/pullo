@@ -187,6 +187,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     attempt,
     deps.watchIntervalMs ?? DEFAULT_WATCH_INTERVAL_MS,
     lose,
+    deps.leaseMs,
   );
 
   const live = (message: LiveMessage) => {
@@ -269,7 +270,13 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       if (now.stdout !== (workspaceDiff ?? '')) diff = workspaceDiff = now.stdout;
     }
     deps.evacuate?.throwIfAborted();
-    journalWrite = appendJournal(db, runId, attempt, { seq: journalSeq, entry, diff });
+    journalWrite = appendJournal(
+      db,
+      runId,
+      attempt,
+      { seq: journalSeq, entry, diff },
+      deps.leaseMs,
+    );
     const appended = await journalWrite;
     journalWrite = undefined;
     meters().journalAppend.record((performance.now() - started) / 1000, {

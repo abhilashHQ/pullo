@@ -13,7 +13,7 @@ import {
   getRun,
   listRunEvents,
 } from '@pullo/db';
-import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
+import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import {
   createMockProvider,
   LLMError,
@@ -281,7 +281,9 @@ describe('executeRun', () => {
       model: 'mock',
       async complete(req) {
         if (inner.calls.length === 0) {
-          await expireLease(db, run.id);
+          await db.execute(
+            sql`update runs set lease_expires_at = clock_timestamp() where id = ${run.id}`,
+          );
           await claimRun(db, run.id, 'other-worker');
         }
         return inner.complete(req);

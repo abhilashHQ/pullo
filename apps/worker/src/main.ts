@@ -208,7 +208,7 @@ async function reconcile() {
       db,
       runsQueue,
       (id, attempt) => enqueueRun(runsQueue, id, attempt),
-      { leaseMs: env.LEASE_MS, approvalTimeoutMs: env.APPROVAL_TIMEOUT_MS },
+      { approvalTimeoutMs: env.APPROVAL_TIMEOUT_MS },
     );
     const say = (ids: string[], what: string) => {
       if (ids.length) console.log(`reconcile: ${what} ${ids.map(shortId).join(', ')}`);

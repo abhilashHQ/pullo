@@ -4,10 +4,9 @@ import {
   cancelRun,
   createRun,
   createSession,
-  decideApproval,
+  decideAndResume,
   getApproval,
   getRun,
-  resumeRun,
   commitRefusal,
   createCommit,
   getSession,
@@ -344,20 +343,19 @@ export function createApp(deps: AppDeps): Express {
   app.post('/approvals/:id', async (req, res) => {
     const { id } = runIdParam.parse(req.params);
     const { decision } = decisionBody.parse(req.body);
-    const approval = await decideApproval(
+    const result = await decideAndResume(
       deps.db,
       id,
       decision === 'deny' ? 'denied' : 'allowed',
       decision === 'allow_turn',
     );
-    if (approval) {
+    if (result) {
+      const { approval, run } = result;
       meters().approvalWait.record(
         ((approval.decidedAt ?? new Date()).getTime() - approval.createdAt.getTime()) / 1000,
         { decision: approval.status },
       );
-      // the run parked itself when it asked; put it back in line. If the queue is down, the
-      // reconciler finds the queued run in Postgres and enqueues it.
-      const run = await resumeRun(deps.db, approval.runId);
+      // If the queue is down, the reconciler finds the resumed run in Postgres.
       if (run) await deps.enqueue(run.id, run.attempt).catch(() => {});
       res.json({ approval });
       return;

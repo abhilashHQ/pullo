@@ -1,6 +1,6 @@
 import { claimRun, createSession, getRun, readJournal } from '@pullo/db';
 import * as runs from '@pullo/db';
-import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
+import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,7 +38,7 @@ describe('executeRun', () => {
     vi.spyOn(llm, 'complete').mockImplementationOnce(async ({ signal }) => {
       evacuate.abort();
       stopped = signal?.aborted === true;
-      releasedDuringCall = (await getRun(db, run.id))?.heartbeatAt === null;
+      releasedDuringCall = (await getRun(db, run.id))?.leaseExpiresAt === null;
       throw new Error('interrupted');
     });
     try {
@@ -51,7 +51,7 @@ describe('executeRun', () => {
       expect(complete).not.toHaveBeenCalled();
       expect(await getRun(db, run.id)).toMatchObject({
         status: 'running',
-        heartbeatAt: null,
+        leaseExpiresAt: null,
         finishedAt: null,
       });
       expect(await telemetry.points('pullo.worker.evacuations')).toMatchObject([{ value: 1 }]);
@@ -75,7 +75,7 @@ describe('executeRun', () => {
     );
     expect(await getRun(db, run.id)).toMatchObject({
       status: 'running',
-      heartbeatAt: null,
+      leaseExpiresAt: null,
       finishedAt: null,
       failureKind: null,
     });
@@ -105,7 +105,10 @@ describe('executeRun', () => {
     const abandoned = await getRun(db, run.id);
     expect(abandoned?.status).toBe('running');
     expect(abandoned?.heartbeatAt).toBeInstanceOf(Date);
-    await expireLease(db, run.id);
+    expect(abandoned?.leaseExpiresAt).toBeInstanceOf(Date);
+    await db.execute(
+      sql`update runs set lease_expires_at = clock_timestamp() where id = ${run.id}`,
+    );
     expect(await claimRun(db, run.id, 'other')).toEqual({ attempt: 2, lostAttempts: 1 });
   });
 
@@ -123,8 +126,7 @@ describe('executeRun', () => {
   it.each([5, 6])('checks the cap on claim after %i lost attempts', async (lostAttempts) => {
     const { run, deps, llm } = await chat();
     for (let i = 0; i < lostAttempts; i++) {
-      await claimRun(db, run.id, 'lost');
-      await expireLease(db, run.id);
+      await claimRun(db, run.id, 'lost', 0);
     }
     await executeRun(deps, run.id);
     const result = await getRun(db, run.id);

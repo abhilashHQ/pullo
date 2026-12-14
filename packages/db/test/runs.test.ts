@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { getApproval } from '../src/approvals.ts';
+import { decideAndResume, getApproval } from '../src/approvals.ts';
 import {
   abandonRun,
   cancelRun,
@@ -14,7 +14,7 @@ import {
   staleRuns,
   suspendRun,
 } from '../src/runs.ts';
-import { expireLease, reset, testDb, type TestDb } from '../src/testing.ts';
+import { reset, sql, testDb, type TestDb } from '../src/testing.ts';
 
 let db: TestDb;
 const input = { repoUrl: 'https://github.com/x/y', task: 'fix it', testCommand: 'npm test' };
@@ -72,17 +72,33 @@ describe('claimRun', () => {
 
   it('lets another worker take a running run over once its lease ran out', async () => {
     const run = await createRun(db, input);
-    await claimRun(db, run.id, 'worker-a');
-    await expireLease(db, run.id);
+    await claimRun(db, run.id, 'worker-a', 0);
     expect(await claimRun(db, run.id, 'worker-b')).toEqual({ attempt: 2, lostAttempts: 1 });
     expect((await getRun(db, run.id))?.workerId).toBe('worker-b');
+  });
+
+  it('refuses to renew an expired lease even before a takeover', async () => {
+    const run = await createRun(db, input);
+    const { attempt } = (await claimRun(db, run.id, 'worker-a', 0))!;
+    const expired = (await getRun(db, run.id))!;
+    expect(expired.leaseExpiresAt).toBeInstanceOf(Date);
+    expect(await heartbeat(db, run.id, attempt)).toBe(false);
+    expect(await getRun(db, run.id)).toEqual(expired);
+    expect(await staleRuns(db)).toEqual([expired]);
+    expect(await claimRun(db, run.id, 'worker-b')).toEqual({ attempt: 2, lostAttempts: 1 });
+    expect(await heartbeat(db, run.id, attempt)).toBe(false);
   });
 
   it('renews the lease for the attempt holding the run only', async () => {
     const run = await createRun(db, input);
     const { attempt: first } = (await claimRun(db, run.id, 'worker-a'))!;
-    expect(await heartbeat(db, run.id, first)).toBe(true);
-    await expireLease(db, run.id);
+    expect(await heartbeat(db, run.id, first, 5000)).toBe(true);
+    const renewed = (await getRun(db, run.id))!;
+    const duration = renewed.leaseExpiresAt!.getTime() - renewed.heartbeatAt!.getTime();
+    expect(duration).toBeCloseTo(5000, -1);
+    await db.execute(
+      sql`update runs set lease_expires_at = clock_timestamp() where id = ${run.id}`,
+    );
     const { attempt: second } = (await claimRun(db, run.id, 'worker-b'))!;
     expect(await heartbeat(db, run.id, first)).toBe(false);
     expect(await heartbeat(db, run.id, second)).toBe(true);
@@ -96,8 +112,7 @@ describe('claimRun', () => {
 
   it('never hands out the same attempt twice, even when takeovers race', async () => {
     const run = await createRun(db, input);
-    await claimRun(db, run.id, 'first');
-    await expireLease(db, run.id);
+    await claimRun(db, run.id, 'first', 0);
     const attempts = await Promise.all([1, 2, 3, 4].map((i) => claimRun(db, run.id, `w${i}`)));
     const won = attempts.filter((a) => a !== undefined);
     expect(won).toEqual([{ attempt: 2, lostAttempts: 1 }]);
@@ -106,9 +121,10 @@ describe('claimRun', () => {
   it('releases only the current lease and preserves the loss count across approval', async () => {
     const run = await createRun(db, input);
     const first = (await claimRun(db, run.id, 'a'))!;
+    const before = (await getRun(db, run.id))!;
     await abandonRun(db, run.id, first.attempt);
     expect(await heartbeat(db, run.id, first.attempt)).toBe(false);
-    expect(await staleRuns(db)).toMatchObject([{ id: run.id, heartbeatAt: null }]);
+    expect(await staleRuns(db)).toEqual([{ ...before, leaseExpiresAt: null }]);
     const second = (await claimRun(db, run.id, 'b'))!;
     expect(second).toEqual({ attempt: 2, lostAttempts: 1 });
     await abandonRun(db, run.id, first.attempt);
@@ -137,11 +153,13 @@ describe('claimRun', () => {
       tool: 'run_command',
       args: {},
     }))!;
-    await expireLease(db, run.id);
+    expect((await getRun(db, run.id))?.leaseExpiresAt).toBeNull();
     expect(await claimRun(db, run.id, 'other')).toBeUndefined();
     expect(await heartbeat(db, run.id, attempt)).toBe(false);
     expect(await cancelRun(db, run.id)).toBe(true);
     expect((await getApproval(db, approval.id))?.status).toBe('expired');
+    expect(await decideAndResume(db, approval.id, 'allowed')).toBeUndefined();
+    expect((await getRun(db, run.id))?.status).toBe('cancelled');
   });
 
   it('refuses finished runs', async () => {
@@ -151,11 +169,30 @@ describe('claimRun', () => {
   });
 });
 
+describe('decideAndResume', () => {
+  it('settles the approval and requeues once, preserving the first decision', async () => {
+    const run = await createRun(db, input);
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
+    const pending = (await suspendRun(db, run.id, attempt, {
+      step: 1,
+      callId: 'c',
+      tool: 'run_command',
+      args: {},
+    }))!;
+    const result = (await decideAndResume(db, pending.id, 'allowed', true))!;
+    expect(result.approval).toMatchObject({ id: pending.id, status: 'allowed', forTurn: true });
+    expect(result.approval.decidedAt).toBeInstanceOf(Date);
+    expect(result.run).toMatchObject({ id: run.id, attempt, status: 'queued' });
+    expect(await decideAndResume(db, pending.id, 'denied')).toBeUndefined();
+    expect(await getApproval(db, pending.id)).toEqual(result.approval);
+    expect(await getRun(db, run.id)).toEqual(result.run);
+  });
+});
+
 describe('fencing', () => {
   it('ignores writes from a stale attempt', async () => {
     const run = await createRun(db, input);
-    const { attempt: stale } = (await claimRun(db, run.id, 'worker-a'))!;
-    await expireLease(db, run.id);
+    const { attempt: stale } = (await claimRun(db, run.id, 'worker-a', 0))!;
     const { attempt: current } = (await claimRun(db, run.id, 'worker-b'))!;
 
     expect(await recordProgress(db, run.id, stale, usage)).toBe(false);

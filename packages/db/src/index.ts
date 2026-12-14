@@ -25,7 +25,7 @@ export { appendRunEvents, listRunEvents } from './events.ts';
 export { getSettings, saveSettings } from './settings.ts';
 export {
   createApproval,
-  decideApproval,
+  decideAndResume,
   findApproval,
   getApproval,
   pendingApproval,

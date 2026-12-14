@@ -1,13 +1,4 @@
-import {
-  decideApproval,
-  DEFAULT_LEASE_MS,
-  expiredWaits,
-  listRuns,
-  resumeRun,
-  staleRuns,
-  type Db,
-  type Run,
-} from '@pullo/db';
+import { decideAndResume, expiredWaits, listRuns, staleRuns, type Db, type Run } from '@pullo/db';
 import { runJobId } from '@pullo/queue';
 import { meters } from '@pullo/telemetry';
 import { APPROVAL_TIMEOUT_MS } from './approvals.ts';
@@ -15,7 +6,7 @@ import { APPROVAL_TIMEOUT_MS } from './approvals.ts';
 type Job = { getState(): Promise<string>; remove(): Promise<void> };
 export type JobLookup = { getJob(id: string): Promise<Job | undefined | null> };
 
-export type ReconcileOptions = { leaseMs?: number; approvalTimeoutMs?: number };
+export type ReconcileOptions = { approvalTimeoutMs?: number };
 
 export type Reconciled = { requeued: string[]; takenOver: string[]; expired: string[] };
 
@@ -49,18 +40,18 @@ export async function reconcileRuns(
   for (const run of await listRuns(db, { status: 'queued', limit: PAGE })) {
     if (await ensureJob(run)) out.requeued.push(run.id);
   }
-  for (const run of await staleRuns(db, opts.leaseMs ?? DEFAULT_LEASE_MS, PAGE)) {
+  for (const run of await staleRuns(db, PAGE)) {
     if (await ensureJob(run)) out.takenOver.push(run.id);
   }
   const timeoutMs = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS;
   for (const { approval } of await expiredWaits(db, timeoutMs, PAGE)) {
-    const expired = await decideApproval(db, approval.id, 'expired');
-    if (!expired) continue;
+    const result = await decideAndResume(db, approval.id, 'expired');
+    if (!result) continue;
+    const { approval: expired, run } = result;
     meters().approvalWait.record(
       ((expired.decidedAt ?? new Date()).getTime() - expired.createdAt.getTime()) / 1000,
       { decision: expired.status },
     );
-    const run = await resumeRun(db, approval.runId);
     if (!run) continue;
     await enqueue(run.id, run.attempt);
     out.expired.push(run.id);

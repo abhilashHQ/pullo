@@ -5,12 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   createSession,
-  decideApproval,
+  decideAndResume,
   getRun,
   listRunEvents,
   pendingApproval,
   readJournal,
-  resumeRun,
 } from '@pullo/db';
 import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import {
@@ -111,7 +110,7 @@ describe('durable turns', () => {
         .poll(async () => (await readJournal(db, run.id)).length, { timeout: 60_000 })
         .toBe(4);
       await db.execute(
-        sql`update runs set heartbeat_at = now() - interval '1 minute' where id = ${run.id}`,
+        sql`update runs set lease_expires_at = clock_timestamp() where id = ${run.id}`,
       );
 
       const rescuer = model();
@@ -160,8 +159,7 @@ describe('durable turns', () => {
       expect(await leftovers(run.id)).toBe(0);
       const pending = (await pendingApproval(db, run.id))!;
       approved.push(pending.tool);
-      await decideApproval(db, pending.id, 'allowed');
-      expect(await resumeRun(db, run.id)).toBeTruthy();
+      expect((await decideAndResume(db, pending.id, 'allowed'))?.run).toBeTruthy();
     }
 
     expect(outcomes.map((o) => o.kind)).toEqual(['suspended', 'suspended', 'completed']);
@@ -181,8 +179,7 @@ describe('durable turns', () => {
       expect(await leftovers(run.id)).toBe(1);
 
       const pending = (await pendingApproval(db, run.id))!;
-      await decideApproval(db, pending.id, 'allowed', true);
-      await resumeRun(db, run.id);
+      await decideAndResume(db, pending.id, 'allowed', true);
       lines.length = 0;
       const again = await executeRun({ ...withPool, createLLM: () => model() }, run.id);
       expect(again).toEqual({ kind: 'suspended' });
