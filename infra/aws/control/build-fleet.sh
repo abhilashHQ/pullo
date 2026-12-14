@@ -28,16 +28,17 @@ run() {
   [ "$status" = Success ]
 }
 
-[ -z "$(git -C "$root" status --porcelain)" ] || { echo "commit or stash first: the image is built from the tree"; exit 1; }
+[ -z "$(cd "$root" && git status --porcelain)" ] || { echo "commit or stash first: the image is built from the tree"; exit 1; }
 # The web app, docs and infra are not in the fleet image; the web manifest stays so the
 # workspace and lockfile still line up for turbo prune.
 src=$(cd "$root" && git ls-files | grep -vE '^(docs|infra)/' | grep -vE '^apps/web/' ; echo apps/web/package.json)
 b64=$(cd "$root" && printf '%s\n' "$src" | tar -czf - -T - | base64 -w0)
-echo "source $(( ${#b64} * 3 / 4 / 1024 )) KB at $(git -C "$root" rev-parse --short HEAD)"
+echo "source $(( ${#b64} * 3 / 4 / 1024 )) KB at $(cd "$root" && git rev-parse --short HEAD)"
 
 run "rm -f /tmp/fleet-src.b64" >/dev/null
-for ((i = 0; i < ${#b64}; i += 48000)); do
-  run "printf '%s' '${b64:i:48000}' >> /tmp/fleet-src.b64" >/dev/null
+# Windows caps a command line near 32 KB, and the chunk travels inside one.
+for ((i = 0; i < ${#b64}; i += 24000)); do
+  run "printf '%s' '${b64:i:24000}' >> /tmp/fleet-src.b64" >/dev/null
 done
 
 run "set -euo pipefail
