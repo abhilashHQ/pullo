@@ -67,7 +67,7 @@ resource "aws_autoscaling_group" "hosts" {
         version            = "$Latest"
       }
       dynamic "override" {
-        for_each = ["c7i.large", "c7a.large", "c6i.large", "m7i.large"]
+        for_each = ["c7i.large", "c6a.large", "c6i.large", "m7i.large"]
         content {
           instance_type = override.value
         }

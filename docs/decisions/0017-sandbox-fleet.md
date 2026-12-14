@@ -27,7 +27,7 @@ mid-turn costs a takeover, not the turn.
   observability stack (0016), under Docker Compose. Always on while the fleet is in use; stopped
   otherwise.
 - Sandbox hosts in an Auto Scaling group: spot only, 2 vCPU / 4 GB, several instance types
-  (c7i.large, c7a.large, m7i.large) across two AZs with capacity-optimized allocation, so one
+  (c7i.large, c6a.large, m7i.large) across two AZs with capacity-optimized allocation, so one
   pool running dry doesn't take the fleet down. 2 worker slots per host. Min 0, max 3.
 - Public subnets, no NAT gateway (it would cost more than the fleet). Hosts take no inbound
   traffic. The control box accepts Postgres, Redis and OTLP from the hosts' security group only,
