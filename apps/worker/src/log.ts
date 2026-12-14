@@ -25,6 +25,8 @@ export function describeOutcome(outcome: RunOutcome): string {
       return 'skipped: already finished or cancelled';
     case 'fenced':
       return 'stopped: cancelled or taken over';
+    case 'abandoned':
+      return 'abandoned: infrastructure error';
     case 'suspended':
       return 'waiting for approval';
     case 'completed':

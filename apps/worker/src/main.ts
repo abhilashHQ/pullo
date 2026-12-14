@@ -17,7 +17,8 @@ import {
   workerAlive,
 } from '@pullo/queue';
 import { reapSandboxes } from '@pullo/sandbox';
-import { Worker } from 'bullmq';
+import { gauge, startTelemetry } from '@pullo/telemetry';
+import { Worker, type Job } from 'bullmq';
 import { loadEnv } from './env.ts';
 import { fileAuth } from './codex.ts';
 import { executeRun, REPO_ROOT } from './execute.ts';
@@ -28,6 +29,7 @@ import { describeOutcome, shortId } from './log.ts';
 import { handlePublish } from './publish-job.ts';
 import type { RunConfig } from './types.ts';
 
+const telemetry = startTelemetry('pullo-worker');
 const env = loadEnv();
 const { db, pool } = createDb(env.DATABASE_URL);
 const connection = createRedis(env.REDIS_URL);
@@ -94,42 +96,52 @@ async function janitor() {
 await janitor();
 const janitorTimer = setInterval(() => void janitor(), env.JANITOR_INTERVAL_MS);
 
+let busy = 0;
 const worker = new Worker<RunJobData>(
   RUNS_QUEUE,
   async (job) => {
-    if (typeof job.data?.runId !== 'string') {
-      console.error(`job ${job.id}: skipped, no run id in its data`);
-      return { kind: 'skipped' };
+    busy++;
+    try {
+      return await runJob(job);
+    } finally {
+      busy--;
     }
-    const id = shortId(job.data.runId);
-    const started = performance.now();
-    console.log(`run ${id} started (${job.data.runId})`);
-    const outcome = await executeRun(
-      {
-        db,
-        workerId: env.WORKER_ID,
-        sandboxImage: env.SANDBOX_IMAGE,
-        createLLM,
-        allowFileRepos: env.ALLOW_FILE_REPOS,
-        tokenBudget: env.TOKEN_BUDGET,
-        leaseMs: env.LEASE_MS,
-        approvalTimeoutMs: env.APPROVAL_TIMEOUT_MS,
-        log: (line) => console.log(line),
-        live: (runId, message) => publishLive(publisher, runId, message),
-        ...(cache ? { installCache: cache } : {}),
-        sessions,
-        ...(github ? { github } : {}),
-        codexAuth: fileAuth(env.CODEX_AUTH_PATH),
-        ...(env.CODEX_MODEL ? { codexModel: env.CODEX_MODEL } : {}),
-      },
-      job.data.runId,
-    );
-    const secs = ((performance.now() - started) / 1000).toFixed(1);
-    console.log(`run ${id} ${describeOutcome(outcome)} in ${secs}s`);
-    return outcome;
   },
   { connection, concurrency: env.WORKER_CONCURRENCY },
 );
+
+async function runJob(job: Job<RunJobData>) {
+  if (typeof job.data?.runId !== 'string') {
+    console.error(`job ${job.id}: skipped, no run id in its data`);
+    return { kind: 'skipped' };
+  }
+  const id = shortId(job.data.runId);
+  const started = performance.now();
+  console.log(`run ${id} started (${job.data.runId})`);
+  const outcome = await executeRun(
+    {
+      db,
+      workerId: env.WORKER_ID,
+      sandboxImage: env.SANDBOX_IMAGE,
+      createLLM,
+      allowFileRepos: env.ALLOW_FILE_REPOS,
+      tokenBudget: env.TOKEN_BUDGET,
+      leaseMs: env.LEASE_MS,
+      approvalTimeoutMs: env.APPROVAL_TIMEOUT_MS,
+      log: (line) => console.log(line),
+      live: (runId, message) => publishLive(publisher, runId, message),
+      ...(cache ? { installCache: cache } : {}),
+      sessions,
+      ...(github ? { github } : {}),
+      codexAuth: fileAuth(env.CODEX_AUTH_PATH),
+      ...(env.CODEX_MODEL ? { codexModel: env.CODEX_MODEL } : {}),
+    },
+    job.data.runId,
+  );
+  const secs = ((performance.now() - started) / 1000).toFixed(1);
+  console.log(`run ${id} ${describeOutcome(outcome)} in ${secs}s`);
+  return outcome;
+}
 
 const publishWorker = new Worker<PublishJobData>(
   PUBLISH_QUEUE,
@@ -156,6 +168,17 @@ console.log(
 );
 
 const runsQueue = createRunsQueue(publisher);
+
+gauge('pullo.worker.slots.busy', 'Turns this worker is running now', (observe) =>
+  observe(busy, { worker: env.WORKER_ID }),
+);
+gauge('pullo.worker.slots', 'Turns this worker can run at once', (observe) =>
+  observe(env.WORKER_CONCURRENCY, { worker: env.WORKER_ID }),
+);
+gauge('pullo.queue.depth', 'Jobs in the runs queue by state', async (observe) => {
+  const counts = await runsQueue.getJobCounts('wait', 'active', 'delayed', 'prioritized');
+  for (const [state, n] of Object.entries(counts)) observe(n, { state });
+});
 let reconciling = false;
 async function reconcile() {
   if (reconciling) return;
@@ -195,6 +218,7 @@ async function shutdown(signal: string) {
   await connection.quit();
   await publisher.quit();
   await pool.end();
+  await telemetry.shutdown().catch(() => {});
   process.exit(0);
 }
 

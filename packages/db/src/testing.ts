@@ -16,4 +16,8 @@ export { sql };
 
 export type TestDb = Awaited<ReturnType<typeof testDb>>;
 
+/** Makes a running attempt look dead, the way a worker that stopped heartbeating leaves it. */
+export const expireLease = (db: TestDb, runId: string) =>
+  db.execute(sql`update runs set heartbeat_at = now() - interval '1 hour' where id = ${runId}`);
+
 export const reset = (db: TestDb) => db.execute(sql`truncate table sessions, runs cascade`);

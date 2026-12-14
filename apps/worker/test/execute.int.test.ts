@@ -13,7 +13,7 @@ import {
   getRun,
   listRunEvents,
 } from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
+import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
 import {
   createMockProvider,
   LLMError,
@@ -280,7 +280,10 @@ describe('executeRun', () => {
       provider: 'mock',
       model: 'mock',
       async complete(req) {
-        if (inner.calls.length === 0) await claimRun(db, run.id, 'other-worker', 0);
+        if (inner.calls.length === 0) {
+          await expireLease(db, run.id);
+          await claimRun(db, run.id, 'other-worker');
+        }
         return inner.complete(req);
       },
     };
@@ -500,7 +503,7 @@ describe('conversations', () => {
 
   it('fails clearly when the previous changes no longer apply', async () => {
     const { session: s, run: first } = await session();
-    const attempt = (await claimRun(db, first.id, 'w'))!;
+    const { attempt } = (await claimRun(db, first.id, 'w'))!;
     await completeRun(db, first.id, attempt, {
       status: 'succeeded',
       summary: 'done',

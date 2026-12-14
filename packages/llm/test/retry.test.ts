@@ -54,6 +54,16 @@ describe('withRetry', () => {
     expect(inner.calls).toHaveLength(3);
   });
 
+  it.each([
+    { lastError: fail('auth'), maxAttempts: 4 },
+    { lastError: fail('rate_limit', 180_000), maxAttempts: 4 },
+    { lastError: fail('server'), maxAttempts: 3 },
+  ])('preserves retries on the final $lastError.kind error', async ({ lastError, maxAttempts }) => {
+    const { provider } = setup([fail('timeout'), fail('network'), lastError], maxAttempts);
+    await expect(provider.complete(req)).rejects.toBe(lastError);
+    expect(lastError.retries?.map((retry) => retry.kind)).toEqual(['timeout', 'network']);
+  });
+
   it('honours retry-after over backoff', async () => {
     const { provider, slept } = setup([fail('rate_limit', 7000), 'ok']);
     await provider.complete(req);

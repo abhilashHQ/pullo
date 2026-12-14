@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { approvals, runs } from './schema.ts';
 import type {
   Approval,
@@ -14,6 +14,8 @@ const ACTIVE = ['queued', 'running', 'waiting'] as const;
 
 /** How long a running attempt may go without a heartbeat before another worker may take it. */
 export const DEFAULT_LEASE_MS = 30_000;
+/** Takeovers in a row without a new journal step before a turn is given up as a crash loop. */
+export const MAX_LOST_ATTEMPTS = 5;
 
 const leaseExpired = (leaseMs: number) =>
   or(
@@ -55,12 +57,13 @@ export async function claimRun(
   id: string,
   workerId: string,
   leaseMs = DEFAULT_LEASE_MS,
-): Promise<number | undefined> {
+): Promise<{ attempt: number; lostAttempts: number } | undefined> {
   const [row] = await db
     .update(runs)
     .set({
       status: 'running',
       attempt: sql`${runs.attempt} + 1`,
+      lostAttempts: sql`${runs.lostAttempts} + case when ${runs.status} = 'running' then 1 else 0 end`,
       workerId,
       startedAt: sql`coalesce(${runs.startedAt}, now())`,
       heartbeatAt: sql`now()`,
@@ -71,16 +74,20 @@ export async function claimRun(
         or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired(leaseMs))),
       ),
     )
-    .returning({ attempt: runs.attempt });
-  return row?.attempt;
+    .returning({ attempt: runs.attempt, lostAttempts: runs.lostAttempts });
+  return row;
 }
 
-/** Renews the attempt's lease. False once the attempt was cancelled or taken over. */
+export async function abandonRun(db: Db, id: string, attempt: number): Promise<void> {
+  await db.update(runs).set({ heartbeatAt: null }).where(fenced(id, attempt));
+}
+
+/** Renews the current lease only. A heartbeat in flight must not revive an abandoned lease. */
 export async function heartbeat(db: Db, id: string, attempt: number): Promise<boolean> {
   const rows = await db
     .update(runs)
     .set({ heartbeatAt: sql`now()` })
-    .where(fenced(id, attempt))
+    .where(and(fenced(id, attempt), isNotNull(runs.heartbeatAt)))
     .returning({ id: runs.id });
   return rows.length === 1;
 }
@@ -133,7 +140,7 @@ export async function suspendRun(
 export async function resumeRun(db: Db, id: string): Promise<Run | undefined> {
   const [row] = await db
     .update(runs)
-    .set({ status: 'queued' })
+    .set({ status: 'queued', queuedAt: sql`now()` })
     .where(and(eq(runs.id, id), eq(runs.status, 'waiting')))
     .returning();
   return row;

@@ -1,0 +1,1 @@
+ALTER TABLE "runs" ADD COLUMN "lost_attempts" integer DEFAULT 0 NOT NULL;

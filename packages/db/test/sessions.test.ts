@@ -31,7 +31,7 @@ const input = {
 };
 
 async function finishTurn(runId: string) {
-  const attempt = (await claimRun(db, runId, 'w'))!;
+  const { attempt } = (await claimRun(db, runId, 'w'))!;
   await completeRun(db, runId, attempt, { status: 'succeeded', summary: 'done' });
 }
 
@@ -277,7 +277,7 @@ describe('publishRefusal', () => {
 describe('commits', () => {
   async function chat(diff: string) {
     const { session, run } = await createSession(db, input);
-    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
     await completeRun(db, run.id, attempt, { status: 'succeeded', diff, summary: 'done' });
     return session.id;
   }
@@ -303,7 +303,7 @@ describe('commits', () => {
 
     const next = await addTurn(db, id, 'more');
     if (!next.ok) throw new Error('refused');
-    const attempt = (await claimRun(db, next.run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, next.run.id, 'w'))!;
     await completeRun(db, next.run.id, attempt, {
       status: 'succeeded',
       diff: 'diff --git a/a b/a\n',
@@ -317,7 +317,7 @@ describe('commits', () => {
     const id = await chat('diff --git a/a b/a\n');
     const next = await addTurn(db, id, 'why?', 'plan');
     if (!next.ok) throw new Error('refused');
-    const attempt = (await claimRun(db, next.run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, next.run.id, 'w'))!;
     await completeRun(db, next.run.id, attempt, { status: 'error', failureKind: 'llm_server' });
     const session = (await getSession(db, id))!;
     expect(commitRefusal(session)).toBeNull();
@@ -326,7 +326,7 @@ describe('commits', () => {
 
   it('applies the publish rules too', async () => {
     const { session, run } = await createSession(db, input);
-    const attempt = (await claimRun(db, run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w'))!;
     await completeRun(db, run.id, attempt, {
       status: 'failed',
       failureKind: 'tests_failed',
@@ -348,7 +348,7 @@ describe('commits', () => {
     const next = await addTurn(db, id, 'more');
     if (!next.ok) throw new Error('refused');
     expect(await refusal()).toMatchObject({ error: 'not_publishable' });
-    const attempt = (await claimRun(db, next.run.id, 'w'))!;
+    const { attempt } = (await claimRun(db, next.run.id, 'w'))!;
     await completeRun(db, next.run.id, attempt, {
       status: 'succeeded',
       diff: 'diff --git a/b b/b\n',

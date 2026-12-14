@@ -40,4 +40,5 @@ export type RunOutcome =
   | { kind: 'skipped' }
   | { kind: 'completed'; status: 'succeeded' | 'failed' | 'error'; recorded: boolean }
   | { kind: 'fenced' }
+  | { kind: 'abandoned' }
   | { kind: 'suspended' };

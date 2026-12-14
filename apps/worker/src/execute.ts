@@ -9,21 +9,25 @@ import {
 } from '@pullo/agent';
 import { checkDiff } from '@pullo/checks';
 import {
+  abandonRun,
   appendJournal,
   appendRunEvents,
   claimRun,
   completeRun,
   getRun,
   getSession,
+  MAX_LOST_ATTEMPTS,
   recordProgress,
   readJournal,
   recordTestCommand,
   type CompleteRunInput,
   type PhaseTiming,
   type NewRunEvent,
+  type Run,
 } from '@pullo/db';
 import { emptyUsage, LLMError, withRetry } from '@pullo/llm';
 import type { LiveMessage, LivePhase } from '@pullo/queue';
+import { contextFrom, meters, withSpan } from '@pullo/telemetry';
 import { createSandbox, imageId, type ExecResult, type Sandbox } from '@pullo/sandbox';
 import { CloneError, cloneRepo, repoToken, type Checkout } from './clone.ts';
 import { approver } from './approvals.ts';
@@ -49,7 +53,9 @@ import {
   type SetupPlan,
 } from './setup.ts';
 import { describeEvent, describeRetry, shortId } from './log.ts';
+import { recordQueueWait, tracedLLM, tracedTools } from './telemetry.ts';
 import { capArgs, toRunEvent } from './trace.ts';
+import { isTransientInfra } from './transient.ts';
 import type { RunConfig, RunOutcome, WorkerDeps } from './types.ts';
 import { DEFAULT_WATCH_INTERVAL_MS, watchRun } from './watch.ts';
 
@@ -76,14 +82,59 @@ export const DIFF_COMMAND = [
 ].join(' && ');
 
 export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOutcome> {
-  const { db, workerId } = deps;
-  const run = await getRun(db, runId);
+  const run = await getRun(deps.db, runId);
   if (!run) return { kind: 'skipped' };
-  const attempt = await claimRun(db, runId, workerId, deps.leaseMs);
-  if (attempt === undefined) return { kind: 'skipped' };
-  const journal = await readJournal(db, runId);
-  const replay = journal.map((row) => row.entry as JournalEntry);
-  const journaledDiff = journal.findLast((row) => row.diff !== null)?.diff ?? null;
+  const claim = await claimRun(deps.db, runId, deps.workerId, deps.leaseMs);
+  if (!claim) return { kind: 'skipped' };
+  const { attempt, lostAttempts } = claim;
+  const claimedAt = Date.now();
+
+  // every attempt joins the trace of the request that created the turn, so a takeover or a resume
+  // after an approval reads as one story
+  const attrs = {
+    'run.id': runId,
+    'run.attempt': attempt,
+    'run.turn': run.turn ?? 0,
+    'run.mode': run.mode,
+    'worker.id': deps.workerId,
+  };
+  return withSpan(
+    'turn.attempt',
+    attrs,
+    async (span) => {
+      recordQueueWait(run, claimedAt);
+      let outcome: RunOutcome;
+      if (lostAttempts > MAX_LOST_ATTEMPTS) {
+        const recorded = await completeRun(deps.db, runId, attempt, {
+          status: 'error',
+          failureKind: 'too_many_attempts',
+          failureDetail: `Lost ${lostAttempts} attempts before the turn could finish.`,
+        });
+        outcome = { kind: 'completed', status: 'error', recorded };
+      } else {
+        outcome = await attemptRun(deps, run, attempt);
+      }
+      const m = meters();
+      m.attemptDuration.record((Date.now() - claimedAt) / 1000, { outcome: outcome.kind });
+      span.setAttribute('run.outcome', outcome.kind);
+      if (outcome.kind === 'suspended') m.suspensions.add(1);
+      if (outcome.kind === 'completed' && outcome.recorded) {
+        span.setAttribute('run.status', outcome.status);
+        m.runsFinished.add(1, { status: outcome.status, mode: run.mode });
+        m.turnDuration.record((Date.now() - run.createdAt.getTime()) / 1000, {
+          status: outcome.status,
+          mode: run.mode,
+        });
+      }
+      return outcome;
+    },
+    contextFrom(run.traceContext),
+  );
+}
+
+async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<RunOutcome> {
+  const { db, workerId } = deps;
+  const runId = run.id;
 
   const config = run.config as RunConfig;
   const codex = config.engine === 'codex';
@@ -110,14 +161,17 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   let killed: string | undefined;
   let suspending = false;
   const timings: PhaseTiming[] = [];
-  const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
-    const started = performance.now();
-    try {
-      return await fn();
-    } finally {
-      timings.push({ phase: name, ms: Math.round(performance.now() - started) });
-    }
-  };
+  const timed = <T>(name: string, fn: () => Promise<T>): Promise<T> =>
+    withSpan(`phase.${name}`, { phase: name }, async () => {
+      const started = performance.now();
+      try {
+        return await fn();
+      } finally {
+        const ms = Math.round(performance.now() - started);
+        timings.push({ phase: name, ms });
+        meters().phaseDuration.record(ms / 1000, { phase: name });
+      }
+    });
 
   const lose = () => {
     if (fenced || suspending) return;
@@ -177,10 +231,11 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     return { kind: 'completed', status: outcome.status, recorded };
   };
 
-  let journalSeq = journal.length;
+  let journalSeq = 0;
   let workspaceDiff: string | null = null;
   let agentBox: Sandbox | undefined;
   const record = async (entry: JournalEntry) => {
+    const started = performance.now();
     let diff: string | null = null;
     if (entry.kind === 'tool' && agentBox && !READ_ONLY.has(entry.name)) {
       const now = await agentBox.exec(DIFF_COMMAND, { cwd: REPO_ROOT });
@@ -189,7 +244,12 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
       }
       if (now.stdout !== (workspaceDiff ?? '')) diff = workspaceDiff = now.stdout;
     }
-    if (!(await appendJournal(db, runId, attempt, { seq: journalSeq, entry, diff }))) {
+    const appended = await appendJournal(db, runId, attempt, { seq: journalSeq, entry, diff });
+    meters().journalAppend.record((performance.now() - started) / 1000, {
+      kind: entry.kind,
+      diff: diff !== null,
+    });
+    if (!appended) {
       lose();
       throw new Fenced('the run was cancelled or taken over');
     }
@@ -205,7 +265,6 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
     log(`waiting for approval of ${pending?.name ?? 'a call'}, slot released`);
     return { kind: 'suspended' };
   };
-  if (replay.length > 0) log(`resuming from its journal: ${replay.length} step(s) recorded`);
 
   const onToolStart = (step: number, call: { name: string; args: unknown }) =>
     live({ kind: 'tool', attempt, step, name: call.name, args: capArgs(call.args) });
@@ -234,29 +293,36 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   };
 
   try {
+    const journal = await readJournal(db, runId);
+    const replay = journal.map((row) => row.entry as JournalEntry);
+    const journaledDiff = journal.findLast((row) => row.diff !== null)?.diff ?? null;
+    journalSeq = journal.length;
+    if (replay.length > 0) log(`resuming from its journal: ${replay.length} step(s) recorded`);
     const previous =
       run.sessionId && run.turn && run.turn > 1
         ? ((await getSession(db, run.sessionId))?.turns ?? []).filter((t) => t.turn! < run.turn!)
         : [];
 
     const llm = () =>
-      withRetry(deps.createLLM(config), {
-        ...deps.retry,
-        onRetry: ({ attempt: n, maxAttempts, delayMs, error }) => {
-          log(describeRetry(n, delayMs, error));
-          live({
-            kind: 'retry',
-            attempt,
-            retry: {
-              n,
-              of: maxAttempts,
-              kind: error.kind,
-              delayMs,
-              ...(error.status ? { status: error.status } : {}),
-            },
-          });
-        },
-      });
+      tracedLLM(
+        withRetry(deps.createLLM(config), {
+          ...deps.retry,
+          onRetry: ({ attempt: n, maxAttempts, delayMs, error }) => {
+            log(describeRetry(n, delayMs, error));
+            live({
+              kind: 'retry',
+              attempt,
+              retry: {
+                n,
+                of: maxAttempts,
+                kind: error.kind,
+                delayMs,
+                ...(error.status ? { status: error.status } : {}),
+              },
+            });
+          },
+        }),
+      );
     const codexModel = config.model ?? deps.codexModel;
     const codexAuth = () => {
       if (!deps.codexAuth)
@@ -485,6 +551,7 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
         mode: run.mode,
         replay,
         record,
+        execute: tracedTools(),
         approve: approver({
           db,
           runId,
@@ -623,6 +690,15 @@ export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOu
   } catch (err) {
     if (err instanceof Fenced) return await finish({ status: 'error' });
     if (killed) return await finish(diskLimit(killed));
+    if (isTransientInfra(err)) {
+      stopWatching();
+      text.close();
+      keepDiff = undefined;
+      const message = err instanceof Error ? err.message : String(err);
+      log(`infra error, abandoning attempt ${attempt}: ${message}`);
+      await abandonRun(db, runId, attempt).catch(() => {});
+      return { kind: 'abandoned' };
+    }
     return await finish({ status: 'error', ...describeError(err) });
   } finally {
     stopWatching();

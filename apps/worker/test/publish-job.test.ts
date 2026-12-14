@@ -22,7 +22,7 @@ async function chat(diff = 'diff --git a/a b/a\n', status: 'succeeded' | 'failed
     message: 'Fix the cache',
     testCommand: 'npm test',
   });
-  const attempt = (await claimRun(db, run.id, 'w'))!;
+  const { attempt } = (await claimRun(db, run.id, 'w'))!;
   await completeRun(db, run.id, attempt, { status, diff, summary: 'Fixed the cache.' });
   return { session, run };
 }

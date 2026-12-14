@@ -25,7 +25,7 @@ afterAll(async () => {
 
 const setup = async () => {
   const run = await createRun(db, { repoUrl: 'https://github.com/a/b', task: 't' });
-  const attempt = (await claimRun(db, run.id, 'w'))!;
+  const { attempt } = (await claimRun(db, run.id, 'w'))!;
   const shown: LiveApproval[] = [];
   let flushed = 0;
   const approve = approver({
@@ -61,7 +61,7 @@ describe('approver', () => {
     await first.approve(call);
     await decideApproval(db, first.shown[0]!.id, 'allowed', true);
     await resumeRun(db, first.run.id);
-    const attempt = (await claimRun(db, first.run.id, 'w2'))!;
+    const { attempt } = (await claimRun(db, first.run.id, 'w2'))!;
     const again = approver({
       db,
       runId: first.run.id,
@@ -77,7 +77,7 @@ describe('approver', () => {
     await approve(call);
     await decideApproval(db, shown[0]!.id, 'expired');
     await resumeRun(db, run.id);
-    const attempt = (await claimRun(db, run.id, 'w2'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w2'))!;
     const again = approver({
       db,
       runId: run.id,
@@ -98,7 +98,7 @@ describe('approver', () => {
     const { run, approve } = await setup();
     await approve(call);
     await resumeRun(db, run.id);
-    const attempt = (await claimRun(db, run.id, 'w2'))!;
+    const { attempt } = (await claimRun(db, run.id, 'w2'))!;
     const again = approver({
       db,
       runId: run.id,

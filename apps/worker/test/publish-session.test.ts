@@ -59,7 +59,7 @@ async function repo() {
 }
 
 async function finish(runId: string, outcome: CompleteRunInput) {
-  const attempt = (await claimRun(db, runId, 'w'))!;
+  const { attempt } = (await claimRun(db, runId, 'w'))!;
   await completeRun(db, runId, attempt, outcome);
 }
 

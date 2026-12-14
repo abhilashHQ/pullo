@@ -10,9 +10,11 @@ import {
   enqueueRun,
   readLive,
 } from '@pullo/queue';
+import { startTelemetry } from '@pullo/telemetry';
 import { createApp } from './app.ts';
 import { loadEnv } from './env.ts';
 
+const telemetry = startTelemetry('pullo-api');
 const env = loadEnv();
 const { db, pool } = createDb(env.DATABASE_URL);
 const redis = createRedis(env.REDIS_URL);
@@ -70,6 +72,7 @@ async function shutdown(signal: string) {
   await publishQueue.close();
   await redis.quit();
   await pool.end();
+  await telemetry.shutdown().catch(() => {});
   process.exit(0);
 }
 

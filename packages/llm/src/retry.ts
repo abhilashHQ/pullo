@@ -63,8 +63,15 @@ export function withRetry(inner: LLMProvider, options: RetryOptions = {}): LLMPr
           const res = await inner.complete(attemptReq);
           return retries.length > 0 ? { ...res, retries } : res;
         } catch (err) {
-          if (!(err instanceof LLMError) || !err.retryable || attempt >= maxAttempts) throw err;
-          if (err.retryAfterMs !== undefined && err.retryAfterMs > maxRetryAfterMs) throw err;
+          if (!(err instanceof LLMError)) throw err;
+          if (
+            !err.retryable ||
+            attempt >= maxAttempts ||
+            (err.retryAfterMs !== undefined && err.retryAfterMs > maxRetryAfterMs)
+          ) {
+            if (retries.length) err.retries = retries;
+            throw err;
+          }
           const delayMs = backoffDelay(attempt, err, delays);
           options.onRetry?.({ attempt, maxAttempts, delayMs, error: err });
           if (streamed && onText) {

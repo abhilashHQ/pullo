@@ -9,6 +9,7 @@ import {
   type Run,
 } from '@pullo/db';
 import { runJobId } from '@pullo/queue';
+import { meters } from '@pullo/telemetry';
 import { APPROVAL_TIMEOUT_MS } from './approvals.ts';
 
 type Job = { getState(): Promise<string>; remove(): Promise<void> };
@@ -53,7 +54,12 @@ export async function reconcileRuns(
   }
   const timeoutMs = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS;
   for (const { approval } of await expiredWaits(db, timeoutMs, PAGE)) {
-    if (!(await decideApproval(db, approval.id, 'expired'))) continue;
+    const expired = await decideApproval(db, approval.id, 'expired');
+    if (!expired) continue;
+    meters().approvalWait.record(
+      ((expired.decidedAt ?? new Date()).getTime() - expired.createdAt.getTime()) / 1000,
+      { decision: expired.status },
+    );
     const run = await resumeRun(db, approval.runId);
     if (!run) continue;
     await enqueue(run.id, run.attempt);

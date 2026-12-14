@@ -22,6 +22,7 @@ export type CreateRunInput = {
   testCommand?: string;
   baseRef?: string;
   config?: Record<string, unknown>;
+  traceContext?: Record<string, string>;
 };
 
 export type ListRunsOptions = {
@@ -94,6 +95,7 @@ export type CreateSessionInput = {
   testCommand?: string;
   config?: Record<string, unknown>;
   mode?: RunMode;
+  traceContext?: Record<string, string>;
 };
 
 export type SessionSummary = Session & {

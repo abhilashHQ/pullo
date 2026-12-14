@@ -32,6 +32,7 @@ export {
 } from './approvals.ts';
 export { appendJournal, readJournal } from './journal.ts';
 export {
+  abandonRun,
   cancelRun,
   claimRun,
   completeRun,
@@ -41,6 +42,7 @@ export {
   getRun,
   heartbeat,
   listRuns,
+  MAX_LOST_ATTEMPTS,
   recordProgress,
   recordTestCommand,
   resumeRun,
