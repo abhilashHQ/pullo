@@ -339,7 +339,7 @@ it('settles and clamps an uncapped tenant even while another of its rows is lock
 
 // A claim that reads a tenant must not hold its live rows: a heartbeat would wait out the rest of
 // the claim. The trigger stretches the claim after it has read every tenant.
-it('never makes a healthy heartbeat wait for a claim', async () => {
+it('never makes a healthy heartbeat wait for a claim, and gives up a slow claim in time', async () => {
   await pool.query(`update tenants set max_running = 1 where id = $1`, [DEFAULT_TENANT_ID]);
   await createRun(db, input, DEFAULT_TENANT_ID);
   const running = (await claimNext(db, 'w1', { policy: 'sfq' }))!;
@@ -350,42 +350,26 @@ it('never makes a healthy heartbeat wait for a claim', async () => {
   await pool.query(`create trigger slow_claim after update on sched_floor
     for each statement execute function slow_claim()`);
   try {
-    const claim = claimNext(db, 'w2', { policy: 'sfq' });
+    const started = Date.now();
+    const claim = claimNext(db, 'w2', { policy: 'sfq', leaseMs: 1000 }).then(
+      () => 'finished' as const,
+      () => 'gave up' as const,
+    );
     for (;;) {
       const { rows } = await pool.query<{ n: number }>(
         `select count(*)::int as n from pg_stat_activity where wait_event = 'PgSleep'`,
       );
       if (rows[0]!.n > 0) break;
-      await sleep(10);
+      await sleep(5);
     }
     const beat = heartbeat(db, running.run.id, running.attempt);
     const result = await Promise.race([beat, sleep(700).then(() => 'blocked' as const)]);
     expect(result).toBe(true);
-    await claim;
+    expect(await claim).toBe('gave up');
+    expect(Date.now() - started).toBeLessThan(1000);
   } finally {
     await pool.query(`drop trigger slow_claim on sched_floor`);
     await pool.query(`drop function slow_claim`);
-  }
-});
-
-it('passes over a tenant whose scheduler row a stalled settlement holds', async () => {
-  await createRun(db, input, DEFAULT_TENANT_ID);
-  const other = await createRun(db, input, b);
-  await pool.query(`update tenant_sched set vtime = 100 where tenant_id = $1`, [b]);
-  const holder = await pool.connect();
-  try {
-    await holder.query('begin');
-    await holder.query('select 1 from tenant_sched where tenant_id = $1 for update', [
-      DEFAULT_TENANT_ID,
-    ]);
-    const claim = claimNext(db, 'w', { policy: 'sfq' });
-    const result = await Promise.race([claim, sleep(2000).then(() => 'stalled' as const)]);
-    await holder.query('rollback');
-    expect(result).toMatchObject({ run: { id: other.id } });
-    await claim;
-  } finally {
-    await holder.query('rollback');
-    holder.release();
   }
 });
 
@@ -402,4 +386,86 @@ it('claims a capped tenant around a queued row that a cancellation holds', async
     await holder.query('rollback');
     holder.release();
   }
+});
+
+const holdCompletion = async (id: string, attempt: number) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let done!: () => void;
+  const holding = new Promise<void>((resolve) => (done = resolve));
+  const finished = db.transaction(async (tx) => {
+    expect(await completeRun(tx, id, attempt, { status: 'succeeded' })).toBe(true);
+    done();
+    await gate;
+  });
+  await holding;
+  return async () => {
+    release();
+    await finished;
+  };
+};
+
+const schedOf = async (tenant: string) =>
+  (
+    await pool.query<{ vtime: number; eligible: boolean }>(
+      `select vtime, eligible from tenant_sched where tenant_id = $1`,
+      [tenant],
+    )
+  ).rows[0]!;
+
+it("keeps claiming a tenant's other work while one of its completions is in flight", async () => {
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  const running = (await claimNext(db, 'w1', { policy: 'sfq' }))!;
+  const queued = await createRun(db, input, DEFAULT_TENANT_ID);
+  const release = await holdCompletion(running.run.id, running.attempt);
+  try {
+    const claim = claimNext(db, 'w2', { policy: 'sfq' });
+    const result = await Promise.race([claim, sleep(2000).then(() => 'stalled' as const)]);
+    expect(result).toMatchObject({ run: { id: queued.id } });
+    await claim;
+  } finally {
+    await release();
+  }
+});
+
+it('sees a tenant go idle even while its completion is in flight', async () => {
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  const running = (await claimNext(db, 'w1', { policy: 'sfq' }))!;
+  expect((await schedOf(DEFAULT_TENANT_ID)).eligible).toBe(true);
+  const other = await createRun(db, input, b);
+  const release = await holdCompletion(running.run.id, running.attempt);
+  try {
+    const claim = claimNext(db, 'w2', { policy: 'sfq' });
+    const result = await Promise.race([claim, sleep(2000).then(() => 'stalled' as const)]);
+    expect(result).toMatchObject({ run: { id: other.id } });
+    await claim;
+  } finally {
+    await release();
+  }
+  expect((await schedOf(DEFAULT_TENANT_ID)).eligible).toBe(false);
+});
+
+it('forfeits pre-clamp credit from an attempt that was busy when its tenant re-entered', async () => {
+  const crashed = await createRun(db, input, DEFAULT_TENANT_ID);
+  await claimNext(db, 'w1', { policy: 'sfq' });
+  await crash(crashed.id);
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  await createRun(db, input, b);
+  await pool.query(`update tenant_sched set eligible = false where tenant_id = $1`, [
+    DEFAULT_TENANT_ID,
+  ]);
+  await pool.query(`update tenant_sched set eligible = true, vtime = 95 where tenant_id = $1`, [b]);
+  await pool.query(`update sched_floor set vtime = 100`);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select id from runs where id = $1 for update', [crashed.id]);
+    expect((await claimNext(db, 'w2', { policy: 'sfq' }))?.run.tenantId).toBe(b);
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+  expect((await schedOf(DEFAULT_TENANT_ID)).vtime).toBe(100);
+  expect((await claimNext(db, 'w3', { policy: 'sfq' }))?.run.tenantId).toBe(DEFAULT_TENANT_ID);
+  expect((await schedOf(DEFAULT_TENANT_ID)).vtime).toBe(115);
 });

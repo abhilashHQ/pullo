@@ -12,6 +12,7 @@ import {
   DEFAULT_TENANT_ID,
   getRunGlobal,
   heartbeat,
+  recordProgress,
   QuotaExceededError,
   RUNS_CHANNEL,
   suspendRun,
@@ -196,6 +197,64 @@ it('fences an expired attempt the claim settles but does not take over', async (
     leaseExpiresAt: null,
   });
 });
+
+it('refuses progress from an attempt the claim fenced', async () => {
+  await db.execute(sql`update tenants set max_running=1 where id=${a}`);
+  const run = await create(a);
+  const { attempt } = (await next())!;
+  await expireLease(db, run.id);
+  await db.execute(sql`update tenant_sched set vtime=1000 where tenant_id=${a}`);
+  await create(b);
+  expect((await next())?.run.tenantId).toBe(b);
+  expect(
+    await recordProgress(db, run.id, attempt, {
+      steps: 1,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+    }),
+  ).toBe(false);
+});
+
+// A refund for an attempt charged before the tenant last re-entered would hand it credit from
+// before the clamp. It's applied, but not below the floor.
+it('forfeits credit from before a re-entry when the refund lands after it', async () => {
+  const old = await create(a);
+  const { attempt } = (await next())!;
+  expect(await next()).toBeUndefined();
+  expect((await sched(a)).eligible).toBe(false);
+  await db.execute(sql`update sched_floor set vtime=100`);
+  await db.execute(sql`update tenant_sched set eligible=true,vtime=95 where tenant_id=${b}`);
+  await create(b);
+  await create(a);
+  expect((await next())?.run.tenantId).toBe(b);
+  expect((await sched(a)).vtime).toBe(100);
+  await db.execute(
+    sql`update runs set attempt_started_at=clock_timestamp()-interval '1 second' where id=${old.id}`,
+  );
+  expect(await completeRun(db, old.id, attempt, { status: 'succeeded' })).toBe(true);
+  expect((await next())?.run.tenantId).toBe(a);
+  expect((await sched(a)).vtime).toBe(115);
+});
+
+it('keeps every tenant list in one parameter, so a large fleet stays under the protocol limit', async () => {
+  await db.execute(
+    sql`insert into tenants(name) select 'bulk-' || i from generate_series(1, 33000) i`,
+  );
+  await db.execute(
+    sql`insert into tenant_sched(tenant_id) select id from tenants where name like 'bulk-%'`,
+  );
+  await db.execute(sql`insert into runs(tenant_id, task, queued_at)
+    select id, 'bulk', clock_timestamp() from tenants where name like 'bulk-%'`);
+  try {
+    expect(await next()).toBeDefined();
+  } finally {
+    await db.execute(sql`truncate runs cascade`);
+    await db.execute(sql`delete from tenant_sched where tenant_id in
+      (select id from tenants where name like 'bulk-%')`);
+    await db.execute(sql`delete from tenants where name like 'bulk-%'`);
+  }
+}, 120_000);
 
 it('rolls the claim back, settlement included, if the ownership update takes no row', async () => {
   const run = await create(a);
