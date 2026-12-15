@@ -1,0 +1,52 @@
+name: experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_s:
+        description: Window length in seconds (1000 for the ADR 0018 run, shorter for a smoke test)
+        default: '1000'
+        required: true
+
+jobs:
+  noisy-neighbour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [fifo, sfq]
+        seed: [1, 2, 3]
+    env:
+      TMPDIR: ${{ runner.temp }}/bench
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: docker build -t pullo-sandbox:dev infra/sandbox
+      - run: docker pull postgres:17-alpine
+      - run: docker compose -f infra/compose.yml up -d --wait
+      - run: mkdir -p "$TMPDIR" "$OUT"
+      - name: load
+        working-directory: apps/worker
+        run: |
+          D=${{ inputs.duration_s }}
+          node scripts/load.ts \
+            --tenants "A:0.6@0-$D,B:0.1@60-$D" --duration-s "$D" \
+            --policy ${{ matrix.policy }} --seed ${{ matrix.seed }} \
+            --workers 2 --concurrency 2 --latency-ms 1500 --reads 2 \
+            --out "$OUT/${{ matrix.policy }}-${{ matrix.seed }}.json" 2>&1 | tee "$OUT/load.log"
+      - if: always()
+        run: |
+          nproc > "$OUT/runner.txt"; free -m >> "$OUT/runner.txt"; lscpu >> "$OUT/runner.txt"
+          for d in "$TMPDIR"/pullo-pullo_load-*/logs; do cp -r "$d" "$OUT/logs"; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.policy }}-${{ matrix.seed }}
+          path: out
