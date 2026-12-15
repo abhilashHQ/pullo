@@ -83,6 +83,28 @@ it('upgrades pre-tenancy sessions, both kinds of run and default settings', asyn
   }
 });
 
+async function upgradeFromPhase3(pg: PGlite, seed: string) {
+  const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR });
+  for (const migration of migrations.slice(0, 15)) {
+    for (const statement of migration.sql) await pg.exec(statement);
+  }
+  await pg.exec(seed);
+  for (const migration of migrations.slice(15)) {
+    for (const statement of migration.sql) await pg.exec(statement);
+  }
+}
+
+it('refuses to drop legacy settings rows the default tenant cannot own, and says why', async () => {
+  const pg = new PGlite();
+  try {
+    await expect(
+      upgradeFromPhase3(pg, `insert into settings(id,data) values ('default','{}'), ('staging','{}')`),
+    ).rejects.toThrow(/settings rows other than 'default'.*staging/);
+  } finally {
+    await pg.close();
+  }
+});
+
 it('creates scheduler state and rejects invalid weights, caps and duplicate installation owners', async () => {
   const tenant = await createTenant(db, { name: 'team', weight: 2, maxRunning: 1, maxQueued: 4 });
   expect(await db.query.tenantSched.findMany()).toContainEqual({

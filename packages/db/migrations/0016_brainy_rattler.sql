@@ -58,4 +58,13 @@ UPDATE "sessions" SET "tenant_id" = '00000000-0000-0000-0000-000000000001';
 --> statement-breakpoint
 UPDATE "runs" SET "tenant_id" = '00000000-0000-0000-0000-000000000001';
 --> statement-breakpoint
+DO $$
+DECLARE extra text;
+BEGIN
+  SELECT string_agg(quote_literal("id"), ', ' ORDER BY "id") INTO extra FROM "settings" WHERE "id" <> 'default';
+  IF extra IS NOT NULL THEN
+    RAISE EXCEPTION 'settings rows other than ''default'' have no tenant to move to: %. Only ''default'' was ever read or written. Inspect them, delete them (DELETE FROM settings WHERE id <> ''default''), then rerun the migration.', extra;
+  END IF;
+END $$;
+--> statement-breakpoint
 UPDATE "settings" SET "tenant_id" = '00000000-0000-0000-0000-000000000001' WHERE "id" = 'default';
