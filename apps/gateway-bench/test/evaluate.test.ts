@@ -6,7 +6,14 @@ import {
   evaluateReplicas,
   type RunResult,
 } from '../src/evaluate.ts';
-import { amplification, aimdWindows, joinCalls, tokenShares } from '../src/metrics.ts';
+import {
+  amplification,
+  aimdWindows,
+  gatewayLimitAt,
+  joinCalls,
+  tokenShares,
+  type LaneSample,
+} from '../src/metrics.ts';
 import { experimentSchema } from '../src/config.ts';
 import type { UpstreamRecord } from '../src/upstream.ts';
 
@@ -108,10 +115,18 @@ describe('metrics', () => {
         { ...base, call: 'c1', enqueuedAt: 100, endAt: 900, ok: true },
         { ...base, call: 'c2', enqueuedAt: 100, endAt: 600, ok: false },
       ],
-      [rec({ call: 'c1', at: 300, admittedAt: 300, endAt: 900 })],
+      [
+        rec({ call: 'c1', at: 150, outcome: 'unavailable' }),
+        rec({ upstream: 's', call: 'c1', at: 300, admittedAt: 300, endAt: 900 }),
+      ],
     );
-    expect(served).toMatchObject({ waitMs: 200, serviceMs: 600, censored: false });
-    expect(failed).toMatchObject({ waitMs: 500, censored: true });
+    expect(served).toMatchObject({
+      waitMs: 200,
+      serviceMs: 600,
+      censored: false,
+      upstreamTries: 2,
+    });
+    expect(failed).toMatchObject({ waitMs: 500, censored: true, upstreamTries: 0 });
   });
 
   it('counts every upstream request in the storm against the logical calls in it', () => {
@@ -204,5 +219,26 @@ describe('metrics', () => {
         [0, 100],
       ),
     ).toEqual({ A: 0.4, B: 0.6 });
+  });
+
+  it('sums the latest lane limit over replicas once every replica has answered', () => {
+    const lane = (limit: number) => ({
+      name: 'primary',
+      limit,
+      inflight: 0,
+      paused: false,
+      pausedForMs: 0,
+      breaker: 'closed',
+      queued: 0,
+    });
+    const samples: LaneSample[] = [
+      { t: 1000, replica: 0, lanes: [lane(4)] },
+      { t: 1010, replica: 1, lanes: [lane(3)] },
+      { t: 2000, replica: 0, lanes: [lane(6)] },
+    ];
+    expect(gatewayLimitAt(samples, 'primary', 1005)).toBeUndefined();
+    expect(gatewayLimitAt(samples, 'primary', 1500)).toBe(7);
+    expect(gatewayLimitAt(samples, 'primary', 2500)).toBe(9);
+    expect(gatewayLimitAt(samples, 'other', 2500)).toBeUndefined();
   });
 });

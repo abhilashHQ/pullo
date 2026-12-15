@@ -62,10 +62,11 @@ async function run(argv: string[]) {
       const file = join(dir, `${arm}-seed${seed}.json`);
       await writeFile(file, JSON.stringify(report));
       if (report.summary.kind === 'aimd') {
-        const csv = ['t_ms,true_limit,concurrency,rate_limited']
+        const csv = ['t_ms,true_limit,gateway_limit,concurrency,rate_limited']
           .concat(
             report.summary.series.map(
-              (p) => `${p.t},${p.trueLimit},${p.concurrency.toFixed(3)},${p.rateLimited}`,
+              (p) =>
+                `${p.t},${p.trueLimit},${p.gatewayLimit?.toFixed(3) ?? ''},${p.concurrency.toFixed(3)},${p.rateLimited}`,
             ),
           )
           .join('\n');

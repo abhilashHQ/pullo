@@ -112,7 +112,7 @@ export type ArmConfig = ExperimentConfig['arms'][string];
 export type TurnShape = ExperimentConfig['turn'];
 export type Fault = UpstreamConfig['faults'][number];
 
-export async function loadExperiment(path: string): Promise<ExperimentConfig> {
+export async function loadExperiment(path: string | URL): Promise<ExperimentConfig> {
   return experimentSchema.parse(JSON.parse(await readFile(path, 'utf8')));
 }
 

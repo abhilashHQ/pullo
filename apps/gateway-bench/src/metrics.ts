@@ -21,7 +21,14 @@ export type CallRecord = {
   censored: boolean;
   firstByteMs?: number;
   latencyMs: number;
+  /**
+   * Tries as the client saw them: direct, the provider calls inside withRetry; gateway, 1 plus
+   * each `retry` and `failover` event. The gateway count overshoots by one on a `breaker_open`
+   * failover that never tried the old lane, so use `upstreamTries` for exact numbers.
+   */
   tries: number;
+  /** Requests carrying this call's marker that reached an upstream, on any lane. */
+  upstreamTries: number;
   failover: boolean;
   servedBy?: string;
   queueMs?: number;
@@ -44,14 +51,18 @@ export type TurnRecord = {
 
 /** Joins each call with the upstream request that served it, through the call marker. */
 export function joinCalls(
-  calls: Omit<CallRecord, 'admittedAt' | 'serviceMs' | 'waitMs' | 'censored'>[],
+  calls: Omit<CallRecord, 'admittedAt' | 'serviceMs' | 'waitMs' | 'censored' | 'upstreamTries'>[],
   upstream: UpstreamRecord[],
 ): CallRecord[] {
   const served = new Map<string, UpstreamRecord>();
+  const tries = new Map<string, number>();
   for (const r of upstream) {
-    if (r.outcome === 'ok' && r.call && r.admittedAt !== undefined) served.set(r.call, r);
+    if (!r.call) continue;
+    tries.set(r.call, (tries.get(r.call) ?? 0) + 1);
+    if (r.outcome === 'ok' && r.admittedAt !== undefined) served.set(r.call, r);
   }
-  return calls.map((c) => {
+  return calls.map((raw) => {
+    const c = { ...raw, upstreamTries: tries.get(raw.call) ?? 0 };
     const r = c.ok ? served.get(c.call) : undefined;
     if (r && r.admittedAt !== undefined && r.endAt !== undefined) {
       return {
@@ -91,6 +102,7 @@ export function tenantSummary(calls: CallRecord[], turns: TurnRecord[], window?:
           firstByte: p(cs.flatMap((c) => (c.firstByteMs !== undefined ? [c.firstByteMs] : []))),
           latency: p(cs.map((c) => c.latencyMs)),
           meanTries: mean(cs.map((c) => c.tries)),
+          meanUpstreamTries: mean(cs.map((c) => c.upstreamTries)),
           turns: ts.length,
           turnsOk: ts.filter((t) => t.ok).length,
           turnLatency: p(ts.filter((t) => t.ok).map((t) => t.endAt - t.arrivedAt)),
@@ -178,11 +190,46 @@ export function aimdWindows(
   });
 }
 
-/** Admitted concurrency and true limit sampled over the run, the data for the AIMD plot. */
+/** One `GET /v1/lanes` answer from one gateway replica. */
+export type LaneSample = {
+  t: number;
+  replica: number;
+  lanes: {
+    name: string;
+    limit: number;
+    inflight: number;
+    paused: boolean;
+    pausedForMs: number;
+    breaker: string;
+    queued: number;
+  }[];
+};
+
+/**
+ * The lane's AIMD limit summed over replicas at `t`, from each replica's latest sample at or
+ * before it. Undefined until every replica has answered once.
+ */
+export function gatewayLimitAt(samples: LaneSample[], lane: string, t: number) {
+  const latest = new Map<number, number>();
+  for (const s of samples) {
+    if (s.t > t) break;
+    const found = s.lanes.find((l) => l.name === lane);
+    if (found) latest.set(s.replica, found.limit);
+  }
+  const replicas = new Set(samples.map((s) => s.replica));
+  if (latest.size === 0 || latest.size < replicas.size) return undefined;
+  return [...latest.values()].reduce((a, b) => a + b, 0);
+}
+
+/**
+ * Admitted concurrency, the true limit and the gateway's lane limit (when sampled) over the run,
+ * the data for the AIMD plot.
+ */
 export function concurrencySeries(
   config: ExperimentConfig,
   upstream: UpstreamRecord[],
   endMs: number,
+  lanes: LaneSample[] = [],
   points = 200,
 ) {
   const primary = config.upstreams.find((u) => u.name === config.chain[0])!;
@@ -190,9 +237,11 @@ export function concurrencySeries(
   const step = endMs / points;
   return Array.from({ length: points }, (_, i) => {
     const a = i * step;
+    const gatewayLimit = gatewayLimitAt(lanes, primary.name, a + step);
     return {
       t: Math.round(a),
       trueLimit: limitAt(primary.concurrency, a),
+      ...(gatewayLimit !== undefined ? { gatewayLimit } : {}),
       concurrency: meanConcurrency(records, [a, a + step]),
       rateLimited: records.filter(
         (r) => r.at >= a && r.at < a + step && r.outcome.startsWith('rate_limit'),
@@ -224,6 +273,7 @@ export type RunData = {
   calls: CallRecord[];
   turns: TurnRecord[];
   upstream: UpstreamRecord[];
+  lanes?: LaneSample[];
 };
 
 /** The tenant with the lowest offered rate: the one a noisy neighbour hurts. */
@@ -231,7 +281,7 @@ export const victimOf = (config: ExperimentConfig) =>
   [...config.tenants].sort((a, b) => a.rate - b.rate)[0]!.name;
 
 /** The numbers each experiment's pass bar needs, plus the context around them. */
-export function summarizeRun({ config, calls, turns, upstream }: RunData) {
+export function summarizeRun({ config, calls, turns, upstream, lanes = [] }: RunData) {
   const measure = config.windows.measure ?? [0, config.durationMs];
   const turnsOk = turns.filter((t) => t.ok).length;
   const base = {
@@ -285,7 +335,7 @@ export function summarizeRun({ config, calls, turns, upstream }: RunData) {
         ...base,
         kind: config.kind,
         windows: aimdWindows(config, upstream, config.windows.steady ?? [[0, config.durationMs]]),
-        series: concurrencySeries(config, upstream, config.durationMs),
+        series: concurrencySeries(config, upstream, config.durationMs, lanes),
       };
     case 'replicas':
       return { ...base, kind: config.kind, shares: tokenShares(upstream, measure) };

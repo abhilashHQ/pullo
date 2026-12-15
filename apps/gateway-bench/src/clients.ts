@@ -22,7 +22,11 @@ export type CallResult = {
   ok: boolean;
   response?: CompletionResponse;
   error?: { kind: string; status?: number; message: string };
-  /** Upstream tries the client knows about: 1 plus each retry and failover. */
+  /**
+   * Upstream tries the client knows about: 1 plus each retry and failover event. The final
+   * gateway event carries no try count, so a `breaker_open` failover with no try on the old lane
+   * overcounts by one; the bench takes exact counts from the upstream records instead.
+   */
   tries: number;
   failover: boolean;
   servedBy?: string;

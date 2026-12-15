@@ -5,7 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { createDb, createTenant, tenantByName } from '@pullo/db';
 import { createDirectClient, createGatewayClient, type ModelClient } from './clients.ts';
 import type { ArmConfig, ExperimentConfig } from './config.ts';
-import { joinCalls, summarizeRun, type CallRecord, type TurnRecord } from './metrics.ts';
+import {
+  joinCalls,
+  summarizeRun,
+  type CallRecord,
+  type LaneSample,
+  type TurnRecord,
+} from './metrics.ts';
 import { startFakeUpstream, type FakeUpstream } from './upstream.ts';
 import { Conversation, filler, planTurns, type PlannedTurn } from './workload.ts';
 
@@ -40,7 +46,7 @@ export function gatewayEnv(
   const lanes = config.upstreams.map((u) => ({
     name: u.name,
     provider: FAKE_PROVIDER,
-    model: u.model,
+    models: [u.model],
     keyEnv: KEY_ENV,
     baseURL: upstreams.find((x) => x.name === u.name)!.baseURL,
     ceiling: arm.ceilings[u.name] ?? u.concurrency[0]!.limit,
@@ -175,6 +181,7 @@ export async function runArm({
 
   let client: ModelClient;
   let stopGateways = async () => {};
+  let gatewayUrls: string[] = [];
   if (arm.mode === 'direct') {
     client = createDirectClient({
       baseURL: primary.baseURL,
@@ -188,6 +195,7 @@ export async function runArm({
       ? { urls: gateway.urls, stop: async () => {} }
       : await spawnGateways(config, arm, upstreams, gateway, log);
     stopGateways = started.stop;
+    gatewayUrls = started.urls;
     client = createGatewayClient({
       urls: started.urls,
       token: gateway.token ?? 'bench-token',
@@ -200,7 +208,10 @@ export async function runArm({
 
   const plan = planTurns(config, seed);
   const system = filler(config.turn.systemChars, `system:${config.name}`);
-  const calls: Omit<CallRecord, 'admittedAt' | 'serviceMs' | 'waitMs' | 'censored'>[] = [];
+  const calls: Omit<
+    CallRecord,
+    'admittedAt' | 'serviceMs' | 'waitMs' | 'censored' | 'upstreamTries'
+  >[] = [];
   const turns: TurnRecord[] = [];
   const abort = new AbortController();
 
@@ -283,6 +294,25 @@ export async function runArm({
   );
 
   t0 = performance.now();
+  // Experiment 3 plots the gateway's own lane limit, read from each replica once a second.
+  const lanes: LaneSample[] = [];
+  const token = gateway.token ?? 'bench-token';
+  const sampler =
+    config.kind === 'aimd' && gatewayUrls.length
+      ? setInterval(() => {
+          for (const [i, url] of gatewayUrls.entries()) {
+            const t = now();
+            fetch(`${url}/v1/lanes`, { headers: { authorization: `Bearer ${token}` } })
+              .then((res) =>
+                res.ok ? (res.json() as Promise<{ lanes: LaneSample['lanes'] }>) : null,
+              )
+              .then((body) => {
+                if (body) lanes.push({ t, replica: i, lanes: body.lanes });
+              })
+              .catch(() => {});
+          }
+        }, 1000)
+      : undefined;
   const running: Promise<void>[] = [];
   for (const turn of plan) {
     await sleep(turn.atMs - now());
@@ -296,6 +326,7 @@ export async function runArm({
   await drained;
   const endedAt = now();
   clearInterval(progress);
+  clearInterval(sampler);
 
   await stopGateways();
   await Promise.all(upstreams.map((u) => u.close()));
@@ -303,7 +334,8 @@ export async function runArm({
   const upstreamRecords = upstreams.flatMap((u) => u.records).sort((a, b) => a.at - b.at);
   const joined = joinCalls(calls, upstreamRecords).sort((a, b) => a.enqueuedAt - b.enqueuedAt);
   turns.sort((a, b) => a.arrivedAt - b.arrivedAt);
-  const data = { config, calls: joined, turns, upstream: upstreamRecords };
+  lanes.sort((a, b) => a.t - b.t);
+  const data = { config, calls: joined, turns, upstream: upstreamRecords, lanes };
   return {
     experiment: config.name,
     kind: config.kind,
