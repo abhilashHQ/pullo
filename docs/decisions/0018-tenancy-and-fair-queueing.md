@@ -62,11 +62,18 @@ a direct, unpooled connection (Neon's pooler is PgBouncer in transaction mode, w
 worker, and a slot stops trying after an empty claim.
 
 - **Eligible:** `queued`, or `running` with an expired or released lease. **Occupied:**
-  `running` with a live lease. `waiting` (parked on an approval) is neither.
+  `running` with a live lease. `waiting` (parked on an approval) is neither. The claim, admission
+  and fleet demand all use this split, each evaluated at one instant for both sides.
 - **Leases are strict.** `lease_expires_at` is persisted. Heartbeats and journal writes renew only
   a live lease that hasn't been abandoned. Before this ADR, an expired lease could renew and an
   abandoned attempt could revive itself by writing a journal step. That was harmless with one
   queue, but with quotas it means two runs could hold leases at once.
+- **Renewals don't take the claim lock.** A heartbeat that renews before the claim's snapshot but
+  commits after it would look expired to the eligibility count. So before claiming for a capped
+  tenant, the claim locks that tenant's running rows `FOR SHARE` and recounts live leases: an
+  in-flight renewal is waited on and read, and a later one blocks until the claim commits and then
+  finds its lease expired. Uncapped tenants and renewals pay nothing; a shared advisory lock on
+  every heartbeat and journal write would have queued the whole fleet's renewals behind each claim.
 - **Takeover semantics don't change:** attempt + 1, `lost_attempts` + 1 only on a takeover, and
   `started_at` kept.
 - `claimNext` returns the row as it was before the claim plus the new attempt, and
@@ -87,9 +94,12 @@ it writes.
 
 1. Pick the eligible tenant with the lowest vtime, skipping tenants at `max_running`.
 2. Within that tenant: continuations (attempt > 0) first, then the oldest `queued_at`, taken
-   `FOR UPDATE SKIP LOCKED`.
+   `FOR UPDATE SKIP LOCKED`. A tenant whose ready rows are all locked, or that turns out to be at
+   its cap on the locked recount, is passed over for the next one in vtime order.
 3. Charge the estimated service time divided by the weight at claim. The estimate is the median of
    settled attempt service times, never `finished_at - started_at`, which includes approval waits.
+   FIFO picks the oldest run across tenants instead, but charges and settles the same way, so vtime
+   stays consistent when the policy switches.
 
 Each attempt stores its start, its estimate and the weight it was charged at, and settles exactly
 once in the transaction that ends ownership: finish, suspend for an approval, abandon or evacuate,
@@ -98,8 +108,10 @@ settled by the next takeover, with the last heartbeat standing in for the end ti
 slightly undercharged. Time spent waiting for a takeover is never charged.
 
 The floor only moves forward, and only tenants that can actually run move it: those with work and
-room under their cap. A tenant that comes back from idle, or whose cap changes, gets clamped up to
-the floor, so it can't bank idle time or time it spent blocked at its cap and then burst.
+room under their cap. Each claim records which tenants were eligible. A tenant that wasn't at the
+previous claim (idle, or blocked at its cap) gets clamped up to the floor when it re-enters, so it
+can't bank that time and then burst. A tenant that stays eligible is never clamped, so a
+settlement that corrects its vtime below the floor keeps the credit it earned.
 
 What this guarantees: over time, backlogged tenants get slot-seconds in proportion to their
 weights, and a newly arriving tenant waits roughly until the next slot frees up. This is
@@ -116,8 +128,8 @@ where it stops being fine.
 - `max_running` is enforced at claim. It's a quota and doesn't redistribute capacity: a capped
   tenant's backlog waits even if slots are idle. Fairness only shares capacity under contention
   and never leaves a slot idle while there's work.
-- `max_queued` is enforced at create. The tenant row is locked, then the backlog counted, then the
-  run inserted, so two concurrent creates can't both slip in. Over the cap gives a 429 with
+- `max_queued` is enforced at create. The tenant row is locked, then the backlog counted (queued
+  runs plus running ones with an expired or released lease), then the run inserted, so two concurrent creates can't both slip in. Over the cap gives a 429 with
   `Retry-After` from the tenant's entitled share of capacity, with a positive fallback when it has
   none yet. A resume after an approval is not an admission and skips the cap.
 - Actual slot-seconds per tenant are stored separately from vtime (which can be corrected
