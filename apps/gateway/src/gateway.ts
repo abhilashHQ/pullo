@@ -96,7 +96,7 @@ type Call = {
 const keyOf = (provider: string, model: string) => `${provider}/${model}`;
 const modelOf = (key: string) => key.slice(key.indexOf('/') + 1);
 
-/** 429 and 503 (and Anthropic's 529) mean the upstream is past its capacity: AIMD halves. */
+/** 429 and 503 (and Anthropic's 529) mean the upstream is past its capacity: AIMD cuts the limit by beta. */
 const congested = (err: LLMError) =>
   err.kind === 'rate_limit' || err.kind === 'overloaded' || err.status === 503;
 

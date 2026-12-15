@@ -54,7 +54,7 @@ describe('Aimd', () => {
     expect(aimd.limit).toBe(10);
   });
 
-  it('halves once per burst of errors, then climbs back to the ceiling', () => {
+  it('cuts by beta once per burst of errors, then climbs back to the ceiling', () => {
     const { aimd, advance } = setup(16);
     climb(aimd, 16);
     aimd.onSuccess(16, 300);
@@ -62,10 +62,10 @@ describe('Aimd', () => {
       aimd.onCongestion();
       advance(30);
     }
-    expect(aimd.limit).toBe(8);
+    expect(aimd.limit).toBeCloseTo(12.8);
     advance(300);
     aimd.onCongestion();
-    expect(aimd.limit).toBe(4);
+    expect(aimd.limit).toBeCloseTo(10.24);
     climb(aimd, 16);
     expect(aimd.limit).toBe(16);
   });
@@ -87,10 +87,10 @@ describe('Aimd', () => {
     aimd.onCongestion();
     time.advance(499);
     aimd.onCongestion();
-    expect(aimd.limit).toBe(4);
+    expect(aimd.limit).toBeCloseTo(6.4);
     time.advance(1);
     aimd.onCongestion();
-    expect(aimd.limit).toBe(2);
+    expect(aimd.limit).toBeCloseTo(5.12);
   });
 
   it('respects a Retry-After pause and never shortens it', () => {
@@ -103,5 +103,27 @@ describe('Aimd', () => {
     expect(aimd.canDispatch(0)).toBe(false);
     advance(1);
     expect(aimd.canDispatch(0)).toBe(true);
+  });
+  it('rejects a beta outside (0, 1)', () => {
+    expect(() => new Aimd({ ceiling: 4, beta: 1 })).toThrow(RangeError);
+    expect(() => new Aimd({ ceiling: 4, beta: 0 })).toThrow(RangeError);
+  });
+
+  it('holds about 90% of a true limit it keeps probing past', () => {
+    const { aimd, advance } = setup(64);
+    const trueLimit = 20;
+    let sum = 0;
+    let n = 0;
+    for (let step = 0; step < 20000; step++) {
+      const inflight = Math.floor(aimd.limit);
+      if (inflight > trueLimit) aimd.onCongestion();
+      else aimd.onSuccess(inflight, 100);
+      advance(100);
+      if (step >= 2000) {
+        sum += Math.min(inflight, trueLimit);
+        n++;
+      }
+    }
+    expect(sum / n / trueLimit).toBeGreaterThan(0.85);
   });
 });

@@ -7,18 +7,29 @@ import { systemClock, type Clock } from './clock.ts';
 export class Aimd {
   readonly #clock: Clock;
   readonly ceiling: number;
+  readonly beta: number;
   #limit: number;
   #latencyMs: number;
   #decreasedAt = -Infinity;
   #pausedUntil = -Infinity;
 
   /** windowMs stands in for the latency window until the first success reports one. */
-  constructor(opts: { ceiling: number; initial?: number; windowMs?: number; clock?: Clock }) {
+  constructor(opts: {
+    ceiling: number;
+    initial?: number;
+    windowMs?: number;
+    /** Multiplicative decrease factor; 0.8 keeps the sawtooth's mean near 90% of the limit. */
+    beta?: number;
+    clock?: Clock;
+  }) {
     if (!(opts.ceiling >= 1)) throw new RangeError(`ceiling must be >= 1, got ${opts.ceiling}`);
     this.#clock = opts.clock ?? systemClock;
     this.ceiling = opts.ceiling;
     this.#limit = Math.min(Math.max(1, opts.initial ?? 4), opts.ceiling);
     this.#latencyMs = opts.windowMs ?? 1000;
+    this.beta = opts.beta ?? 0.8;
+    if (!(this.beta > 0 && this.beta < 1))
+      throw new RangeError(`beta must be in (0, 1), got ${this.beta}`);
   }
 
   get limit(): number {
@@ -42,12 +53,12 @@ export class Aimd {
     }
   }
 
-  /** Halves at most once per last observed latency, so one burst of errors halves once. */
+  /** Cuts by beta at most once per last observed latency, so one burst of errors cuts once. */
   onCongestion(): void {
     const now = this.#clock();
     if (now - this.#decreasedAt < this.#latencyMs) return;
     this.#decreasedAt = now;
-    this.#limit = Math.max(1, this.#limit / 2);
+    this.#limit = Math.max(1, this.#limit * this.beta);
   }
 
   pauseFor(ms: number): void {

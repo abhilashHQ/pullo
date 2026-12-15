@@ -40,7 +40,7 @@ Eight decisions, signed off one at a time on 2026-12-15.
    are a hard quota, distinct from fairness, like `max_running` vs SFQ.
 3. **Upstream capacity: a static ceiling plus AIMD concurrency per lane.** A lane is one provider
    key. The gateway caps calls in flight per lane; the cap rises additively on clean responses and
-   halves on 429/503, never above the configured ceiling. `Retry-After` pauses the whole lane.
+   cuts by a factor β = 0.8 on 429/503, never above the configured ceiling. `Retry-After` pauses the whole lane.
    Dispatch is counted in concurrent calls (what the provider chokes on); fairness is charged in
    tokens (what a tenant consumes).
 4. **Per-request failover along a configured same-class chain.** When a lane's breaker is open or a
@@ -104,7 +104,8 @@ live message. A client abort closes the request: the gateway drops it from its q
 upstream call, and settles whatever was spent. A stream that dies without a final event is a
 transient `network` error to the worker, which takes the existing abandon path (0015).
 
-The client (`createGatewayProvider` in `packages/llm`) takes `GATEWAY_URLS` (comma-separated),
+The gateway is switched on by setting `GATEWAY_URLS`; without it, workers and the API call
+providers directly as before. The client (`createGatewayProvider` in `packages/llm`) takes `GATEWAY_URLS` (comma-separated),
 round-robins per call, and tries the next replica only on a connect failure before any byte
 arrived. `withRetry` is not applied on top of the gateway provider: retries live in the gateway.
 
@@ -124,18 +125,24 @@ arrived. `withRetry` is not applied on top of the gateway provider: retries live
   - Tenant weights come from the `tenants` table, cached 10 s.
 - **AIMD per lane.** `limit` starts at `min(4, ceiling)`. On a successful call while
   `inflight >= limit - 1`: `limit += 1 / limit` (one step per window of calls). On 429/503:
-  `limit = max(1, limit / 2)`, at most once per `lastLatency` (a burst of errors from one window
-  halves once). `Retry-After` pauses dispatch on the lane until it passes.
+  `limit = max(1, limit * 0.8)`, at most once per `lastLatency` (a burst of errors from one window
+  cuts once). β = 0.8, not halving: an AIMD lane that keeps probing past the true limit runs a
+  sawtooth between β·L and L, so its mean is about (1 + β) / 2 of L. Halving holds ~75%; 0.8 holds
+  ~90% (TCP CUBIC uses 0.7). Changed from halving on 2026-12-15, before any gateway run, once the
+  bench made the sawtooth arithmetic obvious against the 90% bar. `Retry-After` pauses dispatch on the lane until it passes.
 - **Retries.** A 429/503/timeout/network error requeues the call at the head of its tenant's queue
-  in the same lane, keeping its charge (no double charge), up to 4 tries on that lane.
+  in the same lane, keeping its charge (no double charge), up to 4 tries on that lane. A retry
+  waits before requeueing: the upstream's `Retry-After`, else 500 ms doubling up to 10 s.
 - **Breaker per lane.** Opens after 5 consecutive failures or > 50% failures over the last 20 calls
   within 30 s. Open lanes take no dispatch; after 15 s one probe call goes through (half-open).
 - **Failover.** `FAILOVER_CHAINS` maps `provider/model` to an ordered list of same-class
   `provider/model`. A call whose lane breaker is open, or which has used its tries on that lane,
   moves to the next entry's lane, keeping its tenant and charge, and emits `failover`. With no next
-  entry it fails with the last error. Before building: check whether Anthropic rejects a
-  thinking-mode tool-use loop whose prior assistant turns carry no thinking blocks; if it does, the
-  gateway turns thinking off for calls that failed over into Anthropic.
+  entry it fails with the last error. Anthropic was checked before building: only manual
+  thinking (`type: "enabled"`) requires the last assistant turn to start with a thinking block;
+  adaptive thinking (the default from Claude 4.7 on, which rejects `enabled`) has no such rule, and
+  pullo sends no `thinking` param. So no special case for failing over into Anthropic
+  (platform.claude.com/docs/en/build-with-claude/thinking).
 - **Streaming.** The upstream call streams through `onText`; text and resets are forwarded as they
   arrive.
 
