@@ -2,6 +2,8 @@ pnpm-lock.yaml
 dist
 coverage
 .next
+out
+apps/site/public/media
 .turbo
 next-env.d.ts
 packages/db/migrations
