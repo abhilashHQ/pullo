@@ -138,6 +138,7 @@ it('creates scheduler state and rejects invalid weights, caps and duplicate inst
     tenantId: tenant.id,
     vtime: 0,
     serviceSeconds: 0,
+    eligible: false,
   });
   for (const field of ['weight', 'maxRunning', 'maxQueued']) {
     await expect(createTenant(db, { name: 'bad', [field]: 0 })).rejects.toMatchObject({

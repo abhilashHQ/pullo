@@ -1,0 +1,1 @@
+ALTER TABLE "tenant_sched" ADD COLUMN "eligible" boolean DEFAULT false NOT NULL;

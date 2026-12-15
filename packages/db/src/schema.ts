@@ -53,6 +53,8 @@ export const tenantSched = pgTable('tenant_sched', {
     .references(() => tenants.id),
   vtime: doublePrecision('vtime').notNull().default(0),
   serviceSeconds: doublePrecision('service_seconds').notNull().default(0),
+  /** Whether the tenant could run (backlog and room under its cap) at the last claim. */
+  eligible: boolean('eligible').notNull().default(false),
 });
 
 export const schedFloor = pgTable(

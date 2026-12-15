@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, not, notInArray, or, sql } from 'drizzle-orm';
 import { claimRun, DEFAULT_LEASE_MS } from './runs.ts';
 import {
   backlogAt,
@@ -19,19 +19,22 @@ function eligibleTenants(tx: Db) {
   const now = sql`statement_timestamp()`;
   const occupied = occupiedAt(now);
   const ready = backlogAt(now);
-  const vtime = sql<number>`greatest(${tenantSched.vtime}, ${schedFloor.vtime})`;
+  // A tenant that wasn't eligible at the last claim re-enters at the floor, so it can't bank time
+  // it spent idle or blocked at its cap. One that stayed eligible keeps its settlement credit.
+  const vtime = sql<number>`case when ${tenantSched.eligible} then ${tenantSched.vtime}
+    else greatest(${tenantSched.vtime}, ${schedFloor.vtime}) end`;
   const head = sql`coalesce(
     min(queued_at) filter (where ${ready} and attempt > 0),
     min(queued_at) filter (where ${ready})
   )`;
   return tx
-    .select({ id: tenants.id, weight: tenants.weight, vtime, floor: schedFloor.vtime })
+    .select({ id: tenants.id, weight: tenants.weight })
     .from(tenants)
     .innerJoin(tenantSched, eq(tenantSched.tenantId, tenants.id))
     .innerJoin(runs, eq(runs.tenantId, tenants.id))
     .crossJoin(schedFloor)
     .where(inArray(runs.status, ['queued', 'running']))
-    .groupBy(tenants.id, tenantSched.vtime, schedFloor.vtime)
+    .groupBy(tenants.id, tenantSched.vtime, tenantSched.eligible, schedFloor.vtime)
     .having(
       sql`bool_or(${ready}) and
       (max_running is null or count(*) filter (where ${occupied}) < max_running)`,
@@ -63,18 +66,35 @@ async function selectNext(tx: Db, policy: Policy) {
     .limit(1)
     .for('update', { skipLocked: true });
   if (!run) return null;
+  const tenant = eligible.find((t) => t.id === run.tenantId)!;
+  return { run, weight: tenant.weight, eligible: ids };
+}
 
-  // Accounting doesn't depend on the policy, so switching policies keeps consistent history.
-  // Clamp only after locking the run, matching the release path's lock order.
+/**
+ * Records who could run at this claim. Tenants that just became eligible are clamped up to the
+ * floor, and the floor moves up to the lowest vtime among eligible tenants. Accounting doesn't
+ * depend on the policy, so switching policies keeps consistent history. Runs after the run lock,
+ * matching the release path's lock order (run, then tenant_sched).
+ */
+async function recordEligible(tx: Db, eligible: string[]) {
   await tx
     .update(tenantSched)
-    .set({ vtime: first.floor })
-    .where(and(inArray(tenantSched.tenantId, ids), lt(tenantSched.vtime, first.floor)));
-  if (first.vtime > first.floor) {
-    await tx.update(schedFloor).set({ vtime: first.vtime }).where(eq(schedFloor.id, 1));
-  }
-  const tenant = eligible.find((t) => t.id === run.tenantId)!;
-  return { run, weight: tenant.weight };
+    .set({ eligible: false })
+    .where(and(tenantSched.eligible, notInArray(tenantSched.tenantId, eligible)));
+  await tx
+    .update(tenantSched)
+    .set({
+      eligible: true,
+      vtime: sql`greatest(${tenantSched.vtime}, (select ${schedFloor.vtime} from ${schedFloor}))`,
+    })
+    .where(and(not(tenantSched.eligible), inArray(tenantSched.tenantId, eligible)));
+  await tx
+    .update(schedFloor)
+    .set({
+      vtime: sql`greatest(${schedFloor.vtime}, (select min(${tenantSched.vtime}) from ${tenantSched}
+        where ${inArray(tenantSched.tenantId, eligible)}))`,
+    })
+    .where(eq(schedFloor.id, 1));
 }
 
 /** Milliseconds spent in one claimNext call, and how much of it was waiting for the claim lock. */
@@ -100,10 +120,11 @@ export async function claimNext(
       const selected = await selectNext(tx, policy);
       if (selected === undefined) return undefined;
       if (!selected) continue;
-      const { run, weight } = selected;
+      const { run, weight, eligible } = selected;
       if (run.chargeOpen) await settleAttempt(tx, run.id, run.attempt, lastHeartbeat);
       const claimed = await claimRun(tx, run.id, workerId, leaseMs);
       if (!claimed) continue;
+      await recordEligible(tx, eligible);
       await tx
         .update(runs)
         .set({

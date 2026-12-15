@@ -122,6 +122,25 @@ it.each(['idle', 'capped', 'waiting'])(
   },
 );
 
+it('keeps settlement credit below the floor while a tenant stays backlogged', async () => {
+  await backlog(a, 6);
+  await backlog(b, 6);
+  const claims = [];
+  for (let i = 0; i < 4; i++) claims.push((await next())!);
+  expect(claims.map((c) => c.run.tenantId)).toEqual([a, b, a, b]);
+  expect(await floor()).toBe(15);
+  for (const { run, attempt } of claims.filter((c) => c.run.tenantId === b)) {
+    await db.execute(
+      sql`update runs set attempt_started_at=clock_timestamp()-interval '1 second' where id=${run.id}`,
+    );
+    await completeRun(db, run.id, attempt, { status: 'succeeded' });
+  }
+  expect((await sched(b)).vtime).toBeCloseTo(2, 1);
+  expect((await next())?.run.tenantId).toBe(b);
+  expect((await sched(b)).vtime).toBeCloseTo(17, 1);
+  expect((await next())?.run.tenantId).toBe(b);
+});
+
 it('corrects the reservation using the weight at claim and records actual service separately', async () => {
   await db.execute(sql`update tenants set weight=2 where id=${a}`);
   const run = await create(a);
