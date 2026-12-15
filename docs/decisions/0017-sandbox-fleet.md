@@ -27,7 +27,7 @@ mid-turn costs a takeover, not the turn.
   observability stack (0016), under Docker Compose. Always on while the fleet is in use; stopped
   otherwise.
 - Sandbox hosts in an Auto Scaling group: spot only, 2 vCPU / 4 GB, several instance types
-  (c7i.large, c6a.large, m7i.large) across two AZs with capacity-optimized allocation, so one
+  (c7i.large, c6a.large, c6i.large, m7i.large) across two AZs with price-capacity-optimized allocation, so one
   pool running dry doesn't take the fleet down. 2 worker slots per host. Min 0, max 3.
 - Public subnets, no NAT gateway (it would cost more than the fleet). Hosts take no inbound
   traffic. The control box accepts Postgres, Redis and OTLP from the hosts' security group only,
@@ -84,7 +84,7 @@ runc it is 0.2 s of a 13 s turn.
 ## Results
 
 Runtime comparison, 2026-12-14. Same profile as 0016: open-loop Poisson arrivals, three 300 s steps,
-scripted mock model at 1.5 s per call, the add-bug fixture repo. Fleet of c7i.large spot hosts,
+scripted mock model at 1.5 s per call, the add-bug fixture repo. Fleet of mixed .large spot hosts (mostly c6i and c6a, see Cost),
 2 slots each, group max 3 (6 slots), no warm spare, every run starting from zero hosts. Numbers are
 recomputed from the runs table with `summarize()`, steps bucketed by the control box's clock.
 
@@ -157,6 +157,42 @@ A spare saves about 36 s on the first turn, for about $0.04 an hour on spot whil
 stays off by default (`FLEET_WARM_SPARE=0`); with no traffic most of the day, paying for an idle
 host to save half a minute on the first turn is the wrong trade at this scale. One sample each,
 so it says how big the gap is, not its spread.
+
+Cost, from Cost Explorer on 2026-12-15 (usage records only, before credits). Cost Explorer has
+no hourly data on this account, so the split per step comes from the group's activity history
+(launch to termination, UTC, the same clock as the times above) priced at the day's blended
+rates: a spot host-hour all in (instance, 30 GB gp3, public IPv4) at about $0.045, the control box
+at about $0.027 an hour running.
+
+| step                              | when (UTC)        | what billed                               | cost  | turns | per turn |
+| --------------------------------- | ----------------- | ----------------------------------------- | ----- | ----- | -------- |
+| 1. base and control box           | 12-13 17:55-18:25 | t4g.medium 0.47 h, gp3, IPv4, ECR         | $0.04 |       |          |
+| 2. host AMI bake                  | 12-14 05:20-05:40 | c7i.large on-demand 0.28 h                | $0.03 |       |          |
+| 2. bake-bug run                   | 12-14 05:33-05:46 | 3 hosts, 0.23 host-h                      | $0.02 | 34    | failed   |
+| 2. runc vs runsc                  | 12-14 05:48-06:31 | 19 hosts, 1.59 host-h                     | $0.09 | 339   | $0.00027 |
+| 3. FIS drill                      | 12-14 06:31-06:47 | 8 hosts, 0.65 host-h                      | $0.04 | 140   | $0.00027 |
+| 4. cold vs warm                   | 12-14 07:15-07:28 | 3 hosts, 0.36 host-h                      | $0.03 | 2     |          |
+| 3. scale-in fix rerun             | 12-14 07:34-07:54 | 3 hosts, 0.84 host-h                      | $0.05 | 106   | $0.00046 |
+| control box between runs          | 12-14             | t4g.medium about 0.6 h                    | $0.02 |       |          |
+| fixed: control box disk, AMI, ECR | per day           | 30 GB gp3, AMI snapshot, 2.3 GB of images | $0.10 |       |          |
+| total                             | 12-13 to 12-15    |                                           | $0.41 | 621   |          |
+
+- Spot hours on 12-14 came to 3.25 h for $0.136, $0.042 an hour blended. The price-capacity
+  allocation put most of them on c6i.large (1.49 h), then c6a.large (0.77 h), c7i.large (0.66 h)
+  and m7i.large (0.33 h), so the fleet in the runs above was mixed, not all c7i.large.
+- A turn on this fleet cost about $0.0003 at 0.2 to 0.3 turns/s, cold starts and the scale-in tail
+  included, with the mock model, so no model spend. The rerun costs more per turn because the 300 s
+  scale-in delay holds hosts after the load stops. At 0.58 utilization and no cold start the host
+  share works out to about $0.00013 a turn (2 slots, 12.4 s turns) plus $0.00003 for the control
+  box at 0.3/s.
+- The FIS experiment shows no line item of its own; its cost is the hosts it ran against.
+- Idle, the fleet is the control box's 30 GB disk (about $0.09 a day, $2.7 a month) and the AMI
+  snapshot and ECR images (about $0.4 a month together). Left running, the control box adds about
+  $0.66 a day.
+- Caveats: the figures are Cost Explorer estimates and lag by up to a day, 12-15 is incomplete.
+  Every usage line was offset by credits, so the net bill is $0. The `project` tag is applied by
+  Terraform but not activated as a cost allocation tag, so Cost Explorer shows all of it as
+  untagged and the split above is by usage type and timeline, not by tag.
 
 ## Alternatives considered
 
