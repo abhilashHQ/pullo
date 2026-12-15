@@ -53,6 +53,10 @@ export const tenantSched = pgTable('tenant_sched', {
     .references(() => tenants.id),
   vtime: doublePrecision('vtime').notNull().default(0),
   serviceSeconds: doublePrecision('service_seconds').notNull().default(0),
+  /** Whether the tenant could run (backlog and room under its cap) at the last claim. */
+  eligible: boolean('eligible').notNull().default(false),
+  /** Times the tenant has entered eligibility. An attempt records it when charged. */
+  entries: integer('entries').notNull().default(0),
 });
 
 export const schedFloor = pgTable(
@@ -152,6 +156,8 @@ export const runs = pgTable(
     estimatedSeconds: doublePrecision('estimated_seconds'),
     weightAtClaim: doublePrecision('weight_at_claim'),
     chargeOpen: boolean('charge_open').notNull().default(false),
+    /** The tenant's `entries` when this attempt was charged. */
+    chargedEntry: integer('charged_entry').notNull().default(0),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
     leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
@@ -196,12 +202,20 @@ export const attemptService = pgTable(
       .notNull()
       .references(() => tenants.id),
     seconds: doublePrecision('seconds').notNull(),
+    estimatedSeconds: doublePrecision('estimated_seconds'),
+    weightAtClaim: doublePrecision('weight_at_claim'),
+    chargedEntry: integer('charged_entry'),
+    /** Whether a claim has applied this settlement to the tenant's vtime and service. */
+    applied: boolean('applied').notNull().default(false),
     settledAt: timestamp('settled_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.runId, t.attempt] }),
     check('attempt_service_seconds_nonnegative', sql`${t.seconds} >= 0`),
     index('attempt_service_settled_idx').on(t.settledAt.desc()),
+    index('attempt_service_pending_idx')
+      .on(t.tenantId)
+      .where(sql`not ${t.applied}`),
   ],
 );
 

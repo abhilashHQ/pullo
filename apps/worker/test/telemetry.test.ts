@@ -1,11 +1,11 @@
-import { DEFAULT_TENANT_ID, claimRun, createSession } from '@pullo/db';
-import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
+import { DEFAULT_TENANT_ID, createSession } from '@pullo/db';
+import { claimRun, expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider, LLMError, withRetry, type LLMProvider } from '@pullo/llm';
 import { carrier, withSpan } from '@pullo/telemetry';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { executeRun } from '../src/execute.ts';
+import { runNext } from './run-next.ts';
 import { tracedLLM, tracedTools } from '../src/telemetry.ts';
 import type { WorkerDeps } from '../src/types.ts';
 
@@ -44,7 +44,7 @@ const parentOf = (span: ReadableSpan) => span.parentSpanContext?.spanId;
 describe('turn traces', () => {
   it('hangs the attempt, its queue wait, phases and model calls off the request', async () => {
     const { run } = await chatFromRequest();
-    expect(await executeRun(deps(reply()), run.id)).toMatchObject({ status: 'succeeded' });
+    expect(await runNext(deps(reply()), run.id)).toMatchObject({ status: 'succeeded' });
 
     const [request] = byName('POST /sessions');
     const [attempt] = byName('turn.attempt');
@@ -76,7 +76,7 @@ describe('turn traces', () => {
     const { run } = await chatFromRequest();
     await claimRun(db, run.id, 'dead', 0);
     await expireLease(db, run.id);
-    await executeRun(deps(reply()), run.id);
+    await runNext(deps(reply()), run.id);
 
     const [request] = byName('POST /sessions');
     const [attempt] = byName('turn.attempt');
@@ -109,7 +109,7 @@ describe('model and tool spans', () => {
           : reply().complete(req),
     };
     const { run } = await chatFromRequest();
-    await executeRun(deps(flaky), run.id);
+    await runNext(deps(flaky), run.id);
     const spans = byName('llm.call');
     expect(spans).toHaveLength(1);
     expect(spans[0]!.attributes).toMatchObject({ 'llm.retries': 1, 'llm.model': 'm' });

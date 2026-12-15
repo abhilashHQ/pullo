@@ -3,13 +3,12 @@ import type { Server } from 'node:http';
 import {
   appendRunEvents,
   cancelRun,
-  claimRun,
   completeRun,
   createRun,
   createApiKey,
   DEFAULT_TENANT_ID,
 } from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, reset, testDb, type TestDb } from '@pullo/db/testing';
 import type { LiveMessage } from '@pullo/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
@@ -218,7 +217,7 @@ describe('GET /runs/:id/stream', () => {
 
   it('switches to a takeover attempt and drops what the old worker still sends', async () => {
     const run = await newRun();
-    await claimRun(db, run.id, 'w1');
+    await claimRun(db, run.id, 'w1', 0);
     live.publish(run.id, event(1, 0));
     await claimRun(db, run.id, 'w2');
     live.publish(run.id, event(2, 0));
@@ -232,6 +231,25 @@ describe('GET /runs/:id/stream', () => {
       }),
     ]);
     expect(summary(messages)).toEqual(['attempt', '2.0', 'end']);
+  });
+
+  it('keeps streaming past an end message while the run is still running', async () => {
+    const run = await newRun();
+    await claimRun(db, run.id, 'w1', 0);
+    const [messages] = await Promise.all([
+      sse(`/runs/${run.id}/stream`),
+      later(async () => {
+        live.publish(run.id, { kind: 'end', attempt: 1 });
+        await later(async () => {
+          await claimRun(db, run.id, 'w2');
+          live.publish(run.id, event(2, 0));
+          await completeRun(db, run.id, 2, { status: 'succeeded' });
+          live.publish(run.id, { kind: 'end', attempt: 2 });
+        });
+      }),
+    ]);
+    expect(summary(messages)).toEqual(['attempt', '2.0', 'end']);
+    expect(messages.at(-1)?.data).toEqual({ status: 'succeeded' });
   });
 
   it('ends when the run is cancelled, even without an end message', async () => {

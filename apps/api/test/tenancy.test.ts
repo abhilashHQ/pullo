@@ -2,7 +2,6 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   bindInstallation,
-  claimRun,
   createApiKey,
   createTenant,
   DEFAULT_TENANT_ID,
@@ -10,7 +9,7 @@ import {
   getRunForTenant,
   suspendRun,
 } from '@pullo/db';
-import { sql, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { NotInstalledError } from '@pullo/github';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';

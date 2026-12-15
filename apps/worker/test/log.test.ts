@@ -57,6 +57,5 @@ describe('worker log lines', () => {
     expect(describeOutcome({ kind: 'completed', status: 'succeeded', recorded: true })).toBe(
       'succeeded',
     );
-    expect(describeOutcome({ kind: 'skipped' })).toBe('skipped: already finished or cancelled');
   });
 });

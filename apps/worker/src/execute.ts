@@ -12,9 +12,7 @@ import {
   abandonRun,
   appendJournal,
   appendRunEvents,
-  claimRun,
   completeRun,
-  getRunGlobal,
   getSession,
   MAX_LOST_ATTEMPTS,
   recordProgress,
@@ -57,7 +55,7 @@ import { recordQueueWait, tracedLLM, tracedTools } from './telemetry.ts';
 import { capArgs, toRunEvent } from './trace.ts';
 import { isTransientInfra } from './transient.ts';
 import type { RunConfig, RunOutcome, WorkerDeps } from './types.ts';
-import { DEFAULT_WATCH_INTERVAL_MS, watchRun } from './watch.ts';
+import { heartbeatInterval, watchRun } from './watch.ts';
 
 export const REPO_ROOT = '/workspace/repo';
 
@@ -80,14 +78,6 @@ export const DIFF_COMMAND = [
   'git diff --cached --binary --no-color',
   'git reset -q',
 ].join(' && ');
-
-export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOutcome> {
-  const run = await getRunGlobal(deps.db, runId);
-  if (!run) return { kind: 'skipped' };
-  const claim = await claimRun(deps.db, runId, deps.workerId, deps.leaseMs);
-  if (!claim) return { kind: 'skipped' };
-  return executeClaimed(deps, { run, ...claim });
-}
 
 export type ClaimedRun = { run: Run; attempt: number; lostAttempts: number };
 
@@ -194,7 +184,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     db,
     runId,
     attempt,
-    deps.watchIntervalMs ?? DEFAULT_WATCH_INTERVAL_MS,
+    deps.watchIntervalMs ?? heartbeatInterval(deps.leaseMs),
     lose,
     deps.leaseMs,
   );
@@ -261,7 +251,8 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       timings,
       ...outcome,
     });
-    live({ kind: 'end', attempt });
+    // A refused completion leaves the run to whoever takes it over, so the stream stays open.
+    if (recorded) live({ kind: 'end', attempt });
     return { kind: 'completed', status: outcome.status, recorded };
   };
 

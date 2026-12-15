@@ -1,12 +1,34 @@
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { z } from 'zod';
+
+// compose passes an unset variable through as an empty string
+const optionalUrl = z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional());
+
+// Neon's pooler is PgBouncer in transaction mode, so a LISTEN through it can silently stop. The
+// host is read by pg's own parser, the one the listener connects with, so a host query parameter,
+// percent-encoding or case can't hide the pooler.
+const pooled = (url: string) => {
+  let host: string;
+  try {
+    host = new pg.Client({ connectionString: url }).host;
+  } catch {
+    return false;
+  }
+  const labels = (host ?? '').toLowerCase().replace(/\.$/, '').split('.');
+  return (
+    labels.length > 2 &&
+    labels.slice(-2).join('.') === 'neon.tech' &&
+    labels[0]!.endsWith('-pooler')
+  );
+};
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
-  DATABASE_URL_UNPOOLED: z.string().min(1).optional(),
-  LISTEN_DATABASE_URL: z.string().min(1).optional(),
+  DATABASE_URL_UNPOOLED: optionalUrl,
+  LISTEN_DATABASE_URL: optionalUrl,
   SCHED_POLICY: z.enum(['fifo', 'sfq']).default('sfq'),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   SANDBOX_IMAGE: z.string().min(1).default('pullo-sandbox:dev'),
@@ -40,4 +62,16 @@ const envSchema = z.object({
   GITHUB_APP_PRIVATE_KEY_PATH: z.string().optional(),
 });
 
-export const loadEnv = (env: NodeJS.ProcessEnv = process.env) => envSchema.parse(env);
+type Env = z.infer<typeof envSchema>;
+
+export const listenUrl = (env: Env) =>
+  env.LISTEN_DATABASE_URL ?? env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL;
+
+export const loadEnv = (env: NodeJS.ProcessEnv = process.env) =>
+  envSchema
+    .refine((e) => !pooled(listenUrl(e)), {
+      message:
+        'DATABASE_URL goes through the Neon pooler, which cannot hold a LISTEN; set DATABASE_URL_UNPOOLED to the direct connection string',
+      path: ['DATABASE_URL_UNPOOLED'],
+    })
+    .parse(env);

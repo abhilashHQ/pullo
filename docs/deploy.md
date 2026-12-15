@@ -156,9 +156,14 @@ nano .env
 | `PULLO_PASSWORD_HASH`, `SESSION_SECRET` | from above                                               |
 | `DEFAULT_TENANT_API_KEY`                | generated above, shared only by the API and web server   |
 | `DATABASE_URL`                          | Neon's pooled connection string                          |
+| `DATABASE_URL_UNPOOLED`                 | Neon's direct connection string, for the worker's LISTEN |
 | `LLM_PROVIDER`, `LLM_MODEL`, a key      | the default model and its API key                        |
 | `GITHUB_APP_ID`                         | the GitHub App's id (empty disables publishing)          |
 | `GITHUB_APP_PRIVATE_KEY_FILE`           | `./github-app.pem`                                       |
+
+The worker wakes on a Postgres `LISTEN`, which needs a direct session. Neon's pooler is PgBouncer
+in transaction mode and drops the subscription, so the worker refuses to start when `DATABASE_URL`
+is a `-pooler` host and `DATABASE_URL_UNPOOLED` is empty.
 
 For an upgrade, stop the API and workers before applying migrations 0016 and 0017.
 The API registers the hash of the web key for the default tenant on startup.

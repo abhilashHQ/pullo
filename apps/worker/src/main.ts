@@ -1,4 +1,4 @@
-import { abandonRun, claimNext, createDb } from '@pullo/db';
+import { abandonRun, claimNext, createDb, leaseSplitSql } from '@pullo/db';
 import { createProvider, loadLLMConfig } from '@pullo/llm';
 import { readFileSync } from 'node:fs';
 import { githubApp } from '@pullo/github';
@@ -18,7 +18,7 @@ import { reapSandboxes } from '@pullo/sandbox';
 import { gauge, meters, startTelemetry } from '@pullo/telemetry';
 import { Worker } from 'bullmq';
 import { createClaimLoop } from './claim-loop.ts';
-import { loadEnv } from './env.ts';
+import { listenUrl, loadEnv } from './env.ts';
 import { fileAuth } from './codex.ts';
 import { executeClaimed, REPO_ROOT, type ClaimedRun } from './execute.ts';
 import { watchDrain } from './fleet.ts';
@@ -119,7 +119,7 @@ const loop = createClaimLoop({
   log: (line) => console.error(line),
 });
 const stopListening = listenForRuns({
-  url: env.LISTEN_DATABASE_URL ?? env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL,
+  url: listenUrl(env),
   onWake: loop.wake,
   log: (line) => console.error(line),
 });
@@ -197,8 +197,7 @@ gauge('pullo.worker.slots', 'Turns this worker can run at once', (observe) =>
 gauge('pullo.queue.depth', 'Runs eligible for a claim', async (observe) => {
   const { rows } = await pool.query<{ count: number }>(`
     select count(*)::int as count from runs
-    where status = 'queued'
-       or (status = 'running' and (lease_expires_at is null or lease_expires_at <= clock_timestamp()))
+    where status in ('queued', 'running') and ${leaseSplitSql('clock_timestamp()').backlog}
   `);
   observe(rows[0]!.count, { state: 'wait' });
 });

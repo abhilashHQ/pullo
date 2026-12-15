@@ -66,8 +66,9 @@ describe('claimNext', () => {
       if (lease === 'expired') await expireLease(db, run.id);
       else await abandonRun(db, run.id, 1);
       const before = (await getRun(db, run.id, DEFAULT_TENANT_ID))!;
+      // An expired lease is fenced (released) by the claim before it's taken over.
       expect(await claimNext(db, 'second', { leaseMs: 5000 })).toEqual({
-        run: before,
+        run: { ...before, leaseExpiresAt: null },
         attempt: 2,
         lostAttempts: 1,
       });
@@ -97,4 +98,10 @@ it('sends a wake only when the transaction commits', async () => {
   } finally {
     await unlisten();
   }
+});
+
+it('claims only through the scheduler outside test fixtures', async () => {
+  const api = await import('../src/index.ts');
+  expect(api).not.toHaveProperty('claimRun');
+  expect(await import('../src/testing.ts')).toHaveProperty('claimRun');
 });

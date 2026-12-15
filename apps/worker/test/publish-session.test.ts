@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url';
 import {
   DEFAULT_TENANT_ID,
   addTurn,
-  claimRun,
   createCommit,
   completeRun,
   createSession,
@@ -14,7 +13,7 @@ import {
   recordPush,
   type CompleteRunInput,
 } from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, reset, testDb, type TestDb } from '@pullo/db/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { publishCommits } from '../src/publish.ts';
 import { publishSession } from '../src/publish-session.ts';

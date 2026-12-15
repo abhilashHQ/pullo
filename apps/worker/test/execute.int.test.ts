@@ -7,14 +7,14 @@ import {
   DEFAULT_TENANT_ID,
   addTurn,
   cancelRun,
-  claimRun,
+  claimNext,
   completeRun,
   createRun,
   createSession,
   getRunGlobal,
   listRunEvents,
 } from '@pullo/db';
-import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import {
   createMockProvider,
   LLMError,
@@ -26,7 +26,7 @@ import type { LiveMessage } from '@pullo/queue';
 import { listSandboxes } from '@pullo/sandbox';
 import Docker from 'dockerode';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { executeRun } from '../src/execute.ts';
+import { runNext } from './run-next.ts';
 import type { WorkerDeps } from '../src/types.ts';
 
 const fixture = fileURLToPath(new URL('../../../packages/agent/fixtures/add-bug', import.meta.url));
@@ -92,12 +92,12 @@ async function leftovers(runId: string) {
   return (await listSandboxes(new Docker(), { 'pullo.run': runId })).length;
 }
 
-describe('executeRun', () => {
+describe('executeClaimed', () => {
   it('fixes the bug, verifies it and records the diff', async () => {
     const run = await newRun();
     const lines: string[] = [];
     const published: LiveMessage[] = [];
-    const outcome = await executeRun(
+    const outcome = await runNext(
       deps(createMockProvider(fixScript), {
         log: (l) => lines.push(l),
         live: (id, m) => {
@@ -205,7 +205,7 @@ describe('executeRun', () => {
       ...fixScript,
     ]);
 
-    await executeRun(deps(llm), run.id);
+    await runNext(deps(llm), run.id);
     const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ status: 'succeeded' });
     expect(done?.diff).toContain('+  return a + b;');
@@ -230,7 +230,7 @@ describe('executeRun', () => {
         : fixScript[turn - 1]!,
     );
 
-    const outcome = await executeRun(deps(flaky, { log: (l) => lines.push(l) }), run.id);
+    const outcome = await runNext(deps(flaky, { log: (l) => lines.push(l) }), run.id);
 
     expect(outcome).toMatchObject({ kind: 'completed', status: 'succeeded' });
     expect(lines).toContain(`run ${run.id.slice(0, 8)} llm retry 1 in 0.0s: rate_limit (429)`);
@@ -238,7 +238,7 @@ describe('executeRun', () => {
 
   it('fails when the agent finishes but the tests still fail', async () => {
     const run = await newRun();
-    await executeRun(deps(createMockProvider([say('done?')])), run.id);
+    await runNext(deps(createMockProvider([say('done?')])), run.id);
     const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ status: 'failed', failureKind: 'tests_failed', diff: '' });
     expect(done?.failureDetail).toMatch(/not ok/);
@@ -247,7 +247,7 @@ describe('executeRun', () => {
   it('fails with the agent status when it runs out of steps', async () => {
     const run = await newRun({ maxSteps: 2 });
     const looping: MockScript = () => call('glob', { pattern: '*' });
-    await executeRun(deps(createMockProvider(looping)), run.id);
+    await runNext(deps(createMockProvider(looping)), run.id);
     expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'failed',
       failureKind: 'max_steps',
@@ -255,12 +255,10 @@ describe('executeRun', () => {
     });
   });
 
-  it('skips runs cancelled before they start, without creating a sandbox', async () => {
+  it('never claims runs cancelled before they start', async () => {
     const run = await newRun();
     await cancelRun(db, run.id, DEFAULT_TENANT_ID);
-    expect(await executeRun(deps(createMockProvider(fixScript)), run.id)).toEqual({
-      kind: 'skipped',
-    });
+    expect(await claimNext(db, 'test-worker')).toBeUndefined();
     expect(await leftovers(run.id)).toBe(0);
   });
 
@@ -276,7 +274,7 @@ describe('executeRun', () => {
       },
     };
 
-    expect(await executeRun(deps(llm), run.id)).toEqual({ kind: 'fenced' });
+    expect(await runNext(deps(llm), run.id)).toEqual({ kind: 'fenced' });
     expect(inner.calls).toHaveLength(1);
     expect((await getRunGlobal(db, run.id))?.status).toBe('cancelled');
     expect(await leftovers(run.id)).toBe(0);
@@ -299,7 +297,7 @@ describe('executeRun', () => {
       },
     };
 
-    expect(await executeRun(deps(llm), run.id)).toEqual({ kind: 'fenced' });
+    expect(await runNext(deps(llm), run.id)).toEqual({ kind: 'fenced' });
     expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'running',
       attempt: 2,
@@ -317,7 +315,7 @@ describe('executeRun', () => {
       },
       DEFAULT_TENANT_ID,
     );
-    await executeRun(deps(createMockProvider(fixScript)), run.id);
+    await runNext(deps(createMockProvider(fixScript)), run.id);
     expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'error',
       failureKind: 'clone_failed',
@@ -326,7 +324,7 @@ describe('executeRun', () => {
 
   it('refuses file urls unless the worker allows them', async () => {
     const run = await newRun();
-    await executeRun(deps(createMockProvider(fixScript), { allowFileRepos: false }), run.id);
+    await runNext(deps(createMockProvider(fixScript), { allowFileRepos: false }), run.id);
     const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ status: 'error', failureKind: 'clone_failed' });
     expect(done?.failureDetail).toMatch(/not allowed/);
@@ -337,7 +335,7 @@ describe('executeRun', () => {
     const llm = createMockProvider(
       () => new LLMError({ kind: 'auth', provider: 'mock', message: 'bad key' }),
     );
-    await executeRun(deps(llm), run.id);
+    await runNext(deps(llm), run.id);
     expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'error',
       failureKind: 'llm_auth',
@@ -361,7 +359,7 @@ describe('executeRun', () => {
     };
 
     const started = performance.now();
-    expect(await executeRun(deps(hanging), run.id)).toEqual({ kind: 'fenced' });
+    expect(await runNext(deps(hanging), run.id)).toEqual({ kind: 'fenced' });
     expect(performance.now() - started).toBeLessThan(15_000);
     expect((await getRunGlobal(db, run.id))?.status).toBe('cancelled');
     expect(await leftovers(run.id)).toBe(0);
@@ -383,7 +381,7 @@ describe('executeRun', () => {
     };
 
     const started = performance.now();
-    expect(await executeRun(deps(llm), run.id)).toEqual({ kind: 'fenced' });
+    expect(await runNext(deps(llm), run.id)).toEqual({ kind: 'fenced' });
     expect(performance.now() - started).toBeLessThan(20_000);
     expect(await leftovers(run.id)).toBe(0);
   });
@@ -404,7 +402,7 @@ describe('conversations', () => {
 
   it('continues from the previous turn, with its history', async () => {
     const { session: s, run: first } = await session('node --test');
-    await executeRun(deps(createMockProvider(fixScript)), first.id);
+    await runNext(deps(createMockProvider(fixScript)), first.id);
     expect((await getRunGlobal(db, first.id))?.status).toBe('succeeded');
 
     const next = await addTurn(
@@ -425,7 +423,7 @@ describe('conversations', () => {
       }),
       say('Added src/subtract.js.'),
     ]);
-    const outcome = await executeRun(deps(turn2), next.run.id);
+    const outcome = await runNext(deps(turn2), next.run.id);
     expect(outcome).toMatchObject({ kind: 'completed', status: 'succeeded' });
 
     const req = turn2.calls[0]!;
@@ -447,7 +445,7 @@ describe('conversations', () => {
 
   it('keeps an Ask turn read-only and carries the earlier changes forward', async () => {
     const { session: s, run: first } = await session('node --test');
-    await executeRun(deps(createMockProvider(fixScript)), first.id);
+    await runNext(deps(createMockProvider(fixScript)), first.id);
     const fixed = (await getRunGlobal(db, first.id))!.diff;
 
     const next = await addTurn(
@@ -464,7 +462,7 @@ describe('conversations', () => {
       call('view_file', { path: 'src/math.js' }),
       say('It subtracted instead of adding.'),
     ]);
-    const outcome = await executeRun(deps(ask), next.run.id);
+    const outcome = await runNext(deps(ask), next.run.id);
     expect(outcome).toMatchObject({ kind: 'completed', status: 'succeeded' });
 
     expect(ask.calls[0]!.tools!.map((t) => t.name)).toEqual(['grep', 'glob', 'view_file']);
@@ -481,7 +479,7 @@ describe('conversations', () => {
       call('create_file', { path: '.env', content: 'DEBUG=1\n' }),
       say('fixed, and added .env'),
     ]);
-    const outcome = await executeRun(deps(llm), run.id);
+    const outcome = await runNext(deps(llm), run.id);
     expect(outcome).toMatchObject({ kind: 'completed', status: 'succeeded' });
     expect((await getRunGlobal(db, run.id))?.checks).toMatchObject([
       { kind: 'secret', severity: 'block', file: '.env' },
@@ -503,7 +501,7 @@ describe('conversations', () => {
     ]);
     const lines: string[] = [];
 
-    await executeRun(
+    await runNext(
       deps(llm, { diskLimitMb: 5, diskCheckMs: 200, log: (l) => lines.push(l) }),
       run.id,
     );
@@ -531,7 +529,7 @@ describe('conversations', () => {
       say('It multiplies its two arguments.'),
     ]);
 
-    expect(await executeRun(deps(llm), run.id)).toMatchObject({ status: 'succeeded' });
+    expect(await runNext(deps(llm), run.id)).toMatchObject({ status: 'succeeded' });
     expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'succeeded',
       summary: 'It multiplies its two arguments.',
@@ -554,7 +552,7 @@ describe('conversations', () => {
     const next = await addTurn(db, s.id, 'continue', 'auto', undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('turn 2 was refused');
 
-    await executeRun(deps(createMockProvider(fixScript)), next.run.id);
+    await runNext(deps(createMockProvider(fixScript)), next.run.id);
     const done = await getRunGlobal(db, next.run.id);
     expect(done).toMatchObject({ status: 'error', failureKind: 'apply_failed' });
     expect(done?.failureDetail).toMatch(/no longer apply to the branch.*Start a new chat/s);
@@ -574,7 +572,7 @@ describe('conversations', () => {
     if (!next.ok) throw new Error('turn 2 was refused');
 
     const llm = createMockProvider([say('ok')]);
-    await executeRun(deps(llm), next.run.id);
+    await runNext(deps(llm), next.run.id);
     expect(llm.calls[0]!.messages[1]).toEqual({
       role: 'assistant',
       content: [{ type: 'text', text: '(this turn ended without a reply: cancelled)' }],

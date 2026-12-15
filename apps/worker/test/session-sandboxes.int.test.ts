@@ -9,7 +9,7 @@ import { createMockProvider, type ContentBlock, type LLMProvider } from '@pullo/
 import { listSandboxes } from '@pullo/sandbox';
 import Docker from 'dockerode';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { executeRun } from '../src/execute.ts';
+import { runNext } from './run-next.ts';
 import { sessionSandboxes, type SessionSandboxes } from '../src/session-sandboxes.ts';
 import type { WorkerDeps } from '../src/types.ts';
 
@@ -63,13 +63,13 @@ async function twoTurns(dir: string, first: { content: ContentBlock[] }[], betwe
     },
     DEFAULT_TENANT_ID,
   );
-  await executeRun(deps(createMockProvider(first)), run.id);
+  await runNext(deps(createMockProvider(first)), run.id);
   between?.();
   const next = await addTurn(db, session.id, 'second', 'auto', undefined, DEFAULT_TENANT_ID);
   if (!next.ok) throw new Error('turn 2 was refused');
   const lines: string[] = [];
   const probe = 'test -e /home/node/marker && echo kept || echo fresh';
-  await executeRun(
+  await runNext(
     deps(
       createMockProvider([
         call('run_command', { command: probe, timeout_sec: 10 }),
@@ -162,7 +162,7 @@ describe('session sandboxes', () => {
       },
       DEFAULT_TENANT_ID,
     );
-    await executeRun(
+    await runNext(
       deps(
         createMockProvider([
           call('run_command', { command: 'echo "// edited" >> src/math.js', timeout_sec: 10 }),
@@ -175,7 +175,7 @@ describe('session sandboxes', () => {
 
     const next = await addTurn(db, session.id, 'undo it', 'auto', undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('turn 2 was refused');
-    await executeRun(
+    await runNext(
       deps(
         createMockProvider([
           call('run_command', {
@@ -205,7 +205,7 @@ describe('session sandboxes', () => {
     const broken = createMockProvider(() => {
       throw new Error('provider exploded');
     });
-    await executeRun(deps(broken), run.id);
+    await runNext(deps(broken), run.id);
 
     expect((await getRunGlobal(db, run.id))?.status).toBe('error');
     expect(sessions.size()).toBe(0);

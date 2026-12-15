@@ -55,7 +55,6 @@ export { appendJournal, readJournal } from './journal.ts';
 export {
   abandonRun,
   cancelRun,
-  claimRun,
   completeRun,
   createRun,
   DEFAULT_LEASE_MS,
@@ -74,4 +73,4 @@ export {
 } from './runs.ts';
 
 export { claimNext, notifyRunsReady, RUNS_CHANNEL, type ClaimTiming } from './claim.ts';
-export { QuotaExceededError, tenantServiceGlobal } from './scheduling.ts';
+export { leaseSplitSql, QuotaExceededError, tenantServiceGlobal } from './scheduling.ts';

@@ -1,5 +1,11 @@
-import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import { checkAdmission, lastHeartbeat, notifyRunsReady, settleAttempt } from './scheduling.ts';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import {
+  backlogAt,
+  checkAdmission,
+  lastHeartbeat,
+  notifyRunsReady,
+  settleAttempt,
+} from './scheduling.ts';
 import { approvals, runs } from './schema.ts';
 import type {
   Approval,
@@ -20,6 +26,7 @@ export const MAX_LOST_ATTEMPTS = 5;
 
 const leaseExpired = () =>
   or(isNull(runs.leaseExpiresAt), lte(runs.leaseExpiresAt, sql`clock_timestamp()`));
+const now = sql`clock_timestamp()`;
 
 export const leaseRenewal = (leaseMs: number) => ({
   heartbeatAt: sql`clock_timestamp()`,
@@ -29,8 +36,27 @@ export const leaseRenewal = (leaseMs: number) => ({
 const fenced = (id: string, attempt: number) =>
   and(eq(runs.id, id), eq(runs.attempt, attempt), eq(runs.status, 'running'));
 
-export const holdsLease = (id: string, attempt: number) =>
+const holdsLease = (id: string, attempt: number) =>
   and(fenced(id, attempt), gt(runs.leaseExpiresAt, sql`clock_timestamp()`));
+
+/**
+ * The one way into a write that depends on an attempt's lease: renewing it, finishing, parking or
+ * releasing the attempt. Postgres checks an UPDATE's WHERE before it waits for the row and doesn't
+ * check again after a wait on a lock alone, so a lease checked that way can expire while the write
+ * waits and the write still lands. Here the row is taken first and the lease checked in a later
+ * statement, against the clock at that point. Once it passes, the row is held until commit, so no
+ * claim can count the lease as expired or take the run over in between. Call it in a transaction.
+ */
+export async function lockLease(tx: Db, id: string, attempt: number): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: runs.id })
+    .from(runs)
+    .where(fenced(id, attempt))
+    .for('update');
+  if (!row) return false;
+  const [live] = await tx.select({ id: runs.id }).from(runs).where(holdsLease(id, attempt));
+  return live !== undefined;
+}
 
 export async function createRun(db: Db, input: CreateRunInput, tenantId: string): Promise<Run> {
   return db.transaction(async (tx) => {
@@ -85,16 +111,24 @@ async function selectRuns(db: Db, opts: ListRunsOptions, tenantId: string | null
     .limit(Math.min(opts.limit ?? 50, 200));
 }
 
+type Charge = { estimatedSeconds: number; weightAtClaim: number; chargedEntry: number };
+
 /**
  * Claims a run for a new attempt: a queued run, or a running one whose holder stopped heartbeating.
- * A live attempt is never taken over, so a redelivered job can't fence out a healthy worker.
+ * A live attempt is never taken over, so a redelivered job can't fence out a healthy worker. The
+ * attempt's start, first heartbeat and lease all come from one clock reading, taken in the
+ * statement that hands over ownership, so nothing the caller did before can eat into the lease.
+ * Readiness is judged at `readyAt`: the scheduler passes the instant it selected at, so a clock that
+ * moves between selection and ownership can't make the two disagree.
  */
 export async function claimRun(
   db: Db,
   id: string,
   workerId: string,
   leaseMs = DEFAULT_LEASE_MS,
+  { charge, readyAt = now }: { charge?: Charge; readyAt?: SQL } = {},
 ): Promise<{ attempt: number; lostAttempts: number } | undefined> {
+  const at = sql`claimed.at`;
   const [row] = await db
     .update(runs)
     .set({
@@ -102,45 +136,39 @@ export async function claimRun(
       attempt: sql`${runs.attempt} + 1`,
       lostAttempts: sql`${runs.lostAttempts} + case when ${runs.status} = 'running' then 1 else 0 end`,
       workerId,
-      startedAt: sql`coalesce(${runs.startedAt}, clock_timestamp())`,
-      ...leaseRenewal(leaseMs),
+      startedAt: sql`coalesce(${runs.startedAt}, ${at})`,
+      attemptStartedAt: at,
+      heartbeatAt: at,
+      leaseExpiresAt: sql`${at} + make_interval(secs => ${leaseMs / 1000})`,
+      ...(charge && { ...charge, chargeOpen: true }),
     })
-    .where(
-      and(
-        eq(runs.id, id),
-        or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired())),
-      ),
-    )
+    .from(sql`(select clock_timestamp() as at) as claimed`)
+    .where(and(eq(runs.id, id), inArray(runs.status, ['queued', 'running']), backlogAt(readyAt)))
     .returning({ attempt: runs.attempt, lostAttempts: runs.lostAttempts });
   return row;
 }
 
 export async function abandonRun(db: Db, id: string, attempt: number): Promise<void> {
   await db.transaction(async (tx) => {
-    const [released] = await tx
-      .update(runs)
-      .set({ leaseExpiresAt: null })
-      .where(holdsLease(id, attempt))
-      .returning({ id: runs.id });
-    if (!released) return;
+    if (!(await lockLease(tx, id, attempt))) return;
+    await tx.update(runs).set({ leaseExpiresAt: null }).where(eq(runs.id, id));
     await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
     await notifyRunsReady(tx);
   });
 }
 
-/** Renews the current lease only. A heartbeat in flight must not revive an abandoned lease. */
+/** Renews the current lease only, so a heartbeat in flight can't revive an expired lease. */
 export async function heartbeat(
   db: Db,
   id: string,
   attempt: number,
   leaseMs = DEFAULT_LEASE_MS,
 ): Promise<boolean> {
-  const rows = await db
-    .update(runs)
-    .set(leaseRenewal(leaseMs))
-    .where(holdsLease(id, attempt))
-    .returning({ id: runs.id });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    if (!(await lockLease(tx, id, attempt))) return false;
+    await tx.update(runs).set(leaseRenewal(leaseMs)).where(eq(runs.id, id));
+    return true;
+  });
 }
 
 /** Running attempts whose lease ran out: their worker died or lost its connection. */
@@ -163,12 +191,11 @@ export async function suspendRun(
   call: { step: number; callId: string; tool: string; args: unknown },
 ): Promise<Approval | undefined> {
   return db.transaction(async (tx) => {
-    const [row] = await tx
+    if (!(await lockLease(tx, id, attempt))) return undefined;
+    await tx
       .update(runs)
       .set({ status: 'waiting', heartbeatAt: null, leaseExpiresAt: null })
-      .where(holdsLease(id, attempt))
-      .returning({ id: runs.id });
-    if (!row) return undefined;
+      .where(eq(runs.id, id));
     await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
     await notifyRunsReady(tx);
     await tx
@@ -217,18 +244,18 @@ export async function expiredWaits(db: Db, timeoutMs: number, limit = 200) {
     .limit(limit);
 }
 
+/** Records usage so far. False once the attempt no longer holds its lease, so the worker stops. */
 export async function recordProgress(
   db: Db,
   id: string,
   attempt: number,
   usage: RunUsage,
 ): Promise<boolean> {
-  const rows = await db
-    .update(runs)
-    .set(usage)
-    .where(fenced(id, attempt))
-    .returning({ id: runs.id });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    if (!(await lockLease(tx, id, attempt))) return false;
+    await tx.update(runs).set(usage).where(eq(runs.id, id));
+    return true;
+  });
 }
 
 export async function completeRun(
@@ -238,12 +265,11 @@ export async function completeRun(
   input: CompleteRunInput,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [done] = await tx
+    if (!(await lockLease(tx, id, attempt))) return false;
+    await tx
       .update(runs)
       .set({ ...input, finishedAt: sql`clock_timestamp()` })
-      .where(holdsLease(id, attempt))
-      .returning({ id: runs.id });
-    if (!done) return false;
+      .where(eq(runs.id, id));
     await settleAttempt(tx, id, attempt, sql`finished_at`);
     await notifyRunsReady(tx);
     return true;
