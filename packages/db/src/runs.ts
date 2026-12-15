@@ -29,8 +29,27 @@ export const leaseRenewal = (leaseMs: number) => ({
 const fenced = (id: string, attempt: number) =>
   and(eq(runs.id, id), eq(runs.attempt, attempt), eq(runs.status, 'running'));
 
-export const holdsLease = (id: string, attempt: number) =>
+const holdsLease = (id: string, attempt: number) =>
   and(fenced(id, attempt), gt(runs.leaseExpiresAt, sql`clock_timestamp()`));
+
+/**
+ * The one way into a write that depends on an attempt's lease: renewing it, finishing, parking or
+ * releasing the attempt. Postgres checks an UPDATE's WHERE before it waits for the row and doesn't
+ * check again after a wait on a lock alone, so a lease checked that way can expire while the write
+ * waits and the write still lands. Here the row is taken first and the lease checked in a later
+ * statement, against the clock at that point. Once it passes, the row is held until commit, so no
+ * claim can count the lease as expired or take the run over in between. Call it in a transaction.
+ */
+export async function lockLease(tx: Db, id: string, attempt: number): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: runs.id })
+    .from(runs)
+    .where(fenced(id, attempt))
+    .for('update');
+  if (!row) return false;
+  const [live] = await tx.select({ id: runs.id }).from(runs).where(holdsLease(id, attempt));
+  return live !== undefined;
+}
 
 export async function createRun(db: Db, input: CreateRunInput, tenantId: string): Promise<Run> {
   return db.transaction(async (tx) => {
@@ -125,23 +144,14 @@ export async function claimRun(
 
 export async function abandonRun(db: Db, id: string, attempt: number): Promise<void> {
   await db.transaction(async (tx) => {
-    const [released] = await tx
-      .update(runs)
-      .set({ leaseExpiresAt: null })
-      .where(holdsLease(id, attempt))
-      .returning({ id: runs.id });
-    if (!released) return;
+    if (!(await lockLease(tx, id, attempt))) return;
+    await tx.update(runs).set({ leaseExpiresAt: null }).where(eq(runs.id, id));
     await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
     await notifyRunsReady(tx);
   });
 }
 
-/**
- * Renews the current lease only. An UPDATE checks its WHERE before it waits for the row and doesn't
- * check again when the wait was only a lock, so a heartbeat held up by a claim's recount could
- * revive a lease that expired meanwhile. Taking the row first means the lease is checked once the
- * row is ours. The same goes for every path that renews: appendJournal locks first too.
- */
+/** Renews the current lease only, so a heartbeat in flight can't revive an expired lease. */
 export async function heartbeat(
   db: Db,
   id: string,
@@ -149,18 +159,9 @@ export async function heartbeat(
   leaseMs = DEFAULT_LEASE_MS,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [held] = await tx
-      .select({ id: runs.id })
-      .from(runs)
-      .where(holdsLease(id, attempt))
-      .for('update');
-    if (!held) return false;
-    const rows = await tx
-      .update(runs)
-      .set(leaseRenewal(leaseMs))
-      .where(holdsLease(id, attempt))
-      .returning({ id: runs.id });
-    return rows.length === 1;
+    if (!(await lockLease(tx, id, attempt))) return false;
+    await tx.update(runs).set(leaseRenewal(leaseMs)).where(eq(runs.id, id));
+    return true;
   });
 }
 
@@ -184,12 +185,11 @@ export async function suspendRun(
   call: { step: number; callId: string; tool: string; args: unknown },
 ): Promise<Approval | undefined> {
   return db.transaction(async (tx) => {
-    const [row] = await tx
+    if (!(await lockLease(tx, id, attempt))) return undefined;
+    await tx
       .update(runs)
       .set({ status: 'waiting', heartbeatAt: null, leaseExpiresAt: null })
-      .where(holdsLease(id, attempt))
-      .returning({ id: runs.id });
-    if (!row) return undefined;
+      .where(eq(runs.id, id));
     await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
     await notifyRunsReady(tx);
     await tx
@@ -259,12 +259,11 @@ export async function completeRun(
   input: CompleteRunInput,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [done] = await tx
+    if (!(await lockLease(tx, id, attempt))) return false;
+    await tx
       .update(runs)
       .set({ ...input, finishedAt: sql`clock_timestamp()` })
-      .where(holdsLease(id, attempt))
-      .returning({ id: runs.id });
-    if (!done) return false;
+      .where(eq(runs.id, id));
     await settleAttempt(tx, id, attempt, sql`finished_at`);
     await notifyRunsReady(tx);
     return true;
