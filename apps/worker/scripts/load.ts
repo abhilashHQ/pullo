@@ -38,6 +38,7 @@ import {
   sleep,
   spawnApi,
   spawnWorker,
+  stopProcs,
   type Proc,
 } from './lib/harness.ts';
 import {
@@ -230,8 +231,7 @@ export async function runLoad(argv: string[]) {
 }
 
 async function stopLocal(procs: Proc[]) {
-  for (const p of procs) p.child.kill('SIGTERM');
-  await sleep(3000);
+  await stopProcs(procs);
   removeSandboxes((owner) => owner.startsWith('load-'));
 }
 

@@ -311,9 +311,30 @@ export const sandboxes = (): { id: string; owner: string }[] =>
       return { id: id!, owner: owner ?? '' };
     });
 
+/**
+ * Removes leftover sandboxes. A stopping worker may still be removing its own, so a container that
+ * is already gone or already being removed counts as removed.
+ */
 export function removeSandboxes(owner: (o: string) => boolean) {
-  const ids = sandboxes()
-    .filter((b) => owner(b.owner))
-    .map((b) => b.id);
-  if (ids.length) docker('rm', '-f', ...ids);
+  for (const { id } of sandboxes().filter((b) => owner(b.owner))) {
+    try {
+      docker('rm', '-f', id);
+    } catch (err) {
+      const { stderr } = err as { stderr?: string };
+      if (!/No such container|already in progress/.test(stderr ?? '')) throw err;
+    }
+  }
+}
+
+/** SIGTERM, then wait for every process to exit, with SIGKILL after `graceMs`. */
+export async function stopProcs(procs: Proc[], graceMs = 30_000) {
+  await Promise.all(
+    procs.map(({ child }) => {
+      if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      child.kill('SIGTERM');
+      const timer = setTimeout(() => child.kill('SIGKILL'), graceMs);
+      return exited.finally(() => clearTimeout(timer));
+    }),
+  );
 }
