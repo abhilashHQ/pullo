@@ -105,6 +105,33 @@ it('refuses to drop legacy settings rows the default tenant cannot own, and says
   }
 });
 
+it('requeues runs parked on an approval that was decided before the resume landed', async () => {
+  const pg = new PGlite();
+  try {
+    const before = Date.now();
+    await upgradeFromPhase3(
+      pg,
+      `insert into runs(task,status,attempt,queued_at) values
+        ('decided','waiting',1,now()-interval '1 day'),
+        ('pending','waiting',1,now()-interval '1 day');
+      insert into approvals(run_id,attempt,call_id,tool,status,decided_at)
+        select id,1,'c','edit',case task when 'decided' then 'allowed' else 'pending' end,
+          case task when 'decided' then now() end
+        from runs;`,
+    );
+    const { rows } = await pg.query<{ task: string; status: string; queued_at: Date }>(
+      'select task,status,queued_at from runs order by task',
+    );
+    expect(rows.map((r) => [r.task, r.status])).toEqual([
+      ['decided', 'queued'],
+      ['pending', 'waiting'],
+    ]);
+    expect(rows[0]!.queued_at.getTime()).toBeGreaterThanOrEqual(before - 1000);
+  } finally {
+    await pg.close();
+  }
+});
+
 it('creates scheduler state and rejects invalid weights, caps and duplicate installation owners', async () => {
   const tenant = await createTenant(db, { name: 'team', weight: 2, maxRunning: 1, maxQueued: 4 });
   expect(await db.query.tenantSched.findMany()).toContainEqual({
