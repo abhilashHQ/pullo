@@ -64,15 +64,14 @@ async function selectNext(tx: Db, policy: Policy) {
     .for('update', { skipLocked: true });
   if (!run) return null;
 
+  // Accounting doesn't depend on the policy, so switching policies keeps consistent history.
   // Clamp only after locking the run, matching the release path's lock order.
-  if (policy === 'sfq') {
-    await tx
-      .update(tenantSched)
-      .set({ vtime: first.floor })
-      .where(and(inArray(tenantSched.tenantId, ids), lt(tenantSched.vtime, first.floor)));
-    if (first.vtime > first.floor) {
-      await tx.update(schedFloor).set({ vtime: first.vtime }).where(eq(schedFloor.id, 1));
-    }
+  await tx
+    .update(tenantSched)
+    .set({ vtime: first.floor })
+    .where(and(inArray(tenantSched.tenantId, ids), lt(tenantSched.vtime, first.floor)));
+  if (first.vtime > first.floor) {
+    await tx.update(schedFloor).set({ vtime: first.vtime }).where(eq(schedFloor.id, 1));
   }
   const tenant = eligible.find((t) => t.id === run.tenantId)!;
   return { run, weight: tenant.weight };
@@ -114,12 +113,10 @@ export async function claimNext(
           chargeOpen: true,
         })
         .where(eq(runs.id, run.id));
-      if (policy === 'sfq') {
-        await tx
-          .update(tenantSched)
-          .set({ vtime: sql`${tenantSched.vtime} + ${estimate / weight}` })
-          .where(eq(tenantSched.tenantId, run.tenantId));
-      }
+      await tx
+        .update(tenantSched)
+        .set({ vtime: sql`${tenantSched.vtime} + ${estimate / weight}` })
+        .where(eq(tenantSched.tenantId, run.tenantId));
       return { run, ...claimed };
     }
     return undefined;

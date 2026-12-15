@@ -197,6 +197,17 @@ it('records FIFO service even when another tenant has a lower vtime', async () =
   expect(await db.query.attemptService.findMany()).toHaveLength(1);
 });
 
+it('settles a FIFO attempt against the estimate it was charged, leaving vtime at actual/weight', async () => {
+  await db.execute(sql`update tenants set weight=2 where id=${a}`);
+  const run = await create(a);
+  await next('fifo');
+  await db.execute(
+    sql`update runs set attempt_started_at=clock_timestamp()-interval '5 seconds' where id=${run.id}`,
+  );
+  await completeRun(db, run.id, 1, { status: 'succeeded' });
+  expect((await sched(a)).vtime).toBeCloseTo(2.5, 1);
+});
+
 it('uses only the latest 50 settled attempts and falls back below five samples', async () => {
   const seed = await create(a);
   await cancelRun(db, seed.id, a);
