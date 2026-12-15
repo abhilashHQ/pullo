@@ -81,16 +81,25 @@ worker, and a slot stops trying after an empty claim.
      anyway. Once a claim decides an attempt is over it releases the lease (sets it to null), and a
      null lease fails `lockLease` whatever the clock says, so a backward clock step can't revive a
      settled attempt.
-  2. _A claim never blocks while it holds the advisory lock._ Every row lock it takes is
-     `SKIP LOCKED`: scheduler rows, expired attempts it fences, and the run it takes. A tenant whose
-     scheduler row a settlement holds is left out of that attempt, its eligibility and vtime
-     untouched. That's a bounded delay, not starvation: a settlement holds the row only until it
-     commits, and its commit notifies the workers, which claim again.
-  3. _A claim only writes rows it is fencing or taking._ It never locks a live lease: a running row
-     with a lease counts as occupied and is only read, so a heartbeat never waits behind a claim.
-     Queued rows are read without locks too, and only the run it takes is locked. The count needs
-     no locks because only a claim can turn a row without a lease into one with a lease, and claims
-     are serialized, so occupancy can only fall while a claim runs.
+  2. _A claim never blocks while it holds the advisory lock._ The only rows it locks are expired
+     attempts it fences and the run it takes, both `SKIP LOCKED`. Claims are the only writers of
+     `tenant_sched` and `sched_floor`: a settlement records its charge on `attempt_service` and
+     never touches the scheduler rows, so there's no scheduler row a claim has to wait for or skip.
+     Every claim also runs under `SET LOCAL statement_timeout` and
+     `idle_in_transaction_session_timeout` of a twentieth of the lease (at most a second), so a
+     stalled claim gives up instead of holding the advisory lock.
+  3. _A claim only writes rows it is fencing or taking_ (plus the scheduler rows only claims
+     write). It never locks a live lease on purpose: a running row with a lease counts as occupied
+     and is only read. Queued rows are read without locks too, and only the run it takes is locked.
+     The count needs no locks because only a claim can turn a row without a lease into one with a
+     lease, and claims are serialized, so occupancy can only fall while a claim runs.
+
+  What a heartbeat can wait for: a claim's fencing scan can still end up holding a live row, when
+  a renewal commits after the scan's snapshot but before it reaches the row (Postgres locks the
+  new version, rechecks it, drops it from the result and keeps the lock). A heartbeat on that row
+  then waits for the rest of that one claim, which never blocks and is cut off by the timeouts
+  above. So a heartbeat waits at most one claim's duration, and a claim never blocks.
+
 - **Takeover semantics don't change:** attempt + 1, `lost_attempts` + 1 only on a takeover, and
   `started_at` kept.
 - `claimNext` returns the row as it was before the claim plus the new attempt, and
@@ -106,37 +115,45 @@ worker, and a slot stops trying after an empty claim.
 ### Fairness: start-time fair queueing over slot-seconds
 
 `tenant_sched` keeps a virtual time per tenant and a global floor. `claimNext` runs one short
-transaction: `pg_advisory_xact_lock` in its own statement, the free `tenant_sched` rows locked
-`SKIP LOCKED`, then one `clock_timestamp()` reading, the attempt's instant T, which every lease
-comparison in the attempt uses, including the readiness check in the final ownership update. Every
-step below covers only the tenants whose scheduler rows it holds.
+transaction: `pg_advisory_xact_lock` in its own statement, the timeouts, then one
+`clock_timestamp()` reading, the attempt's instant T, which every lease comparison in the attempt
+uses, including the readiness check in the final ownership update.
 
-1. Fence every attempt whose lease ran out by T: settle its open charge and release its lease, in
+1. Fence every attempt whose lease ran out by T: record its settlement and release its lease, in
    rows taken `SKIP LOCKED`. A locked expired row has a renewal or settlement in flight; it's left
    alone and counts as occupied.
-2. Read every tenant's ready and occupied counts in one statement, without row locks, and record
+2. Apply every recorded settlement that no claim has applied yet (below).
+3. Read every tenant's ready and occupied counts in one statement, without row locks, and record
    eligibility (below). Occupied is a running row that still has a lease (live at T, or expired and
    busy); ready is a queued row or a running row whose lease was released.
-3. Among eligible tenants, pick the one with the lowest vtime. Within it: continuations
+4. Among eligible tenants, pick the one with the lowest vtime. Within it: continuations
    (attempt > 0) first, then the oldest `queued_at`, taken `FOR NO KEY UPDATE SKIP LOCKED`. A
    tenant whose ready rows are all locked is passed over for the next one in vtime order.
-4. Charge the estimated service time divided by the weight at claim. The estimate is the median of
+5. Charge the estimated service time divided by the weight at claim. The estimate is the median of
    settled attempt service times, never `finished_at - started_at`, which includes approval waits.
    FIFO picks the oldest run across eligible tenants instead, but charges and settles the same
    way, so vtime stays consistent when the policy switches.
-5. Take ownership last. The final update sets the attempt's start, its first heartbeat and its
+6. Take ownership last. The final update sets the attempt's start, its first heartbeat and its
    lease expiry from one clock reading, so nothing earlier in the claim eats into the lease. If
    that update matches no row the claim throws and rolls back, so a fence or charge never commits
    without the claim it belongs to.
 
 Each attempt stores its start, its estimate and the weight it was charged at, and settles exactly
 once in the transaction that ends ownership: finish, suspend for an approval, abandon or evacuate,
-or cancel. Settlement corrects vtime by (actual - estimate) / weight. A crash with no release gets
-settled and fenced at the first claim attempt that finds its lease expired, with the last heartbeat
-standing in for the end time, so crashes are slightly undercharged. Time spent waiting for a
-takeover is never charged. Settling a dead attempt before eligibility is recorded matters: a
-tenant re-entering is clamped from its settled vtime, so a correction it earned before it left
-can't be spent after the clamp.
+or cancel. Settling records the actual seconds on `attempt_service`, next to the estimate, the
+weight and the tenant's entry count at charge time. A crash with no release gets settled and
+fenced at the first claim attempt that finds its lease expired, with the last heartbeat standing
+in for the end time, so crashes are slightly undercharged. Time spent waiting for a takeover is
+never charged.
+
+The next claim applies each recorded settlement: actual service is added, and vtime is corrected
+by (actual - estimate) / weight. Settlements are applied before eligibility is recorded, so a
+returning tenant is clamped from its settled vtime. **Refund rule:** each tenant counts its
+entries into eligibility. A correction for an attempt charged during the tenant's current entry
+is applied in full, so a tenant that stays eligible keeps credit that takes it below the floor. A
+refund for an attempt charged before its current entry may not take its vtime below the floor at
+the time it's applied: that credit was earned before the clamp, and like SFQ re-entry the clamp
+forfeits it. Overruns are always charged in full.
 
 The floor only moves forward, and only tenants that can actually run move it. Eligibility is
 decided by one function in the claim, under the claim lock, on every claim attempt, empty ones
@@ -144,15 +161,13 @@ included:
 
 - A tenant is **eligible at T** when, in the one read of step 2, it has a ready row and, if it's
   capped, fewer than `max_running` occupied rows. Expired attempts are fenced and settled first, so
-  ready and occupied are exact for every tenant the claim covers, capped or not. A tenant whose
-  scheduler row is busy isn't covered: its flag and vtime keep their values until an attempt can
-  see it.
+  ready and occupied are exact for every tenant, capped or not, as of that one snapshot.
 - Transitions are recorded before a run is picked. A tenant that becomes eligible is clamped to
-  `max(vtime, floor)`, so time spent idle or blocked at its cap can't be banked and then spent in a
+  `max(vtime, floor)` and its entry count goes up, so time spent idle or blocked at its cap can't be banked and then spent in a
   burst. A tenant that stops being eligible has its flag cleared. Then the floor becomes
   `max(floor, min vtime over eligible tenants)`.
-- A tenant that is eligible at every attempt is never clamped, so a settlement that corrects its
-  vtime below the floor keeps the credit it earned. A tenant whose ready rows are merely locked by
+- A tenant that is eligible at every attempt is never clamped and stays in one entry, so a
+  settlement that corrects its vtime below the floor keeps the credit it earned. A tenant whose ready rows are merely locked by
   another transaction is still eligible: row locks don't change its backlog or its room.
 - vtime only moves at claims, so eligibility is sampled at claim attempts. A tenant that goes idle
   and comes back between two attempts hasn't banked anything and isn't clamped.
@@ -191,6 +206,22 @@ cap:
   small tenant produces).
 - `minServing` uses the clipped backlog too. Per-worker busy counts only live leases, so a dead
   host doesn't look loaded when choosing what to drain.
+
+### Known limits
+
+- **Heartbeat wait.** The narrow case above, a renewal committing while the claim's fencing scan
+  reaches its row, comes from Postgres re-checking updated rows under the lock and can't be removed
+  without the claim locking rows it only needs to read. It's bounded instead: the heartbeat waits
+  for at most the rest of one claim, which never blocks and is capped by its timeouts. With the
+  default 30 s lease that's well under a second; with the minimum 1 s lease, each claim statement
+  gets 50 ms.
+- **Clock steps.** Leases are judged against the database clock. A forward step can expire leases
+  early, which only costs a takeover. A backward step can't revive an attempt the claim fenced (its
+  lease is null), but a backward step larger than one lease can make a renewal that lands before
+  the fencing scan look expired at T, so the claim fences a lease that is in fact live. That case
+  is out of scope: the database clock is assumed not to step back by more than a lease.
+- **Lists in one parameter.** Tenant and run lists go to Postgres as one array parameter
+  (`= any($1)`), so a claim's parameter count doesn't grow with the fleet.
 
 ## Plan
 
