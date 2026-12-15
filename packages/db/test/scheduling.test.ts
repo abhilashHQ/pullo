@@ -331,6 +331,7 @@ it('closes once per suspend, evacuation, and running cancellation', async () => 
   expect(await cancelRun(db, run.id, a)).toBe(true);
   expect(await cancelRun(db, run.id, a)).toBe(false);
   expect(await completeRun(db, run.id, 3, { status: 'error' })).toBe(false);
+  await applySettlements(db);
   const records = await db.query.attemptService.findMany();
   expect(records.map((r) => r.attempt).sort()).toEqual([1, 2, 3]);
   expect((await sched(a)).serviceSeconds).toBeCloseTo(records.reduce((s, r) => s + r.seconds, 0));
