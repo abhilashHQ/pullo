@@ -42,17 +42,15 @@ function eligibleTenants(tx: Db) {
     .orderBy(vtime, head, tenants.id);
 }
 
-async function selectNext(tx: Db, policy: Policy) {
-  const eligible = await eligibleTenants(tx);
-  const first = eligible[0];
-  if (!first) return;
-  const ids = eligible.map((t) => t.id);
-  const [run] = await tx
+type Eligible = Awaited<ReturnType<typeof eligibleTenants>>[number];
+
+function lockReady(tx: Db, tenantIds: string[]) {
+  return tx
     .select()
     .from(runs)
     .where(
       and(
-        policy === 'sfq' ? eq(runs.tenantId, first.id) : inArray(runs.tenantId, ids),
+        inArray(runs.tenantId, tenantIds),
         or(
           eq(runs.status, 'queued'),
           and(
@@ -65,9 +63,20 @@ async function selectNext(tx: Db, policy: Policy) {
     .orderBy(desc(gt(runs.attempt, 0)), runs.queuedAt, runs.id)
     .limit(1)
     .for('update', { skipLocked: true });
-  if (!run) return null;
-  const tenant = eligible.find((t) => t.id === run.tenantId)!;
-  return { run, weight: tenant.weight, eligible: ids };
+}
+
+/**
+ * SFQ tries tenants in scheduling order, FIFO takes the oldest run across all of them. A tenant
+ * whose ready rows are all locked by another transaction is passed over, not waited on.
+ */
+async function lockNext(tx: Db, eligible: Eligible[], policy: Policy) {
+  let open = eligible;
+  while (open.length > 0) {
+    const ids = policy === 'sfq' ? [open[0]!.id] : open.map((t) => t.id);
+    const [run] = await lockReady(tx, ids);
+    if (run) return { run, tenant: open.find((t) => t.id === run.tenantId)! };
+    open = open.filter((t) => !ids.includes(t.id));
+  }
 }
 
 /**
@@ -116,31 +125,31 @@ export async function claimNext(
     await tx.execute(sql`select pg_advisory_xact_lock(482191052137::bigint)`);
     lockWaitMs = performance.now() - started;
     const estimate = await estimateSeconds(tx);
-    for (let tries = 0; tries < 3; tries++) {
-      const selected = await selectNext(tx, policy);
-      if (selected === undefined) return undefined;
-      if (!selected) continue;
-      const { run, weight, eligible } = selected;
-      if (run.chargeOpen) await settleAttempt(tx, run.id, run.attempt, lastHeartbeat);
-      const claimed = await claimRun(tx, run.id, workerId, leaseMs);
-      if (!claimed) continue;
-      await recordEligible(tx, eligible);
-      await tx
-        .update(runs)
-        .set({
-          attemptStartedAt: sql`clock_timestamp()`,
-          estimatedSeconds: estimate,
-          weightAtClaim: weight,
-          chargeOpen: true,
-        })
-        .where(eq(runs.id, run.id));
-      await tx
-        .update(tenantSched)
-        .set({ vtime: sql`${tenantSched.vtime} + ${estimate / weight}` })
-        .where(eq(tenantSched.tenantId, run.tenantId));
-      return { run, ...claimed };
-    }
-    return undefined;
+    const eligible = await eligibleTenants(tx);
+    const next = await lockNext(tx, eligible, policy);
+    if (!next) return undefined;
+    const { run, tenant } = next;
+    if (run.chargeOpen) await settleAttempt(tx, run.id, run.attempt, lastHeartbeat);
+    // The row is locked and was ready when locked, so the claim can't miss.
+    const claimed = (await claimRun(tx, run.id, workerId, leaseMs))!;
+    await recordEligible(
+      tx,
+      eligible.map((t) => t.id),
+    );
+    await tx
+      .update(runs)
+      .set({
+        attemptStartedAt: sql`clock_timestamp()`,
+        estimatedSeconds: estimate,
+        weightAtClaim: tenant.weight,
+        chargeOpen: true,
+      })
+      .where(eq(runs.id, run.id));
+    await tx
+      .update(tenantSched)
+      .set({ vtime: sql`${tenantSched.vtime} + ${estimate / tenant.weight}` })
+      .where(eq(tenantSched.tenantId, run.tenantId));
+    return { run, ...claimed };
   });
   onTiming?.({
     outcome: result ? 'claimed' : 'empty',

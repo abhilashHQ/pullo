@@ -41,7 +41,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await pool.query(`truncate runs, attempt_service cascade;
     update tenants set max_running = null, max_queued = null;
-    update tenant_sched set vtime = 0, service_seconds = 0;
+    update tenant_sched set vtime = 0, service_seconds = 0, eligible = false;
     update sched_floor set vtime = 0`);
 });
 afterAll(async () => {
@@ -94,4 +94,19 @@ it('wakes a listener once the creating transaction commits', async () => {
   await createRun(db, input, DEFAULT_TENANT_ID);
   await expect(woke).resolves.toBeUndefined();
   await listener.end();
+});
+
+it('moves on to the next tenant when the lowest-vtime one has only locked rows', async () => {
+  const locked = await createRun(db, input, DEFAULT_TENANT_ID);
+  const free = await createRun(db, input, b);
+  await pool.query(`update tenant_sched set vtime = 100 where tenant_id = $1`, [b]);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select id from runs where id = $1 for update', [locked.id]);
+    expect((await claimNext(db, 'w', { policy: 'sfq' }))?.run.id).toBe(free.id);
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
 });

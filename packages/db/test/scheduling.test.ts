@@ -50,7 +50,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset(db);
   await db.execute(sql`update tenants set weight=1,max_running=null,max_queued=null`);
-  await db.execute(sql`update tenant_sched set vtime=0,service_seconds=0`);
+  await db.execute(sql`update tenant_sched set vtime=0,service_seconds=0,eligible=false`);
   await db.execute(sql`update sched_floor set vtime=0`);
 });
 afterAll(async () => {
