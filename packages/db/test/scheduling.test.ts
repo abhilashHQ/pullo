@@ -179,6 +179,24 @@ it('settles a crashed attempt before clamping its tenant back to the floor', asy
   expect((await sched(a)).vtime).toBe(115);
 });
 
+// The database clock can step back, so an attempt a claim has settled must be fenced by something
+// other than the clock: its lease is released, which no renewal can pass.
+it('fences an expired attempt the claim settles but does not take over', async () => {
+  await db.execute(sql`update tenants set max_running=1 where id=${a}`);
+  const run = await create(a);
+  const { attempt } = (await next())!;
+  await expireLease(db, run.id);
+  await db.execute(sql`update tenant_sched set vtime=1000 where tenant_id=${a}`);
+  await create(b);
+  expect((await next())?.run.tenantId).toBe(b);
+  expect(await getRunGlobal(db, run.id)).toMatchObject({
+    status: 'running',
+    attempt,
+    chargeOpen: false,
+    leaseExpiresAt: null,
+  });
+});
+
 it('rolls the claim back, settlement included, if the ownership update takes no row', async () => {
   const run = await create(a);
   await next();

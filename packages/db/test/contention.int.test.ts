@@ -346,3 +346,105 @@ it.each([
     expect(rows[0]).toEqual({ status: 'running', charge_open: true });
   },
 );
+
+const crash = (id: string) =>
+  pool.query(
+    `update runs set attempt_started_at = now() - interval '1 hour',
+       heartbeat_at = now() - interval '1 hour' + interval '1 second',
+       lease_expires_at = now() - interval '50 minutes' where id = $1`,
+    [id],
+  );
+
+it('settles and clamps an uncapped tenant even while another of its rows is locked', async () => {
+  const crashed = await createRun(db, input, DEFAULT_TENANT_ID);
+  await claimNext(db, 'w1', { policy: 'sfq' });
+  await crash(crashed.id);
+  const locked = await createRun(db, input, DEFAULT_TENANT_ID);
+  const other = await createRun(db, input, b);
+  await pool.query(`update tenant_sched set eligible = false where tenant_id = $1`, [
+    DEFAULT_TENANT_ID,
+  ]);
+  await pool.query(`update tenant_sched set eligible = true, vtime = 95 where tenant_id = $1`, [b]);
+  await pool.query(`update sched_floor set vtime = 100`);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select id from runs where id = $1 for update', [locked.id]);
+    expect((await claimNext(db, 'w2', { policy: 'sfq' }))?.run.id).toBe(other.id);
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+  const { rows } = await pool.query<{ vtime: number; eligible: boolean }>(
+    `select vtime, eligible from tenant_sched where tenant_id = $1`,
+    [DEFAULT_TENANT_ID],
+  );
+  expect(rows[0]).toEqual({ vtime: 100, eligible: true });
+});
+
+// A claim that reads a tenant must not hold its live rows: a heartbeat would wait out the rest of
+// the claim. The trigger stretches the claim after it has read every tenant.
+it('never makes a healthy heartbeat wait for a claim', async () => {
+  await pool.query(`update tenants set max_running = 1 where id = $1`, [DEFAULT_TENANT_ID]);
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  const running = (await claimNext(db, 'w1', { policy: 'sfq' }))!;
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  await createRun(db, input, b);
+  await pool.query(`create function slow_claim() returns trigger language plpgsql as
+    $$ begin perform pg_sleep(1.5); return null; end $$`);
+  await pool.query(`create trigger slow_claim after update on sched_floor
+    for each statement execute function slow_claim()`);
+  try {
+    const claim = claimNext(db, 'w2', { policy: 'sfq' });
+    for (;;) {
+      const { rows } = await pool.query<{ n: number }>(
+        `select count(*)::int as n from pg_stat_activity where wait_event = 'PgSleep'`,
+      );
+      if (rows[0]!.n > 0) break;
+      await sleep(10);
+    }
+    const beat = heartbeat(db, running.run.id, running.attempt);
+    const result = await Promise.race([beat, sleep(700).then(() => 'blocked' as const)]);
+    expect(result).toBe(true);
+    await claim;
+  } finally {
+    await pool.query(`drop trigger slow_claim on sched_floor`);
+    await pool.query(`drop function slow_claim`);
+  }
+});
+
+it('passes over a tenant whose scheduler row a stalled settlement holds', async () => {
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  const other = await createRun(db, input, b);
+  await pool.query(`update tenant_sched set vtime = 100 where tenant_id = $1`, [b]);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select 1 from tenant_sched where tenant_id = $1 for update', [
+      DEFAULT_TENANT_ID,
+    ]);
+    const claim = claimNext(db, 'w', { policy: 'sfq' });
+    const result = await Promise.race([claim, sleep(2000).then(() => 'stalled' as const)]);
+    await holder.query('rollback');
+    expect(result).toMatchObject({ run: { id: other.id } });
+    await claim;
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+});
+
+it('claims a capped tenant around a queued row that a cancellation holds', async () => {
+  await pool.query(`update tenants set max_running = 2 where id = $1`, [b]);
+  const locked = await createRun(db, input, b);
+  const free = await createRun(db, input, b);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select id from runs where id = $1 for update', [locked.id]);
+    expect((await claimNext(db, 'w', { policy: 'sfq' }))?.run.id).toBe(free.id);
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+});
