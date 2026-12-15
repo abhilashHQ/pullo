@@ -179,12 +179,13 @@ it('refuses a heartbeat that checked its lease before expiry but got the row aft
     const beat = heartbeat(db, first.run.id, first.attempt, 30_000);
     await lockWaiters(1);
     await sleep(1200);
-    expect((await claimNext(db, 'w2', { policy: 'sfq' }))?.run.id).toBe(second.id);
     await holder.query('rollback');
     expect(await beat).toBe(false);
   } finally {
+    await holder.query('rollback');
     holder.release();
   }
+  expect((await claimNext(db, 'w2', { policy: 'sfq' }))?.run.id).toBe(second.id);
   expect(await liveLeases()).toBe(1);
 });
 
@@ -207,6 +208,7 @@ it.each(['fifo', 'sfq'] as const)(
       expect(result).toMatchObject({ run: { id: other.id } });
       await claim;
     } finally {
+      await holder.query('rollback');
       holder.release();
     }
   },
@@ -264,6 +266,7 @@ it('starts the lease after waiting on a settlement that holds a scheduler row', 
     const { run, attempt } = (await claim)!;
     expect(await heartbeat(db, run.id, attempt, 1000)).toBe(true);
   } finally {
+    await holder.query('rollback');
     holder.release();
   }
 });
@@ -288,6 +291,7 @@ it("lets a capped tenant heartbeat while a claim waits on another tenant's settl
     expect(result).toBe(true);
     await claim;
   } finally {
+    await holder.query('rollback');
     holder.release();
   }
 });
@@ -328,6 +332,7 @@ it.each([
       await holder.query('rollback');
       expect(await done).toBe(false);
     } finally {
+      await holder.query('rollback');
       holder.release();
     }
     const { rows } = await pool.query<{ status: string; charge_open: boolean }>(

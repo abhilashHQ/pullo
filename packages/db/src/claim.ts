@@ -40,10 +40,12 @@ const lockNotAvailable = (err: unknown) => {
 };
 
 /**
- * A tenant's queued and running rows, read in one statement under share locks: backlog and live
+ * A tenant's queued and running rows, read in one statement under row locks: backlog and live
  * leases come from the same read, and once the rows are held nothing can renew, finish or take
  * them over until the claim commits (every lease transition locks the row before it checks the
- * lease). NOWAIT means the claim never waits on a run row: if one is busy the answer is null.
+ * lease). NOWAIT means the claim never waits on a run row: if one is busy the answer is null. The
+ * lock is NO KEY UPDATE, not SHARE, so the claim can then settle or claim these rows without
+ * waiting to upgrade, while foreign-key checks from event and journal inserts still pass.
  */
 async function lockedRows(tx: Db, tenantId: string, at: SQL) {
   try {
@@ -57,7 +59,7 @@ async function lockedRows(tx: Db, tenantId: string, at: SQL) {
         })
         .from(runs)
         .where(and(eq(runs.tenantId, tenantId), inArray(runs.status, ACTIVE)))
-        .for('share', { noWait: true }),
+        .for('no key update', { noWait: true }),
     );
   } catch (err) {
     if (lockNotAvailable(err)) return null;
@@ -139,7 +141,7 @@ function lockReady(tx: Db, tenantIds: string[], at: SQL) {
     .where(and(inArray(runs.tenantId, tenantIds), inArray(runs.status, ACTIVE), backlogAt(at)))
     .orderBy(desc(gt(runs.attempt, 0)), runs.queuedAt, runs.id)
     .limit(1)
-    .for('update', { skipLocked: true });
+    .for('no key update', { skipLocked: true });
 }
 
 /**

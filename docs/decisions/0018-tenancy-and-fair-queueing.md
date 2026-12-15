@@ -78,17 +78,19 @@ worker, and a slot stops trying after an empty claim.
      again after a wait on a lock alone, so a single-statement check can pass, wait out the expiry
      and land anyway. With the row held first, an attempt that passes owns the row until it
      commits, and one that fails changes nothing. So a lease that a claim reads as expired, under
-     its share lock, can never be renewed, finished or parked afterwards.
+     its row lock, can never be renewed, finished or parked afterwards.
   2. _A claim never waits while it holds a run row._ It takes every lock it can wait for first
      (the advisory lock, then every `tenant_sched` row), and only then touches run rows, always
-     with `NOWAIT` or `SKIP LOCKED`. Settlements lock a run and then its tenant's scheduler row,
+     with `NOWAIT` or `SKIP LOCKED`, in `FOR NO KEY UPDATE` mode so that settling or claiming a
+     row it already holds never waits to upgrade the lock. Settlements lock a run and then its tenant's scheduler row,
      so the reverse order would let one stalled settlement hold a claim that holds other tenants'
      run rows, and their healthy heartbeats would wait behind it until their leases ran out. With
      this order the run rows a claim holds are held only for a tail that can't block, and a
      heartbeat waits behind a claim for milliseconds at most.
 - **Renewals don't take the claim lock.** A renewal that's in flight when the claim reads would
   otherwise be missed. So the claim reads each tenant's queued and running rows in one statement
-  `FOR SHARE NOWAIT` in a savepoint: backlog and live leases come from the same read, and once the
+  `FOR NO KEY UPDATE NOWAIT` in a savepoint (foreign-key checks from event and journal inserts
+  take only a key-share lock, so they don't conflict): backlog and live leases come from the same read, and once the
   rows are held nothing can change them until the claim commits. If a row is held by an in-flight
   heartbeat, journal write or settlement, the read fails at once and the tenant's state at this
   attempt is unknown. Waiting would hold the global claim lock; `SKIP LOCKED` would undercount. A
