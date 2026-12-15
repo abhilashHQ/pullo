@@ -58,8 +58,10 @@ export type CompletionResponse = {
   usage: Usage;
   model: string;
   latencyMs: number;
-  /** Tries that failed before this one, set by withRetry. */
+  /** Tries that failed before this one, set by withRetry or reported by the gateway. */
   retries?: FailedTry[];
+  /** `provider/model` that answered, when a gateway may have failed the call over. */
+  servedBy?: string;
 };
 
 /** A try that failed and was retried: what went wrong and how long it cost, backoff included. */
@@ -68,6 +70,8 @@ export type FailedTry = { kind: LLMErrorKind; status?: number; ms: number };
 export interface LLMProvider {
   readonly provider: string;
   readonly model: string;
+  /** Retries and failover happen behind this provider (the gateway); don't wrap it in withRetry. */
+  readonly retriesInside?: boolean;
   complete(req: CompletionRequest): Promise<CompletionResponse>;
 }
 
@@ -81,19 +85,22 @@ export type LLMErrorKind =
   | 'bad_request'
   | 'not_found'
   | 'aborted'
+  | 'budget_exhausted'
   | 'unknown';
+
+export type RetryInfo = {
+  attempt: number;
+  maxAttempts: number;
+  delayMs: number;
+  error: LLMError;
+};
 
 export type RetryOptions = {
   maxAttempts?: number;
   baseDelayMs?: number;
   maxDelayMs?: number;
   maxRetryAfterMs?: number;
-  onRetry?: (info: {
-    attempt: number;
-    maxAttempts: number;
-    delayMs: number;
-    error: LLMError;
-  }) => void;
+  onRetry?: (info: RetryInfo) => void;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   random?: () => number;
 };
@@ -140,4 +147,53 @@ export type LLMConfig = {
   /** mock only: answers by how far the conversation got, for load and chaos runs. */
   mockScript?: MockTurn[];
   mockLatencyMs?: number;
+};
+
+/** The body of `POST /v1/complete` on the gateway (ADR 0019). */
+export type GatewayRequest = {
+  tenantId: string;
+  runId?: string;
+  attempt?: number;
+  provider: ProviderName;
+  model: string;
+  request: {
+    system: string;
+    messages: Message[];
+    tools?: ToolSpec[];
+    maxTokens?: number;
+  };
+};
+
+export type FailoverReason = 'breaker_open' | 'retries_exhausted';
+
+/** One NDJSON line of a gateway response; the stream ends with exactly one response or error. */
+export type GatewayEvent =
+  | { type: 'queued'; lane: string }
+  | { type: 'text'; text: string }
+  | { type: 'reset' }
+  | { type: 'retry'; n: number; of: number; kind: LLMErrorKind; status?: number; delayMs: number }
+  | { type: 'failover'; from: string; to: string; reason: FailoverReason }
+  | { type: 'response'; response: CompletionResponse; servedBy: string; queueMs: number }
+  | {
+      type: 'error';
+      kind: LLMErrorKind;
+      status?: number;
+      message: string;
+      retryable: boolean;
+    };
+
+export type GatewayOptions = {
+  /** Gateway replicas, tried round robin per call. */
+  urls: string[];
+  token: string;
+  tenantId: string;
+  runId?: string;
+  attempt?: number;
+  provider: ProviderName;
+  model: string;
+  /** Extra headers per call, read when the call starts (the trace's traceparent). */
+  headers?: () => Record<string, string>;
+  onRetry?: (info: RetryInfo) => void;
+  onFailover?: (event: { from: string; to: string; reason: FailoverReason }) => void;
+  fetch?: typeof fetch;
 };
