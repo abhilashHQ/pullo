@@ -18,7 +18,7 @@ jobs:
         policy: [fifo, sfq]
         seed: [1, 2, 3]
     env:
-      TMPDIR: ${{ runner.temp }}/bench
+      TMPDIR: /tmp/bench
       OUT: ${{ github.workspace }}/out
     steps:
       - uses: actions/checkout@v4
