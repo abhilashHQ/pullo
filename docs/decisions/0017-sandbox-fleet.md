@@ -27,7 +27,7 @@ mid-turn costs a takeover, not the turn.
   observability stack (0016), under Docker Compose. Always on while the fleet is in use; stopped
   otherwise.
 - Sandbox hosts in an Auto Scaling group: spot only, 2 vCPU / 4 GB, several instance types
-  (c7i.large, c6a.large, m7i.large) across two AZs with capacity-optimized allocation, so one
+  (c7i.large, c6a.large, c6i.large, m7i.large) across two AZs with price-capacity-optimized allocation, so one
   pool running dry doesn't take the fleet down. 2 worker slots per host. Min 0, max 3.
 - Public subnets, no NAT gateway (it would cost more than the fleet). Hosts take no inbound
   traffic. The control box accepts Postgres, Redis and OTLP from the hosts' security group only,
@@ -84,7 +84,7 @@ runc it is 0.2 s of a 13 s turn.
 ## Results
 
 Runtime comparison, 2026-12-14. Same profile as 0016: open-loop Poisson arrivals, three 300 s steps,
-scripted mock model at 1.5 s per call, the add-bug fixture repo. Fleet of c7i.large spot hosts,
+scripted mock model at 1.5 s per call, the add-bug fixture repo. Fleet of mixed .large spot hosts (mostly c6i and c6a, see Cost),
 2 slots each, group max 3 (6 slots), no warm spare, every run starting from zero hosts. Numbers are
 recomputed from the runs table with `summarize()`, steps bucketed by the control box's clock.
 
