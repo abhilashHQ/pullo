@@ -32,5 +32,5 @@ SOFTWARE.
 
 ## Switzer
 
-apps/web/app/fonts/Switzer-Variable.woff2 is Switzer by Indian Type Foundry, from Fontshare, under the
-ITF Free Font License. The full text is in apps/web/app/fonts/FFL.txt.
+Switzer by Indian Type Foundry is loaded at runtime from Fontshare's CSS API under the ITF Free Font
+License. No font files are in this repository.
