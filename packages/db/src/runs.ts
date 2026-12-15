@@ -128,19 +128,32 @@ export async function abandonRun(db: Db, id: string, attempt: number): Promise<v
   });
 }
 
-/** Renews the current lease only. A heartbeat in flight must not revive an abandoned lease. */
+/**
+ * Renews the current lease only. An UPDATE checks its WHERE before it waits for the row and doesn't
+ * check again when the wait was only a lock, so a heartbeat held up by a claim's recount could
+ * revive a lease that expired meanwhile. Taking the row first means the lease is checked once the
+ * row is ours. The same goes for every path that renews: appendJournal locks first too.
+ */
 export async function heartbeat(
   db: Db,
   id: string,
   attempt: number,
   leaseMs = DEFAULT_LEASE_MS,
 ): Promise<boolean> {
-  const rows = await db
-    .update(runs)
-    .set(leaseRenewal(leaseMs))
-    .where(holdsLease(id, attempt))
-    .returning({ id: runs.id });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    const [held] = await tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(holdsLease(id, attempt))
+      .for('update');
+    if (!held) return false;
+    const rows = await tx
+      .update(runs)
+      .set(leaseRenewal(leaseMs))
+      .where(holdsLease(id, attempt))
+      .returning({ id: runs.id });
+    return rows.length === 1;
+  });
 }
 
 /** Running attempts whose lease ran out: their worker died or lost its connection. */
