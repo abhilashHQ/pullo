@@ -28,6 +28,23 @@ it('refuses a pooled Neon URL with no unpooled one for LISTEN', () => {
   expect(listenUrl(loadEnv({ DATABASE_URL: direct, DATABASE_URL_UNPOOLED: '' }))).toBe(direct);
 });
 
+it.each([
+  'postgresql://u:p@ep-123-POOLER.eu.aws.neon.tech/db',
+  'postgresql://u:p@ep-123%2Dpooler.eu.aws.neon.tech/db',
+  'postgresql:///db?host=ep-123-pooler.eu.aws.neon.tech',
+  'postgresql://u:p@ignored/db?host=EP-123-Pooler.eu.aws.neon.tech.',
+])('reads the host the way pg does, so %s counts as pooled', (url) => {
+  expect(() => loadEnv({ DATABASE_URL: url })).toThrow('DATABASE_URL_UNPOOLED');
+});
+
+it.each([
+  'postgresql://u:p@pg-pooler.internal/db',
+  'postgresql://u:p@ep-123.eu.aws.neon.tech/db?options=-pooler',
+  'postgresql://u:p@ep-123-pooler.example.com/db',
+])('leaves %s alone, since only Neon pooler endpoints are pooled', (url) => {
+  expect(listenUrl(loadEnv({ DATABASE_URL: url }))).toBe(url);
+});
+
 it('pins the listener to the bench database and passes the requested policy', ({
   onTestFinished,
 }) => {
