@@ -4,14 +4,14 @@ Production stack for one VM ([ADR 0012](../../docs/decisions/0012-single-vm-depl
 EC2 ([ADR 0013](../../docs/decisions/0013-hosting-on-aws-ec2.md)):
 Caddy in front, web, api, worker and Redis behind it, Postgres on Neon.
 
-| Service   | Image                                | Exposed    | Gets                                                       |
-| --------- | ------------------------------------ | ---------- | ---------------------------------------------------------- |
-| `caddy`   | `caddy:2.10-alpine`                  | 80, 443    | `PULLO_DOMAIN`; certificates in the `caddy-data` volume    |
-| `web`     | `${PULLO_IMAGE}-web:${PULLO_TAG}`    | no         | `API_URL`, `PULLO_PASSWORD_HASH`, `SESSION_SECRET`         |
-| `api`     | `${PULLO_IMAGE}-api:${PULLO_TAG}`    | no         | `DATABASE_URL`, LLM settings and keys                      |
-| `worker`  | `${PULLO_IMAGE}-worker:${PULLO_TAG}` | no         | the above, sandbox settings, Docker socket, GitHub App key |
-| `redis`   | `redis:7.4-alpine`                   | no         | append-only file in the `redis-data` volume                |
-| `sandbox` | `${SANDBOX_IMAGE}`                   | never runs | listed so `docker compose --profile image pull` fetches it |
+| Service   | Image                                | Exposed    | Gets                                                            |
+| --------- | ------------------------------------ | ---------- | --------------------------------------------------------------- |
+| `caddy`   | `caddy:2.10-alpine`                  | 80, 443    | `PULLO_DOMAIN`; certificates in the `caddy-data` volume         |
+| `web`     | `${PULLO_IMAGE}-web:${PULLO_TAG}`    | no         | `API_URL`, `PULLO_PASSWORD_HASH`, `SESSION_SECRET`              |
+| `api`     | `${PULLO_IMAGE}-api:${PULLO_TAG}`    | no         | `DATABASE_URL`, LLM settings and keys                           |
+| `worker`  | `${PULLO_IMAGE}-worker:${PULLO_TAG}` | no         | the above, `DATABASE_URL_UNPOOLED`, sandbox, Docker, GitHub App |
+| `redis`   | `redis:7.4-alpine`                   | no         | append-only file in the `redis-data` volume                     |
+| `sandbox` | `${SANDBOX_IMAGE}`                   | never runs | listed so `docker compose --profile image pull` fetches it      |
 
 - `Caddyfile`: TLS for `PULLO_DOMAIN`, HSTS and other security headers, compression, and
   `flush_interval -1` so the live stream isn't buffered. Caddy sets `X-Forwarded-For` from the

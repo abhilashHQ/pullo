@@ -18,7 +18,7 @@ import { reapSandboxes } from '@pullo/sandbox';
 import { gauge, meters, startTelemetry } from '@pullo/telemetry';
 import { Worker } from 'bullmq';
 import { createClaimLoop } from './claim-loop.ts';
-import { loadEnv } from './env.ts';
+import { listenUrl, loadEnv } from './env.ts';
 import { fileAuth } from './codex.ts';
 import { executeClaimed, REPO_ROOT, type ClaimedRun } from './execute.ts';
 import { watchDrain } from './fleet.ts';
@@ -119,7 +119,7 @@ const loop = createClaimLoop({
   log: (line) => console.error(line),
 });
 const stopListening = listenForRuns({
-  url: env.LISTEN_DATABASE_URL ?? env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL,
+  url: listenUrl(env),
   onWake: loop.wake,
   log: (line) => console.error(line),
 });

@@ -121,7 +121,9 @@ export async function streamRun(opts: StreamOptions): Promise<void> {
       } else if (message.kind === 'retry') {
         send('retry', message.retry);
       } else {
-        return end(await sync());
+        // An end only says one worker stopped; another may have taken the run over.
+        const now = await sync();
+        if (!now || TERMINAL.has(now.status)) return end(now);
       }
     }
   }

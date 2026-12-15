@@ -80,6 +80,8 @@ services:
     environment:
       <<: *llm
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
+      LISTEN_DATABASE_URL: ${LISTEN_DATABASE_URL:-}
       REDIS_URL: redis://redis:6379
       SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ghcr.io/abhilash2429/pullo-sandbox:latest}
       WORKER_ID: ${WORKER_ID:-pullo-vm}
