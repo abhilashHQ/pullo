@@ -1,5 +1,11 @@
-import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
-import { checkAdmission, lastHeartbeat, notifyRunsReady, settleAttempt } from './scheduling.ts';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import {
+  backlogAt,
+  checkAdmission,
+  lastHeartbeat,
+  notifyRunsReady,
+  settleAttempt,
+} from './scheduling.ts';
 import { approvals, runs } from './schema.ts';
 import type {
   Approval,
@@ -20,6 +26,7 @@ export const MAX_LOST_ATTEMPTS = 5;
 
 const leaseExpired = () =>
   or(isNull(runs.leaseExpiresAt), lte(runs.leaseExpiresAt, sql`clock_timestamp()`));
+const now = sql`clock_timestamp()`;
 
 export const leaseRenewal = (leaseMs: number) => ({
   heartbeatAt: sql`clock_timestamp()`,
@@ -104,20 +111,24 @@ async function selectRuns(db: Db, opts: ListRunsOptions, tenantId: string | null
     .limit(Math.min(opts.limit ?? 50, 200));
 }
 
+type Charge = { estimatedSeconds: number; weightAtClaim: number };
+
 /**
  * Claims a run for a new attempt: a queued run, or a running one whose holder stopped heartbeating.
  * A live attempt is never taken over, so a redelivered job can't fence out a healthy worker. The
  * attempt's start, first heartbeat and lease all come from one clock reading, taken in the
  * statement that hands over ownership, so nothing the caller did before can eat into the lease.
+ * Readiness is judged at `readyAt`: the scheduler passes the instant it selected at, so a clock that
+ * moves between selection and ownership can't make the two disagree.
  */
 export async function claimRun(
   db: Db,
   id: string,
   workerId: string,
   leaseMs = DEFAULT_LEASE_MS,
-  charge?: { estimatedSeconds: number; weightAtClaim: number },
+  { charge, readyAt = now }: { charge?: Charge; readyAt?: SQL } = {},
 ): Promise<{ attempt: number; lostAttempts: number } | undefined> {
-  const now = sql`claimed.at`;
+  const at = sql`claimed.at`;
   const [row] = await db
     .update(runs)
     .set({
@@ -125,19 +136,14 @@ export async function claimRun(
       attempt: sql`${runs.attempt} + 1`,
       lostAttempts: sql`${runs.lostAttempts} + case when ${runs.status} = 'running' then 1 else 0 end`,
       workerId,
-      startedAt: sql`coalesce(${runs.startedAt}, ${now})`,
-      attemptStartedAt: now,
-      heartbeatAt: now,
-      leaseExpiresAt: sql`${now} + make_interval(secs => ${leaseMs / 1000})`,
+      startedAt: sql`coalesce(${runs.startedAt}, ${at})`,
+      attemptStartedAt: at,
+      heartbeatAt: at,
+      leaseExpiresAt: sql`${at} + make_interval(secs => ${leaseMs / 1000})`,
       ...(charge && { ...charge, chargeOpen: true }),
     })
     .from(sql`(select clock_timestamp() as at) as claimed`)
-    .where(
-      and(
-        eq(runs.id, id),
-        or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired())),
-      ),
-    )
+    .where(and(eq(runs.id, id), inArray(runs.status, ['queued', 'running']), backlogAt(readyAt)))
     .returning({ attempt: runs.attempt, lostAttempts: runs.lostAttempts });
   return row;
 }
