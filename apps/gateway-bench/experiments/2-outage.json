@@ -1,0 +1,57 @@
+{
+  "name": "2-outage",
+  "kind": "outage",
+  "description": "The primary 503s with p=0.8 for 120 s, then is fully down for 120 s. A healthy secondary of the same class is the failover target.",
+  "durationMs": 360000,
+  "drainMs": 120000,
+  "tenants": [
+    { "name": "A", "rate": 0.3, "startMs": 0, "endMs": 360000 },
+    { "name": "B", "rate": 0.2, "startMs": 0, "endMs": 360000 }
+  ],
+  "turn": {
+    "calls": [3, 8],
+    "systemChars": 6000,
+    "taskChars": 2000,
+    "toolResultChars": [500, 4000],
+    "thinkMs": [300, 1500],
+    "maxTokens": 4096
+  },
+  "upstreams": [
+    {
+      "name": "primary",
+      "port": 0,
+      "model": "bench-primary",
+      "concurrency": [{ "atMs": 0, "limit": 8 }],
+      "latency": { "ttftMs": 400, "msPerToken": 8, "outputTokens": [100, 300], "jitter": 0.25 },
+      "faults": [
+        { "kind": "503", "startMs": 60000, "endMs": 180000, "p": 0.8 },
+        { "kind": "refuse", "startMs": 180000, "endMs": 300000 }
+      ]
+    },
+    {
+      "name": "secondary",
+      "port": 0,
+      "model": "bench-secondary",
+      "concurrency": [{ "atMs": 0, "limit": 8 }],
+      "latency": { "ttftMs": 500, "msPerToken": 10, "outputTokens": [100, 300], "jitter": 0.25 }
+    }
+  ],
+  "chain": ["primary", "secondary"],
+  "arms": {
+    "direct": { "mode": "direct" },
+    "gateway-no-failover": {
+      "mode": "gateway",
+      "replicas": 1,
+      "failover": false,
+      "ceilings": { "primary": 8, "secondary": 8 }
+    },
+    "gateway-failover": {
+      "mode": "gateway",
+      "replicas": 1,
+      "failover": true,
+      "ceilings": { "primary": 8, "secondary": 8 }
+    }
+  },
+  "seeds": [1, 2, 3],
+  "windows": { "storm": [60000, 180000] }
+}
