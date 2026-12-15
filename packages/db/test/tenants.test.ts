@@ -1,5 +1,10 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   addTurn,
@@ -92,6 +97,33 @@ async function upgradeFromPhase3(pg: PGlite, seed: string) {
     for (const statement of migration.sql) await pg.exec(statement);
   }
 }
+
+// The migrator applies every pending migration in one transaction, so a deploy that is several
+// migrations behind runs them together. An enum value added there can't be used until it commits.
+it.each([
+  ['0000_init', 1],
+  ['0011_permission_modes_and_approvals', 12],
+])('upgrades through the real migrator from a database committed at %s', async (_, applied) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pullo-migrations-'));
+  const pg = new PGlite();
+  try {
+    cpSync(MIGRATIONS_DIR, dir, { recursive: true });
+    const journalPath = join(dir, 'meta', '_journal.json');
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: unknown[] };
+    journal.entries = journal.entries.slice(0, applied);
+    writeFileSync(journalPath, JSON.stringify(journal));
+    const old = drizzle(pg);
+    await migrate(old, { migrationsFolder: dir });
+    await migrate(old, { migrationsFolder: MIGRATIONS_DIR });
+    const { rows } = await pg.query<{ n: number }>(
+      'select count(*)::int as n from drizzle.__drizzle_migrations',
+    );
+    expect(rows[0]!.n).toBe(readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR }).length);
+  } finally {
+    await pg.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 it('refuses to drop legacy settings rows the default tenant cannot own, and says why', async () => {
   const pg = new PGlite();
