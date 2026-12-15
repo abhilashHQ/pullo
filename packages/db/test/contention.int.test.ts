@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
@@ -8,6 +9,7 @@ import {
   createRun,
   createTenant,
   DEFAULT_TENANT_ID,
+  heartbeat,
   MIGRATIONS_DIR,
   QuotaExceededError,
   RUNS_CHANNEL,
@@ -110,3 +112,34 @@ it('moves on to the next tenant when the lowest-vtime one has only locked rows',
     holder.release();
   }
 });
+
+it.each(['fifo', 'sfq'] as const)(
+  'counts a lease renewed while the claim is deciding against max_running (%s)',
+  async (policy) => {
+    await pool.query(`update tenants set max_running = 1 where id = $1`, [b]);
+    await createRun(db, input, b);
+    const first = (await claimNext(db, 'w1', { policy, leaseMs: 1000 }))!;
+    await createRun(db, input, b);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let renewed!: () => void;
+    const holding = new Promise<void>((resolve) => (renewed = resolve));
+    // The heartbeat renews while the lease is live but commits only after the old lease ran out.
+    const renewal = db.transaction(async (tx) => {
+      expect(await heartbeat(tx, first.run.id, first.attempt)).toBe(true);
+      renewed();
+      await gate;
+    });
+    await holding;
+    await sleep(1200);
+    const claim = claimNext(db, 'w2', { policy });
+    await sleep(300);
+    release();
+    await renewal;
+    expect(await claim).toBeUndefined();
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from runs where status = 'running' and lease_expires_at > now()`,
+    );
+    expect(rows[0]!.n).toBe(1);
+  },
+);

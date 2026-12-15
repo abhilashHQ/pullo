@@ -28,7 +28,7 @@ function eligibleTenants(tx: Db) {
     min(queued_at) filter (where ${ready})
   )`;
   return tx
-    .select({ id: tenants.id, weight: tenants.weight })
+    .select({ id: tenants.id, weight: tenants.weight, maxRunning: tenants.maxRunning })
     .from(tenants)
     .innerJoin(tenantSched, eq(tenantSched.tenantId, tenants.id))
     .innerJoin(runs, eq(runs.tenantId, tenants.id))
@@ -66,16 +66,38 @@ function lockReady(tx: Db, tenantIds: string[]) {
 }
 
 /**
+ * Rechecks a capped tenant's live leases under row locks. The eligibility count read a snapshot,
+ * and a heartbeat or journal write in flight then could renew a lease it saw as expired, while
+ * skip locked hid that same row from the selection. Locking the tenant's running rows waits for
+ * those renewals and reads their committed leases; any renewal that starts later blocks until
+ * this claim commits and then finds its lease expired or taken over.
+ */
+async function hasRoom(tx: Db, tenant: Eligible) {
+  if (tenant.maxRunning === null) return true;
+  const leases = await tx
+    .select({ live: sql<boolean>`${runs.leaseExpiresAt} > clock_timestamp()` })
+    .from(runs)
+    .where(and(eq(runs.tenantId, tenant.id), eq(runs.status, 'running')))
+    .for('share');
+  return leases.filter((l) => l.live).length < tenant.maxRunning;
+}
+
+/**
  * SFQ tries tenants in scheduling order, FIFO takes the oldest run across all of them. A tenant
- * whose ready rows are all locked by another transaction is passed over, not waited on.
+ * whose ready rows are all locked by another transaction is passed over, not waited on, and so is
+ * one that turns out to be at its cap.
  */
 async function lockNext(tx: Db, eligible: Eligible[], policy: Policy) {
   let open = eligible;
+  const full: string[] = [];
   while (open.length > 0) {
     const ids = policy === 'sfq' ? [open[0]!.id] : open.map((t) => t.id);
     const [run] = await lockReady(tx, ids);
-    if (run) return { run, tenant: open.find((t) => t.id === run.tenantId)! };
-    open = open.filter((t) => !ids.includes(t.id));
+    const tenant = run && open.find((t) => t.id === run.tenantId)!;
+    if (tenant && (await hasRoom(tx, tenant))) return { run, tenant, full };
+    if (tenant) full.push(tenant.id);
+    const passed = tenant ? [tenant.id] : ids;
+    open = open.filter((t) => !passed.includes(t.id));
   }
 }
 
@@ -128,13 +150,13 @@ export async function claimNext(
     const eligible = await eligibleTenants(tx);
     const next = await lockNext(tx, eligible, policy);
     if (!next) return undefined;
-    const { run, tenant } = next;
+    const { run, tenant, full } = next;
     if (run.chargeOpen) await settleAttempt(tx, run.id, run.attempt, lastHeartbeat);
     // The row is locked and was ready when locked, so the claim can't miss.
     const claimed = (await claimRun(tx, run.id, workerId, leaseMs))!;
     await recordEligible(
       tx,
-      eligible.map((t) => t.id),
+      eligible.filter((t) => !full.includes(t.id)).map((t) => t.id),
     );
     await tx
       .update(runs)
