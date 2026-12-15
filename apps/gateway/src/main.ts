@@ -15,7 +15,10 @@ const env = loadEnv();
 const lanes = parseLanes(env.GATEWAY_LANES, env.GATEWAY_REPLICAS);
 const chains = parseChains(env.FAILOVER_CHAINS);
 const prices = parsePriceTable(
-  JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('@pullo/llm/prices.json')), 'utf8')),
+  JSON.parse(
+    env.GATEWAY_PRICES ??
+      readFileSync(fileURLToPath(import.meta.resolve('@pullo/llm/prices.json')), 'utf8'),
+  ),
 );
 const db = env.DATABASE_URL ? createDb(env.DATABASE_URL) : undefined;
 if (!db) console.warn('DATABASE_URL is not set: every tenant weighs 1 and has no budget');

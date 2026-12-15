@@ -11,6 +11,8 @@ const envSchema = z.object({
   GATEWAY_REPLICA: z.string().min(1).default(hostname()),
   /** JSON object of "provider/model" to its ordered same-class fallbacks. */
   FAILOVER_CHAINS: z.string().min(1).default('{}'),
+  /** JSON price table replacing the one @pullo/llm ships, for lanes serving models it doesn't price. */
+  GATEWAY_PRICES: z.string().min(1).optional(),
   /** Weights, budgets and the usage ledger; without it every tenant weighs 1 and has no budget. */
   DATABASE_URL: z.string().min(1).optional(),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().optional(),

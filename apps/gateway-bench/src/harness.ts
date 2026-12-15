@@ -3,6 +3,7 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDb, createTenant, tenantByName } from '@pullo/db';
+import shipped from '@pullo/llm/prices.json' with { type: 'json' };
 import { createDirectClient, createGatewayClient, type ModelClient } from './clients.ts';
 import type { ArmConfig, ExperimentConfig } from './config.ts';
 import {
@@ -36,6 +37,8 @@ export const logger = (tag: string) => (line: string) =>
 
 const FAKE_PROVIDER = 'openai';
 const KEY_ENV = 'BENCH_UPSTREAM_KEY';
+/** The gateway refuses unpriced models; fake upstreams cost what this real model does. */
+const PRICED_LIKE = 'openai/gpt-5.4-mini';
 
 /** `GATEWAY_LANES` and `FAILOVER_CHAINS` for an arm, pointing at the fake upstreams. */
 export function gatewayEnv(
@@ -62,6 +65,15 @@ export function gatewayEnv(
     GATEWAY_LANES: JSON.stringify(lanes),
     GATEWAY_REPLICAS: String(arm.replicas),
     FAILOVER_CHAINS: JSON.stringify(chains),
+    GATEWAY_PRICES: JSON.stringify({
+      version: `bench:${shipped.version}`,
+      models: Object.fromEntries(
+        config.upstreams.map((u) => [
+          `${FAKE_PROVIDER}/${u.model}`,
+          shipped.models[PRICED_LIKE as keyof typeof shipped.models],
+        ]),
+      ),
+    }),
     [KEY_ENV]: 'bench',
   };
 }

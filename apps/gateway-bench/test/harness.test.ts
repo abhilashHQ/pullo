@@ -19,6 +19,8 @@ describe('gatewayEnv', () => {
     expect(JSON.parse(env.FAILOVER_CHAINS)).toEqual({
       'openai/bench-primary': ['openai/bench-secondary'],
     });
+    const prices = JSON.parse(env.GATEWAY_PRICES) as { models: Record<string, unknown> };
+    expect(Object.keys(prices.models)).toEqual(['openai/bench-primary', 'openai/bench-secondary']);
     const noFailover = config.arms['gateway-no-failover'];
     if (noFailover?.mode !== 'gateway') throw new Error('expected a gateway arm');
     expect(JSON.parse(gatewayEnv(config, noFailover, upstreams).FAILOVER_CHAINS)).toEqual({});
