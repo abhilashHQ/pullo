@@ -16,7 +16,7 @@ import {
   suspendRun,
   tenantServiceGlobal,
 } from '../src/index.ts';
-import { reset, sql, testDb, type TestDb } from '../src/testing.ts';
+import { expireLease, reset, sql, testDb, type TestDb } from '../src/testing.ts';
 
 let db: TestDb;
 const a = DEFAULT_TENANT_ID;
@@ -231,6 +231,18 @@ it('limits admission without orphan sessions and bypasses the limit on approval 
     run: { status: 'queued' },
   });
 });
+
+it.each(['expired', 'released'])(
+  'counts a run whose lease is %s as backlog against max_queued, like the scheduler does',
+  async (lease) => {
+    await db.execute(sql`update tenants set max_queued=1 where id=${a}`);
+    await create(a);
+    const { run, attempt } = (await next())!;
+    if (lease === 'expired') await expireLease(db, run.id);
+    else await abandonRun(db, run.id, attempt);
+    await expect(create(a)).rejects.toBeInstanceOf(QuotaExceededError);
+  },
+);
 
 it('rounds retry time up using only occupied slots and admits one competing create', async () => {
   await db.execute(sql`update tenants set max_queued=1 where id=${a}`);

@@ -8,6 +8,11 @@ export async function notifyRunsReady(tx: Db): Promise<void> {
   await tx.execute(sql`select pg_notify(${RUNS_CHANNEL}, '')`);
 }
 
+/** Running on a live lease at `at`. Every other queued or running row is backlog. */
+export const occupiedAt = (at: SQL) =>
+  sql`(${runs.status} = 'running' and ${runs.leaseExpiresAt} > ${at})`;
+export const backlogAt = (at: SQL) => sql`(${occupiedAt(at)}) is not true`;
+
 export async function estimateSeconds(tx: Db): Promise<number> {
   const recent = tx
     .select({ seconds: attemptService.seconds })
@@ -40,16 +45,18 @@ export async function checkAdmission(tx: Db, tenantId: string) {
     .for('no key update');
   if (tenant?.maxQueued == null) return;
 
+  // One instant for both sides of the lease boundary, the same split the scheduler uses.
+  const now = sql`statement_timestamp()`;
   const [counts] = await tx
     .select({
-      queued: sql<number>`count(*) filter (where status = 'queued')::int`,
-      occupied: sql<number>`count(*) filter (where status = 'running' and lease_expires_at > clock_timestamp())::int`,
+      backlog: sql<number>`count(*) filter (where ${backlogAt(now)})::int`,
+      occupied: sql<number>`count(*) filter (where ${occupiedAt(now)})::int`,
     })
     .from(runs)
     .where(and(eq(runs.tenantId, tenantId), inArray(runs.status, ['queued', 'running'])));
-  const { queued, occupied } = counts!;
-  if (queued >= tenant.maxQueued) {
-    const wait = (queued * (await estimateSeconds(tx))) / Math.max(1, occupied);
+  const { backlog, occupied } = counts!;
+  if (backlog >= tenant.maxQueued) {
+    const wait = (backlog * (await estimateSeconds(tx))) / Math.max(1, occupied);
     throw new QuotaExceededError({ retryAfterS: Math.ceil(Math.max(1, wait)) });
   }
 }

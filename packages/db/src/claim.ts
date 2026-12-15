@@ -1,6 +1,12 @@
 import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { claimRun, DEFAULT_LEASE_MS } from './runs.ts';
-import { estimateSeconds, lastHeartbeat, settleAttempt } from './scheduling.ts';
+import {
+  backlogAt,
+  estimateSeconds,
+  lastHeartbeat,
+  occupiedAt,
+  settleAttempt,
+} from './scheduling.ts';
 import { runs, schedFloor, tenants, tenantSched } from './schema.ts';
 import type { Db, Run } from './types.ts';
 
@@ -10,8 +16,9 @@ type Policy = 'fifo' | 'sfq';
 
 function eligibleTenants(tx: Db) {
   // Use one instant for both sides of the lease boundary across the whole selection.
-  const occupied = sql`status = 'running' and lease_expires_at > statement_timestamp()`;
-  const ready = sql`(${occupied}) is not true`;
+  const now = sql`statement_timestamp()`;
+  const occupied = occupiedAt(now);
+  const ready = backlogAt(now);
   const vtime = sql<number>`greatest(${tenantSched.vtime}, ${schedFloor.vtime})`;
   const head = sql`coalesce(
     min(queued_at) filter (where ${ready} and attempt > 0),
