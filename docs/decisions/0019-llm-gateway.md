@@ -166,8 +166,38 @@ cacheRead, cacheWrite } } }` in USD per million tokens. Each ledger row stores t
 
 OTel metrics: `pullo.gateway.queue_wait{lane,tenant}`, `pullo.gateway.lane_limit{lane}`,
 `pullo.gateway.inflight{lane}`, `pullo.gateway.upstream_errors{lane,kind}`,
-`pullo.gateway.failovers{from,to}`, `pullo.gateway.cost_micro_usd{tenant}`. One span per call
-under the turn's trace.
+`pullo.gateway.failovers{from,to}`, `pullo.gateway.cost_micro_usd{tenant}`,
+`pullo.gateway.breaker_state{lane}` (0 closed, 1 half-open, 2 open). One span per call under the
+turn's trace. The ledger adds `pullo.gateway.tokens{tenant,direction}` (a counter, at settle) and
+`pullo.gateway.budget_remaining_micro_usd{tenant}` (a gauge over today's `tenant_usage`, budgeted
+tenants only); the Grafana dashboard already has their panels.
+
+### Deployment
+
+- **Placement: the control box.** The API, Postgres and the collector are there, so the ledger's
+  two writes per call stay on the box. It is on-demand, not spot, and its private address survives
+  a stop and start, so hosts can be pointed at it once. Putting the gateway on the fleet hosts would
+  put the keys back next to untrusted code, which is the thing it exists to remove; a separate
+  instance costs money for no availability gain while the control box is itself a single box.
+  One replica (`GATEWAY_REPLICAS=1`), named `control`.
+- **Keys.** SecureString parameters under `/pullo/provider-keys/`, put by hand. Only the control
+  role can read that path; `deploy.sh` writes them on the box into the env file only the gateway
+  container loads. The host role carries an explicit deny on the path, because
+  `AmazonSSMManagedInstanceCore` (attached for Session Manager) allows `ssm:GetParameter` on every
+  parameter. Hosts get `GATEWAY_URLS` and `GATEWAY_TOKEN` from Parameter Store. Containers on
+  the control box can still reach its instance role (hop limit 2, for the fleet controller), so
+  the API could read the keys in principle; it runs only our code, never a repository's.
+- **Network.** Port 3002 on the control box, opened to the hosts' security group only; the API
+  uses the compose network. The token is a bearer secret shared by every caller: a sandbox escape
+  that reached the worker env could spend tenants' budgets through the gateway, but could not read
+  or exfiltrate a provider key.
+- **Lanes.** `infra/aws/control/gateway.env`: mock (load tests), gemini, anthropic and openrouter,
+  ceilings 8 per key until real limits are known. Chains go to the same model through OpenRouter
+  first (a different key and upstream), then the other small model. Only `claude-haiku-5-5` is
+  priced in `prices.json` so far; other models settle at 0.
+- **Image.** `pullo-gateway` in ECR, built arm64 on the control box by `build-fleet.sh` like the
+  API and controller. The image health check polls `/healthz`; compose restarts it unless stopped
+  and gives in-flight streams 2 minutes on shutdown.
 
 ## Plan
 
