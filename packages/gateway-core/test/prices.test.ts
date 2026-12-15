@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadLLMConfig, type Usage } from '@pullo/llm';
 import prices from '@pullo/llm/prices.json' with { type: 'json' };
-import { parsePriceTable, priceCall } from '../src/prices.ts';
+import { parsePriceTable, priceCall, UnpricedModelError } from '../src/prices.ts';
 
 const usage = (u: Partial<Usage>): Usage => ({
   inputTokens: 0,
@@ -36,11 +36,11 @@ describe('priceCall', () => {
   });
 
   it('switches to the long-prompt rates once input plus cache exceeds the threshold', () => {
-    expect(priceCall(table, 'p/m', usage({ inputTokens: 1000, outputTokens: 1 }))!.microUsd).toBe(
+    expect(priceCall(table, 'p/m', usage({ inputTokens: 1000, outputTokens: 1 })).microUsd).toBe(
       3015,
     );
     expect(
-      priceCall(table, 'p/m', usage({ inputTokens: 1, cacheReadTokens: 1000, outputTokens: 1 }))!
+      priceCall(table, 'p/m', usage({ inputTokens: 1, cacheReadTokens: 1000, outputTokens: 1 }))
         .microUsd,
     ).toBe(6 + 600 + 30);
   });
@@ -50,12 +50,15 @@ describe('priceCall', () => {
       version: 'v',
       models: { 'p/c': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 } },
     });
-    expect(priceCall(cheap, 'p/c', usage({ inputTokens: 3 }))!.microUsd).toBe(0);
-    expect(priceCall(cheap, 'p/c', usage({ inputTokens: 7 }))!.microUsd).toBe(1);
+    expect(priceCall(cheap, 'p/c', usage({ inputTokens: 3 })).microUsd).toBe(0);
+    expect(priceCall(cheap, 'p/c', usage({ inputTokens: 7 })).microUsd).toBe(1);
   });
 
-  it('returns undefined for an unpriced model', () => {
-    expect(priceCall(table, 'p/other', usage({ inputTokens: 1 }))).toBeUndefined();
+  it('throws for an unpriced model instead of pricing it at zero', () => {
+    expect(() => priceCall(table, 'p/other', usage({ inputTokens: 1 }))).toThrow(
+      UnpricedModelError,
+    );
+    expect(() => priceCall(table, 'constructor', usage({}))).toThrow(UnpricedModelError);
   });
 });
 
@@ -67,6 +70,37 @@ describe('packages/llm/prices.json', () => {
       const { model } = loadLLMConfig({ LLM_PROVIDER: provider });
       expect(parsed.models[`${provider}/${model}`]).toBeDefined();
     }
+  });
+
+  it('prices every model the deploy config and the eval name', () => {
+    for (const key of [
+      'gemini/gemini-3.1-flash-lite',
+      'gemini/gemini-3.5-flash-lite',
+      'gemini/gemini-2.5-flash-lite',
+      'gemini/gemini-3-flash-preview',
+    ]) {
+      expect(parsed.models[key]).toBeDefined();
+    }
+  });
+
+  it('prices cached tokens at the cached-input rate, below fresh input', () => {
+    for (const [key, p] of Object.entries(parsed.models)) {
+      if (key === 'mock/mock') continue;
+      expect(p.cacheRead, key).toBeGreaterThan(0);
+      expect(p.cacheRead, key).toBeLessThan(p.input);
+    }
+    const flashLite = priceCall(
+      parsed,
+      'gemini/gemini-3.1-flash-lite',
+      usage({ inputTokens: 1e6, cacheReadTokens: 1e6, outputTokens: 1e6 }),
+    );
+    expect(flashLite.microUsd).toBe(250_000 + 25_000 + 1_500_000);
+  });
+
+  it('cites a source for every provider it prices', () => {
+    const providers = new Set(Object.keys(parsed.models).map((k) => k.split('/')[0]));
+    providers.delete('mock');
+    for (const p of providers) expect(parsed.sources?.[p!], p).toMatch(/^https:\/\//);
   });
 
   it('makes mock free', () => {

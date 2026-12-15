@@ -5,7 +5,14 @@ export { Aimd } from './aimd.ts';
 export { Breaker, type BreakerState } from './breaker.ts';
 export { nextInChain, parseChains, type Chains } from './chains.ts';
 export { estimateInputTokens, OutputEwma } from './estimate.ts';
-export { parsePriceTable, priceCall, type ModelPrice, type PriceTable } from './prices.ts';
+export {
+  isPriced,
+  parsePriceTable,
+  priceCall,
+  UnpricedModelError,
+  type ModelPrice,
+  type PriceTable,
+} from './prices.ts';
 export { laneFor, parseLanes, type LaneConfig } from './lanes.ts';
 
 /** Tries a call gets on one lane before it fails over (ADR 0019). */
