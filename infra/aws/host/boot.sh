@@ -9,6 +9,7 @@ param() {
   aws ssm get-parameter --region "$region" --name "/pullo/$1" --with-decryption \
     --query Parameter.Value --output text
 }
+optional() { param "$1" 2>/dev/null || echo "$2"; }
 
 umask 077
 {
@@ -23,13 +24,14 @@ umask 077
   echo "SPOT_INTERRUPTION_POLL=1"
   echo "ALLOW_FILE_REPOS=true"
   echo "SESSION_SANDBOXES_MAX=0"
-  echo "LLM_PROVIDER=mock"
-  echo "LLM_MODEL=mock"
-  echo "LLM_MOCK_SCRIPT=/srv/pullo/mock-script.json"
-  echo "LLM_MOCK_LATENCY_MS=$(param llm_mock_latency_ms)"
+  # Model calls go to the gateway on the control box, which holds the provider keys and the mock
+  # script (ADR 0019); the host names a model and nothing more.
+  echo "GATEWAY_URLS=$(param gateway_urls)"
+  echo "GATEWAY_TOKEN=$(param gateway_token)"
+  echo "LLM_PROVIDER=$(optional llm_provider mock)"
+  echo "LLM_MODEL=$(optional llm_model mock)"
 } > /etc/pullo/worker.env
 umask 022
-param llm_mock_script > /srv/pullo/mock-script.json
 
 aws ecr get-login-password --region "$region" |
   docker login --username AWS --password-stdin "$(cut -d/ -f1 /etc/pullo/worker-image)" >/dev/null

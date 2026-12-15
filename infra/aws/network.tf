@@ -70,6 +70,7 @@ resource "aws_vpc_security_group_ingress_rule" "control_from_hosts" {
     postgres = 5432
     redis    = 6379
     otlp     = 4318
+    gateway  = 3002
   }
   security_group_id            = aws_security_group.control.id
   referenced_security_group_id = aws_security_group.hosts.id
