@@ -23,6 +23,11 @@ export async function tenantByName(db: Db, name: string) {
   return tenant;
 }
 
+export async function tenantById(db: Db, id: string): Promise<Tenant | undefined> {
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, id));
+  return tenant;
+}
+
 const hashKey = (key: string) => createHash('sha256').update(key).digest('hex');
 
 export async function createApiKey(db: Db, tenantId: string, name?: string): Promise<string> {

@@ -17,6 +17,7 @@ export {
   ensureDefaultKey,
   installationIds,
   listTenants,
+  tenantById,
   tenantByName,
   tenantForKey,
 } from './tenants.ts';
