@@ -1,0 +1,98 @@
+name: gateway-experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiments:
+        description: Experiment files under apps/gateway-bench/experiments, as a JSON list
+        default: '["1-noisy-neighbour", "2-outage", "3-aimd", "4-replicas"]'
+      seeds:
+        description: Seeds, as a JSON list
+        default: '[1, 2, 3]'
+      scale:
+        description: Time scale (1 = the durations in the files)
+        default: '1'
+
+concurrency:
+  group: gateway-experiment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        experiment: ${{ fromJSON(inputs.experiments) }}
+        seed: ${{ fromJSON(inputs.seeds) }}
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pullo
+          POSTGRES_PASSWORD: pullo
+          POSTGRES_DB: pullo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pullo"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://pullo:pullo@127.0.0.1:5432/pullo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node packages/db/src/migrate.ts
+      - name: run every arm of ${{ matrix.experiment }}, seed ${{ matrix.seed }}
+        working-directory: apps/gateway-bench
+        run: >-
+          node src/cli.ts run
+          --experiment experiments/${{ matrix.experiment }}.json
+          --seed ${{ matrix.seed }}
+          --scale ${{ inputs.scale }}
+          --out reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.experiment }}-seed${{ matrix.seed }}
+          path: apps/gateway-bench/reports
+          if-no-files-found: warn
+
+  verdict:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: report-*
+          path: reports
+          merge-multiple: true
+      - name: pass bars
+        run: node apps/gateway-bench/src/cli.ts evaluate reports | tee verdict.txt
+        shell: bash -o pipefail {0}
+      - if: always()
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat verdict.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verdict
+          path: reports/verdict.json

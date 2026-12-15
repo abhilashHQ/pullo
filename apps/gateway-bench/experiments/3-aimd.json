@@ -1,0 +1,50 @@
+{
+  "name": "3-aimd",
+  "kind": "aimd",
+  "description": "The true concurrency limit steps 16 -> 6 -> 16 under a load above capacity. The gateway lane ceiling (24) sits above it, so AIMD has to find the limit.",
+  "durationMs": 360000,
+  "drainMs": 30000,
+  "tenants": [
+    { "name": "A", "rate": 1.2, "startMs": 0, "endMs": 360000 },
+    { "name": "B", "rate": 0.8, "startMs": 0, "endMs": 360000 }
+  ],
+  "turn": {
+    "calls": [3, 8],
+    "systemChars": 6000,
+    "taskChars": 2000,
+    "toolResultChars": [500, 4000],
+    "thinkMs": [300, 1500],
+    "maxTokens": 4096
+  },
+  "upstreams": [
+    {
+      "name": "primary",
+      "port": 0,
+      "model": "bench-primary",
+      "concurrency": [
+        { "atMs": 0, "limit": 16 },
+        { "atMs": 120000, "limit": 6 },
+        { "atMs": 240000, "limit": 16 }
+      ],
+      "retryAfterMs": 1000,
+      "latency": { "ttftMs": 400, "msPerToken": 8, "outputTokens": [100, 300], "jitter": 0.25 }
+    }
+  ],
+  "chain": ["primary"],
+  "arms": {
+    "gateway": {
+      "mode": "gateway",
+      "replicas": 1,
+      "failover": false,
+      "ceilings": { "primary": 24 }
+    }
+  },
+  "seeds": [1, 2, 3],
+  "windows": {
+    "steady": [
+      [60000, 120000],
+      [180000, 240000],
+      [300000, 360000]
+    ]
+  }
+}
