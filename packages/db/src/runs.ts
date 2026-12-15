@@ -87,14 +87,18 @@ async function selectRuns(db: Db, opts: ListRunsOptions, tenantId: string | null
 
 /**
  * Claims a run for a new attempt: a queued run, or a running one whose holder stopped heartbeating.
- * A live attempt is never taken over, so a redelivered job can't fence out a healthy worker.
+ * A live attempt is never taken over, so a redelivered job can't fence out a healthy worker. The
+ * attempt's start, first heartbeat and lease all come from one clock reading, taken in the
+ * statement that hands over ownership, so nothing the caller did before can eat into the lease.
  */
 export async function claimRun(
   db: Db,
   id: string,
   workerId: string,
   leaseMs = DEFAULT_LEASE_MS,
+  charge?: { estimatedSeconds: number; weightAtClaim: number },
 ): Promise<{ attempt: number; lostAttempts: number } | undefined> {
+  const now = sql`claimed.at`;
   const [row] = await db
     .update(runs)
     .set({
@@ -102,9 +106,13 @@ export async function claimRun(
       attempt: sql`${runs.attempt} + 1`,
       lostAttempts: sql`${runs.lostAttempts} + case when ${runs.status} = 'running' then 1 else 0 end`,
       workerId,
-      startedAt: sql`coalesce(${runs.startedAt}, clock_timestamp())`,
-      ...leaseRenewal(leaseMs),
+      startedAt: sql`coalesce(${runs.startedAt}, ${now})`,
+      attemptStartedAt: now,
+      heartbeatAt: now,
+      leaseExpiresAt: sql`${now} + make_interval(secs => ${leaseMs / 1000})`,
+      ...(charge && { ...charge, chargeOpen: true }),
     })
+    .from(sql`(select clock_timestamp() as at) as claimed`)
     .where(
       and(
         eq(runs.id, id),

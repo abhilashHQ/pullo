@@ -11,6 +11,7 @@ import {
   decideAndResumeForTenant,
   DEFAULT_TENANT_ID,
   getRunGlobal,
+  heartbeat,
   QuotaExceededError,
   RUNS_CHANNEL,
   suspendRun,
@@ -21,6 +22,7 @@ import { expireLease, reset, sql, testDb, type TestDb } from '../src/testing.ts'
 let db: TestDb;
 const a = DEFAULT_TENANT_ID;
 let b: string;
+let c: string;
 const input = { repoUrl: 'https://github.com/a/b', task: 'fix' };
 const call = { step: 1, callId: 'edit', tool: 'edit', args: {} };
 const next = (policy: 'fifo' | 'sfq' = 'sfq') => claimNext(db, 'worker', { policy });
@@ -46,6 +48,7 @@ async function floor() {
 beforeAll(async () => {
   db = await testDb();
   b = (await createTenant(db, { name: 'b' })).id;
+  c = (await createTenant(db, { name: 'c' })).id;
 });
 beforeEach(async () => {
   await reset(db);
@@ -139,6 +142,47 @@ it('keeps settlement credit below the floor while a tenant stays backlogged', as
   expect((await next())?.run.tenantId).toBe(b);
   expect((await sched(b)).vtime).toBeCloseTo(17, 1);
   expect((await next())?.run.tenantId).toBe(b);
+});
+
+it('sees a tenant go idle on an empty claim, so it is clamped when it comes back', async () => {
+  await backlog(a, 2);
+  await backlog(b, 2);
+  const claims = [];
+  for (let i = 0; i < 4; i++) claims.push((await next())!);
+  expect(claims.map((x) => x.run.tenantId)).toEqual([a, b, a, b]);
+  expect(await floor()).toBe(15);
+  for (const { run, attempt } of claims.filter((x) => x.run.tenantId === b)) {
+    await db.execute(
+      sql`update runs set attempt_started_at=clock_timestamp()-interval '1 second' where id=${run.id}`,
+    );
+    await completeRun(db, run.id, attempt, { status: 'succeeded' });
+  }
+  expect((await sched(b)).vtime).toBeCloseTo(2, 1);
+  expect(await next()).toBeUndefined();
+  expect((await sched(b)).eligible).toBe(false);
+  await create(c);
+  await create(b);
+  expect((await next())?.run.tenantId).toBe(c);
+  expect((await sched(b)).vtime).toBe(15);
+});
+
+it('starts the lease only after the bookkeeping that can wait on other tenants', async () => {
+  await create(a);
+  await db.execute(sql`create function slow() returns trigger language plpgsql as
+    $$ begin perform pg_sleep(0.6); return null; end $$`);
+  await db.execute(
+    sql`create trigger slow after update on tenant_sched for each statement execute function slow()`,
+  );
+  try {
+    const { run, attempt } = (await claimNext(db, 'worker', { policy: 'sfq', leaseMs: 1000 }))!;
+    const claimed = (await getRunGlobal(db, run.id))!;
+    expect(claimed.heartbeatAt).toEqual(claimed.attemptStartedAt);
+    expect(claimed.leaseExpiresAt!.getTime() - claimed.attemptStartedAt!.getTime()).toBe(1000);
+    expect(await heartbeat(db, run.id, attempt, 1000)).toBe(true);
+  } finally {
+    await db.execute(sql`drop trigger slow on tenant_sched`);
+    await db.execute(sql`drop function slow`);
+  }
 });
 
 it('corrects the reservation using the weight at claim and records actual service separately', async () => {

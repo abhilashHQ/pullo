@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, lte, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
 import { claimRun, DEFAULT_LEASE_MS } from './runs.ts';
 import {
   backlogAt,
@@ -13,119 +13,132 @@ import type { Db, Run } from './types.ts';
 export { notifyRunsReady, RUNS_CHANNEL } from './scheduling.ts';
 
 type Policy = 'fifo' | 'sfq';
+type Candidate = { id: string; weight: number };
 
-function eligibleTenants(tx: Db) {
-  // Use one instant for both sides of the lease boundary across the whole selection.
-  const now = sql`statement_timestamp()`;
-  const occupied = occupiedAt(now);
-  const ready = backlogAt(now);
-  // A tenant that wasn't eligible at the last claim re-enters at the floor, so it can't bank time
-  // it spent idle or blocked at its cap. One that stayed eligible keeps its settlement credit.
-  const vtime = sql<number>`case when ${tenantSched.eligible} then ${tenantSched.vtime}
-    else greatest(${tenantSched.vtime}, ${schedFloor.vtime}) end`;
-  const head = sql`coalesce(
-    min(queued_at) filter (where ${ready} and attempt > 0),
-    min(queued_at) filter (where ${ready})
-  )`;
+const ACTIVE = ['queued', 'running'] as const;
+
+function backlogged(tx: Db, at: SQL) {
   return tx
-    .select({ id: tenants.id, weight: tenants.weight, maxRunning: tenants.maxRunning })
+    .select({
+      id: tenants.id,
+      maxRunning: tenants.maxRunning,
+      wasEligible: tenantSched.eligible,
+    })
     .from(tenants)
     .innerJoin(tenantSched, eq(tenantSched.tenantId, tenants.id))
     .innerJoin(runs, eq(runs.tenantId, tenants.id))
-    .crossJoin(schedFloor)
-    .where(inArray(runs.status, ['queued', 'running']))
-    .groupBy(tenants.id, tenantSched.vtime, tenantSched.eligible, schedFloor.vtime)
-    .having(
-      sql`bool_or(${ready}) and
-      (max_running is null or count(*) filter (where ${occupied}) < max_running)`,
-    )
-    .orderBy(vtime, head, tenants.id);
+    .where(inArray(runs.status, ACTIVE))
+    .groupBy(tenants.id, tenantSched.eligible)
+    .having(sql`bool_or(${backlogAt(at)})`);
 }
 
-type Eligible = Awaited<ReturnType<typeof eligibleTenants>>[number];
+const lockNotAvailable = (err: unknown) => {
+  for (let e: unknown = err; e; e = (e as { cause?: unknown }).cause) {
+    if ((e as { code?: string }).code === '55P03') return true;
+  }
+  return false;
+};
 
-function lockReady(tx: Db, tenantIds: string[]) {
+/**
+ * Whether a capped tenant has room, from its running rows read under share locks. The snapshot
+ * misses a renewal that is still in flight, so the locked read is the one that counts, and once
+ * the rows are held no renewal can land until the claim commits (heartbeat and journal writes lock
+ * the row before checking the lease). NOWAIT keeps one stalled journal write from holding the claim
+ * lock, and with it every claim in the fleet: if a row is busy the answer is null, not a guess.
+ */
+async function roomUnderCap(tx: Db, tenantId: string, maxRunning: number, at: SQL) {
+  try {
+    return await tx.transaction(async (sp) => {
+      const leases = await sp
+        .select({ live: sql<boolean>`${occupiedAt(at)}` })
+        .from(runs)
+        .where(and(eq(runs.tenantId, tenantId), eq(runs.status, 'running')))
+        .for('share', { noWait: true });
+      return leases.filter((l) => l.live).length < maxRunning;
+    });
+  } catch (err) {
+    if (lockNotAvailable(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * Decides which tenants are eligible at this claim attempt and records it, before anything is
+ * claimed and on every attempt, empty ones included. Eligible means backlog at `at` and room under
+ * the cap, with room read under locks. A tenant whose room can't be read without waiting keeps
+ * its previous flag: eligibility only changes on a definite observation. One that enters is clamped
+ * up to the floor, and the floor moves up to the lowest vtime among the eligible. Returns the
+ * tenants with room, in SFQ order. Accounting doesn't depend on the policy, so switching policies
+ * keeps consistent history.
+ */
+async function observeTenants(tx: Db, at: SQL): Promise<Candidate[]> {
+  const open: string[] = [];
+  const eligible: string[] = [];
+  for (const tenant of await backlogged(tx, at)) {
+    const room =
+      tenant.maxRunning === null ? true : await roomUnderCap(tx, tenant.id, tenant.maxRunning, at);
+    if (room) open.push(tenant.id);
+    if (room ?? tenant.wasEligible) eligible.push(tenant.id);
+  }
+  await tx
+    .update(tenantSched)
+    .set({ eligible: false })
+    .where(and(tenantSched.eligible, notInArray(tenantSched.tenantId, eligible)));
+  if (eligible.length > 0) {
+    await tx
+      .update(tenantSched)
+      .set({
+        eligible: true,
+        vtime: sql`greatest(${tenantSched.vtime}, (select ${schedFloor.vtime} from ${schedFloor}))`,
+      })
+      .where(and(eq(tenantSched.eligible, false), inArray(tenantSched.tenantId, eligible)));
+    await tx
+      .update(schedFloor)
+      .set({
+        vtime: sql`greatest(${schedFloor.vtime}, (select min(${tenantSched.vtime})
+          from ${tenantSched} where ${inArray(tenantSched.tenantId, eligible)}))`,
+      })
+      .where(eq(schedFloor.id, 1));
+  }
+  if (open.length === 0) return [];
+  const ready = backlogAt(at);
+  const head = sql`coalesce(
+    min(${runs.queuedAt}) filter (where ${ready} and ${runs.attempt} > 0),
+    min(${runs.queuedAt}) filter (where ${ready})
+  )`;
+  return tx
+    .select({ id: tenants.id, weight: tenants.weight })
+    .from(tenants)
+    .innerJoin(tenantSched, eq(tenantSched.tenantId, tenants.id))
+    .innerJoin(runs, eq(runs.tenantId, tenants.id))
+    .where(and(inArray(tenants.id, open), inArray(runs.status, ACTIVE)))
+    .groupBy(tenants.id, tenantSched.vtime)
+    .having(sql`bool_or(${ready})`)
+    .orderBy(tenantSched.vtime, head, tenants.id);
+}
+
+function lockReady(tx: Db, tenantIds: string[], at: SQL) {
   return tx
     .select()
     .from(runs)
-    .where(
-      and(
-        inArray(runs.tenantId, tenantIds),
-        or(
-          eq(runs.status, 'queued'),
-          and(
-            eq(runs.status, 'running'),
-            or(isNull(runs.leaseExpiresAt), lte(runs.leaseExpiresAt, sql`clock_timestamp()`)),
-          ),
-        ),
-      ),
-    )
+    .where(and(inArray(runs.tenantId, tenantIds), inArray(runs.status, ACTIVE), backlogAt(at)))
     .orderBy(desc(gt(runs.attempt, 0)), runs.queuedAt, runs.id)
     .limit(1)
     .for('update', { skipLocked: true });
 }
 
 /**
- * Rechecks a capped tenant's live leases under row locks. The eligibility count read a snapshot,
- * and a heartbeat or journal write in flight then could renew a lease it saw as expired, while
- * skip locked hid that same row from the selection. Locking the tenant's running rows waits for
- * those renewals and reads their committed leases; any renewal that starts later blocks until
- * this claim commits and then finds its lease expired or taken over.
- */
-async function hasRoom(tx: Db, tenant: Eligible) {
-  if (tenant.maxRunning === null) return true;
-  const leases = await tx
-    .select({ live: sql<boolean>`${runs.leaseExpiresAt} > clock_timestamp()` })
-    .from(runs)
-    .where(and(eq(runs.tenantId, tenant.id), eq(runs.status, 'running')))
-    .for('share');
-  return leases.filter((l) => l.live).length < tenant.maxRunning;
-}
-
-/**
  * SFQ tries tenants in scheduling order, FIFO takes the oldest run across all of them. A tenant
- * whose ready rows are all locked by another transaction is passed over, not waited on, and so is
- * one that turns out to be at its cap.
+ * whose ready rows are all locked by another transaction is passed over, not waited on.
  */
-async function lockNext(tx: Db, eligible: Eligible[], policy: Policy) {
-  let open = eligible;
-  const full: string[] = [];
-  while (open.length > 0) {
-    const ids = policy === 'sfq' ? [open[0]!.id] : open.map((t) => t.id);
-    const [run] = await lockReady(tx, ids);
-    const tenant = run && open.find((t) => t.id === run.tenantId)!;
-    if (tenant && (await hasRoom(tx, tenant))) return { run, tenant, full };
-    if (tenant) full.push(tenant.id);
-    const passed = tenant ? [tenant.id] : ids;
-    open = open.filter((t) => !passed.includes(t.id));
+async function lockNext(tx: Db, open: Candidate[], policy: Policy, at: SQL) {
+  let left = open;
+  while (left.length > 0) {
+    const ids = policy === 'sfq' ? [left[0]!.id] : left.map((t) => t.id);
+    const [run] = await lockReady(tx, ids, at);
+    if (run) return { run, tenant: left.find((t) => t.id === run.tenantId)! };
+    left = left.filter((t) => !ids.includes(t.id));
   }
-}
-
-/**
- * Records who could run at this claim. Tenants that just became eligible are clamped up to the
- * floor, and the floor moves up to the lowest vtime among eligible tenants. Accounting doesn't
- * depend on the policy, so switching policies keeps consistent history. Runs after the run lock,
- * matching the release path's lock order (run, then tenant_sched).
- */
-async function recordEligible(tx: Db, eligible: string[]) {
-  await tx
-    .update(tenantSched)
-    .set({ eligible: false })
-    .where(and(tenantSched.eligible, notInArray(tenantSched.tenantId, eligible)));
-  await tx
-    .update(tenantSched)
-    .set({
-      eligible: true,
-      vtime: sql`greatest(${tenantSched.vtime}, (select ${schedFloor.vtime} from ${schedFloor}))`,
-    })
-    .where(and(not(tenantSched.eligible), inArray(tenantSched.tenantId, eligible)));
-  await tx
-    .update(schedFloor)
-    .set({
-      vtime: sql`greatest(${schedFloor.vtime}, (select min(${tenantSched.vtime}) from ${tenantSched}
-        where ${inArray(tenantSched.tenantId, eligible)}))`,
-    })
-    .where(eq(schedFloor.id, 1));
 }
 
 /** Milliseconds spent in one claimNext call, and how much of it was waiting for the claim lock. */
@@ -146,31 +159,27 @@ export async function claimNext(
     // A separate statement gives the selection a fresh snapshot after waiting for the lock.
     await tx.execute(sql`select pg_advisory_xact_lock(482191052137::bigint)`);
     lockWaitMs = performance.now() - started;
+    // One instant for both sides of the lease boundary, across every statement of the attempt.
+    const [{ instant }] = (await tx
+      .select({ instant: sql<string>`clock_timestamp()::text` })
+      .from(schedFloor)) as [{ instant: string }];
+    const at = sql`${instant}::timestamptz`;
     const estimate = await estimateSeconds(tx);
-    const eligible = await eligibleTenants(tx);
-    const next = await lockNext(tx, eligible, policy);
+    const open = await observeTenants(tx, at);
+    const next = await lockNext(tx, open, policy, at);
     if (!next) return undefined;
-    const { run, tenant, full } = next;
+    const { run, tenant } = next;
+    // Everything that can wait on another tenant's transaction happens before the lease starts.
     if (run.chargeOpen) await settleAttempt(tx, run.id, run.attempt, lastHeartbeat);
-    // The row is locked and was ready when locked, so the claim can't miss.
-    const claimed = (await claimRun(tx, run.id, workerId, leaseMs))!;
-    await recordEligible(
-      tx,
-      eligible.filter((t) => !full.includes(t.id)).map((t) => t.id),
-    );
-    await tx
-      .update(runs)
-      .set({
-        attemptStartedAt: sql`clock_timestamp()`,
-        estimatedSeconds: estimate,
-        weightAtClaim: tenant.weight,
-        chargeOpen: true,
-      })
-      .where(eq(runs.id, run.id));
     await tx
       .update(tenantSched)
       .set({ vtime: sql`${tenantSched.vtime} + ${estimate / tenant.weight}` })
       .where(eq(tenantSched.tenantId, run.tenantId));
+    // The row is locked and was ready at `at`, so the claim can't miss.
+    const claimed = (await claimRun(tx, run.id, workerId, leaseMs, {
+      estimatedSeconds: estimate,
+      weightAtClaim: tenant.weight,
+    }))!;
     return { run, ...claimed };
   });
   onTiming?.({
