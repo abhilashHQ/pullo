@@ -57,7 +57,7 @@ import { recordQueueWait, tracedLLM, tracedTools } from './telemetry.ts';
 import { capArgs, toRunEvent } from './trace.ts';
 import { isTransientInfra } from './transient.ts';
 import type { RunConfig, RunOutcome, WorkerDeps } from './types.ts';
-import { DEFAULT_WATCH_INTERVAL_MS, watchRun } from './watch.ts';
+import { heartbeatInterval, watchRun } from './watch.ts';
 
 export const REPO_ROOT = '/workspace/repo';
 
@@ -194,7 +194,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     db,
     runId,
     attempt,
-    deps.watchIntervalMs ?? DEFAULT_WATCH_INTERVAL_MS,
+    deps.watchIntervalMs ?? heartbeatInterval(deps.leaseMs),
     lose,
     deps.leaseMs,
   );

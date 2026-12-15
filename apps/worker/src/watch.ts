@@ -1,6 +1,8 @@
-import { heartbeat, type Db } from '@pullo/db';
+import { DEFAULT_LEASE_MS, heartbeat, type Db } from '@pullo/db';
 
-export const DEFAULT_WATCH_INTERVAL_MS = 2000;
+/** Beats at least three times per lease, so one slow or failed renewal doesn't cost the run. */
+export const heartbeatInterval = (leaseMs = DEFAULT_LEASE_MS) =>
+  Math.min(2000, Math.floor(leaseMs / 3));
 
 export function watchRun(
   db: Db,

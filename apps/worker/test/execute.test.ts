@@ -45,6 +45,22 @@ it.each(['fifo', 'sfq'] as const)(
   },
 );
 
+it('keeps a lease shorter than the default heartbeat alive through a slow step', async () => {
+  const { deps, llm } = await chat();
+  const leaseMs = 1000;
+  const claimed = (await runs.claimNext(db, deps.workerId, { leaseMs }))!;
+  const complete = llm.complete.bind(llm);
+  vi.spyOn(llm, 'complete').mockImplementationOnce(async (req) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return complete(req);
+  });
+  expect(await executeClaimed({ ...deps, leaseMs }, claimed)).toEqual({
+    kind: 'completed',
+    status: 'succeeded',
+    recorded: true,
+  });
+});
+
 describe('executeRun', () => {
   it('releases the lease during an interrupted model call without completing the run', async () => {
     const { run, deps, llm } = await chat();

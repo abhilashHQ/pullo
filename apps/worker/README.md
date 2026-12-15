@@ -276,9 +276,9 @@ capture and a structured logger can replace later.
 
 ### Cancellation and takeover
 
-A watcher re-reads the run every 2 s (`watchIntervalMs`). As soon as it is no longer `running`
-with this worker's attempt (cancelled, or claimed by another worker), or a progress write is
-fenced off, the worker:
+A watcher renews the lease every 2 s, or every third of `LEASE_MS` when that is shorter. As soon as
+the run is no longer `running` with this worker's attempt (cancelled, or claimed by another
+worker), or a progress write is fenced off, the worker:
 
 - aborts the run's `AbortSignal`, which stops an in-flight model call and any retry wait, and
 - removes the sandbox right away, which also kills a long tool command such as `run_tests`.
