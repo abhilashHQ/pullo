@@ -182,7 +182,7 @@ export async function prepareBench(opts: {
   docker('start', PG);
   for (let i = 0; i < 30; i++) {
     try {
-      docker('exec', PG, 'pg_isready', '-U', 'vouch');
+      docker('exec', PG, 'pg_isready', '-h', '127.0.0.1', '-U', 'vouch');
       break;
     } catch {
       await sleep(1000);
