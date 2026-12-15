@@ -166,6 +166,38 @@ it('sees a tenant go idle on an empty claim, so it is clamped when it comes back
   expect((await sched(b)).vtime).toBe(15);
 });
 
+it('settles a crashed attempt before clamping its tenant back to the floor', async () => {
+  const run = await create(a);
+  await next();
+  await db.execute(sql`update runs set attempt_started_at=now()-interval '1 hour',
+    heartbeat_at=now()-interval '1 hour'+interval '1 second',lease_expires_at=now()-interval '50 minutes'`);
+  await db.execute(sql`update tenant_sched set eligible=false where tenant_id=${a}`);
+  await db.execute(sql`update tenant_sched set eligible=true,vtime=110 where tenant_id=${b}`);
+  await db.execute(sql`update sched_floor set vtime=100`);
+  await create(b);
+  expect(await next()).toMatchObject({ run: { id: run.id }, attempt: 2 });
+  expect((await sched(a)).vtime).toBe(115);
+});
+
+it('rolls the claim back, settlement included, if the ownership update takes no row', async () => {
+  const run = await create(a);
+  await next();
+  await expireLease(db, run.id);
+  await db.execute(sql`create function refuse() returns trigger language plpgsql as
+    $$ begin if new.worker_id = 'refused' then return null; end if; return new; end $$`);
+  await db.execute(
+    sql`create trigger refuse before update on runs for each row execute function refuse()`,
+  );
+  try {
+    await expect(claimNext(db, 'refused', { policy: 'sfq' })).rejects.toThrow();
+    expect(await getRunGlobal(db, run.id)).toMatchObject({ chargeOpen: true, attempt: 1 });
+    expect(await db.query.attemptService.findMany()).toEqual([]);
+  } finally {
+    await db.execute(sql`drop trigger refuse on runs`);
+    await db.execute(sql`drop function refuse`);
+  }
+});
+
 it('starts the lease only after the bookkeeping that can wait on other tenants', async () => {
   await create(a);
   await db.execute(sql`create function slow() returns trigger language plpgsql as

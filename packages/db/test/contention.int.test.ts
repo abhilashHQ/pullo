@@ -9,8 +9,11 @@ import {
   createRun,
   createTenant,
   DEFAULT_TENANT_ID,
+  abandonRun,
+  completeRun,
   heartbeat,
   MIGRATIONS_DIR,
+  suspendRun,
   QuotaExceededError,
   RUNS_CHANNEL,
   type Db,
@@ -264,3 +267,73 @@ it('starts the lease after waiting on a settlement that holds a scheduler row', 
     holder.release();
   }
 });
+
+// A claim that waits on another tenant's scheduler row must not be holding run rows by then, or
+// healthy heartbeats queue behind it until their leases run out.
+it("lets a capped tenant heartbeat while a claim waits on another tenant's settlement", async () => {
+  await pool.query(`update tenants set max_running = 1 where id = $1`, [DEFAULT_TENANT_ID]);
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  const running = (await claimNext(db, 'w1', { policy: 'sfq' }))!;
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  await createRun(db, input, b);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select 1 from tenant_sched where tenant_id = $1 for update', [b]);
+    const claim = claimNext(db, 'w2', { policy: 'sfq' });
+    await lockWaiters(1);
+    const beat = heartbeat(db, running.run.id, running.attempt);
+    const result = await Promise.race([beat, sleep(2000).then(() => 'blocked' as const)]);
+    await holder.query('rollback');
+    expect(result).toBe(true);
+    await claim;
+  } finally {
+    holder.release();
+  }
+});
+
+it.each([
+  [
+    'completes',
+    (id: string, attempt: number) => completeRun(db, id, attempt, { status: 'succeeded' }),
+  ],
+  [
+    'suspends',
+    (id: string, attempt: number) =>
+      suspendRun(db, id, attempt, { step: 1, callId: 'c', tool: 'edit', args: {} }).then(Boolean),
+  ],
+  [
+    'abandons',
+    async (id: string, attempt: number) => {
+      await abandonRun(db, id, attempt);
+      const { rows } = await pool.query<{ lease: Date | null }>(
+        `select lease_expires_at as lease from runs where id = $1`,
+        [id],
+      );
+      return rows[0]!.lease === null;
+    },
+  ],
+] as const)(
+  'refuses an attempt that %s after its lease ran out while it waited for the row',
+  async (_, transition) => {
+    await createRun(db, input, b);
+    const first = (await claimNext(db, 'w1', { policy: 'sfq', leaseMs: 1000 }))!;
+    const holder = await pool.connect();
+    try {
+      await holder.query('begin');
+      await holder.query('select id from runs where id = $1 for share', [first.run.id]);
+      const done = transition(first.run.id, first.attempt);
+      await lockWaiters(1);
+      await sleep(1200);
+      await holder.query('rollback');
+      expect(await done).toBe(false);
+    } finally {
+      holder.release();
+    }
+    const { rows } = await pool.query<{ status: string; charge_open: boolean }>(
+      `select status, charge_open from runs where id = $1`,
+      [first.run.id],
+    );
+    expect(rows[0]).toEqual({ status: 'running', charge_open: true });
+  },
+);
