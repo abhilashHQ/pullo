@@ -197,8 +197,9 @@ tenants only); the Grafana dashboard already has their panels.
   or exfiltrate a provider key.
 - **Lanes.** `infra/aws/control/gateway.env`: mock (load tests), gemini, anthropic and openrouter,
   ceilings 8 per key until real limits are known. Chains go to the same model through OpenRouter
-  first (a different key and upstream), then the other small model. Only `claude-haiku-5-5` is
-  priced in `prices.json` so far; other models settle at 0.
+  first (a different key and upstream), then the other small model. Every model a lane or chain
+  names must be in `prices.json` or the gateway refuses to start; the OpenRouter routes are priced
+  from OpenRouter's models API, at the direct providers' rates.
 - **Image.** `pullo-gateway` in ECR, built arm64 on the control box by `build-fleet.sh` like the
   API and controller. The image health check polls `/healthz`; compose restarts it unless stopped
   and gives in-flight streams 2 minutes on shutdown.

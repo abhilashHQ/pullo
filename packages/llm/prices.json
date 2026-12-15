@@ -1,13 +1,19 @@
 {
-  "version": "2026-12-15.1",
+  "version": "2026-12-15.2",
   "unit": "USD per million tokens, standard (non-batch, global) tier",
   "sources": {
     "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing (read 2026-12-15; cacheWrite is the 5-minute write)",
     "openai": "https://developers.openai.com/api/docs/pricing (read 2026-12-15; standard tier, long rates above 272K input tokens apply to the whole request)",
-    "gemini": "https://aistudio.google.com/docs/pricing (read 2026-12-15; paid tier, standard, text input; implicit caching has no write charge)"
+    "gemini": "https://aistudio.google.com/docs/pricing (read 2026-12-15; paid tier, standard, text input; implicit caching has no write charge)",
+    "openrouter": "https://openrouter.ai/api/v1/models (read 2026-12-15; same rates as the direct providers, gemini cacheWrite 0.08333 rounded to 0.083)"
   },
   "models": {
-    "mock/mock": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+    "mock/mock": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
     "anthropic/claude-haiku-5-5": {
       "input": 0.1,
       "output": 0.5,
@@ -82,6 +88,25 @@
       "output": 4.5,
       "cacheRead": 0.075,
       "cacheWrite": 0
+    },
+    "openrouter/google/gemini-3.1-flash-lite": {
+      "input": 0.25,
+      "output": 1.5,
+      "cacheRead": 0.025,
+      "cacheWrite": 0.083
+    },
+    "openrouter/anthropic/claude-haiku-5.5": {
+      "input": 0.1,
+      "output": 0.5,
+      "cacheRead": 0.01,
+      "cacheWrite": 0.125,
+      "over": {
+        "promptTokens": 100000,
+        "input": 0.5,
+        "output": 2.5,
+        "cacheRead": 0.05,
+        "cacheWrite": 0.625
+      }
     }
   }
 }
