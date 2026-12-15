@@ -188,7 +188,12 @@ export async function startFakeUpstream(
     const fault = faultAt(cfg.faults, at);
     if (fault?.kind === '503' && faultRandom() < fault.p) {
       record.outcome = 'unavailable';
-      return reject(res, 503, errorBody('the server is overloaded (bench)', 'server_error'));
+      return reject(
+        res,
+        503,
+        errorBody('the server is overloaded (bench)', 'server_error'),
+        retryAfter(cfg.retryAfterMs),
+      );
     }
     if (inflight >= limitAt(cfg.concurrency, at)) {
       record.outcome = 'rate_limit_concurrency';

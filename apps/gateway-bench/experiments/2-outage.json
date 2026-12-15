@@ -22,7 +22,6 @@
       "port": 0,
       "model": "bench-primary",
       "concurrency": [{ "atMs": 0, "limit": 8 }],
-      "retryAfterMs": 5000,
       "latency": { "ttftMs": 400, "msPerToken": 8, "outputTokens": [100, 300], "jitter": 0.25 },
       "faults": [
         { "kind": "503", "startMs": 60000, "endMs": 180000, "p": 0.8 },
@@ -34,7 +33,6 @@
       "port": 0,
       "model": "bench-secondary",
       "concurrency": [{ "atMs": 0, "limit": 8 }],
-      "retryAfterMs": 5000,
       "latency": { "ttftMs": 500, "msPerToken": 10, "outputTokens": [100, 300], "jitter": 0.25 }
     }
   ],

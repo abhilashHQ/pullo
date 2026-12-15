@@ -26,8 +26,11 @@ export const upstreamSchema = z.object({
   tpm: z.number().positive().optional(),
   /** Bucket size in time: it holds `tpm * tpmWindowMs / 60s` tokens. Scaled with time. */
   tpmWindowMs: z.number().positive().default(60_000),
-  /** Retry-After on a concurrency 429. A TPM 429 says how long until the bucket has room. */
-  retryAfterMs: z.number().nonnegative(),
+  /**
+   * Retry-After on a concurrency 429 or a 503: a small fixed value, as OpenAI and Gemini send. A
+   * TPM 429 instead says how long until the bucket has refilled enough for the rejected request.
+   */
+  retryAfterMs: z.number().nonnegative().default(1000),
   /** Time to answer a 429 or 503. */
   errorLatencyMs: z.number().nonnegative().default(20),
   latency: z.object({

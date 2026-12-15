@@ -23,7 +23,6 @@
       "port": 0,
       "model": "bench-primary",
       "concurrency": [{ "atMs": 0, "limit": 16 }],
-      "retryAfterMs": 1000,
       "latency": { "ttftMs": 400, "msPerToken": 8, "outputTokens": [100, 300], "jitter": 0.25 }
     }
   ],
