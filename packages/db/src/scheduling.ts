@@ -74,29 +74,38 @@ export async function checkAdmission(tx: Db, tenantId: string) {
   }
 }
 
+/** Actual slot-seconds per tenant, including settlements no claim has applied yet. */
 export function tenantServiceGlobal(db: Db) {
   return db
-    .select({ tenant: tenantSched.tenantId, seconds: tenantSched.serviceSeconds })
+    .select({
+      tenant: tenantSched.tenantId,
+      seconds: sql<number>`${tenantSched.serviceSeconds} + coalesce((select sum(${attemptService.seconds})
+        from ${attemptService} where ${attemptService.tenantId} = ${tenantSched.tenantId}
+        and not ${attemptService.applied}), 0)`,
+    })
     .from(tenantSched);
 }
 
 export const lastHeartbeat = sql`least(coalesce(heartbeat_at, attempt_started_at), lease_expires_at)`;
 
-// The ownership transition already holds the run lock. Only the winning attempt closes its charge.
+/**
+ * Ends an attempt's charge: records what it actually used next to what it was charged. The caller
+ * holds the run row, and only the winning attempt closes its charge. It doesn't touch tenant_sched:
+ * claims are its only writer and apply recorded settlements in order, so a settlement never holds a
+ * scheduler row a claim has to wait for or skip.
+ */
 export async function settleAttempt(tx: Db, runId: string, attempt: number, end: SQL) {
   await tx.execute(sql`
     with closed as (
       update runs set charge_open = false
       where id = ${runId} and attempt = ${attempt} and charge_open
-      returning id, attempt, tenant_id, estimated_seconds, weight_at_claim,
+      returning id, attempt, tenant_id, estimated_seconds, weight_at_claim, charged_entry,
         greatest(0, extract(epoch from (${end} - attempt_started_at)))::float8 as seconds
-    ), recorded as (
-      insert into attempt_service (run_id, attempt, tenant_id, seconds, settled_at)
-      select id, attempt, tenant_id, seconds, clock_timestamp() from closed
     )
-    update tenant_sched s set
-      vtime = s.vtime + (c.seconds - c.estimated_seconds) / c.weight_at_claim,
-      service_seconds = s.service_seconds + c.seconds
-    from closed c where s.tenant_id = c.tenant_id
+    insert into attempt_service (run_id, attempt, tenant_id, seconds, estimated_seconds,
+      weight_at_claim, charged_entry, settled_at)
+    select id, attempt, tenant_id, seconds, estimated_seconds, weight_at_claim, charged_entry,
+      clock_timestamp()
+    from closed
   `);
 }

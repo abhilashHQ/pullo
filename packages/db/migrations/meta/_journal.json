@@ -148,6 +148,13 @@
       "when": 1797347442061,
       "tag": "0020_tenant_eligible",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797354085375,
+      "tag": "0021_settle_through_claims",
+      "breakpoints": true
     }
   ]
 }

@@ -111,7 +111,7 @@ async function selectRuns(db: Db, opts: ListRunsOptions, tenantId: string | null
     .limit(Math.min(opts.limit ?? 50, 200));
 }
 
-type Charge = { estimatedSeconds: number; weightAtClaim: number };
+type Charge = { estimatedSeconds: number; weightAtClaim: number; chargedEntry: number };
 
 /**
  * Claims a run for a new attempt: a queued run, or a running one whose holder stopped heartbeating.

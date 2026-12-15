@@ -18,7 +18,7 @@ import {
   suspendRun,
   tenantServiceGlobal,
 } from '../src/index.ts';
-import { expireLease, reset, sql, testDb, type TestDb } from '../src/testing.ts';
+import { applySettlements, expireLease, reset, sql, testDb, type TestDb } from '../src/testing.ts';
 
 let db: TestDb;
 const a = DEFAULT_TENANT_ID;
@@ -37,6 +37,7 @@ async function serve() {
     sql`update runs set attempt_started_at=clock_timestamp()-interval '10 seconds' where id=${run.id}`,
   );
   expect(await completeRun(db, run.id, attempt, { status: 'succeeded' })).toBe(true);
+  await applySettlements(db);
   return run.tenantId;
 }
 async function sched(tenant: string) {
@@ -139,6 +140,7 @@ it('keeps settlement credit below the floor while a tenant stays backlogged', as
     );
     await completeRun(db, run.id, attempt, { status: 'succeeded' });
   }
+  await applySettlements(db);
   expect((await sched(b)).vtime).toBeCloseTo(2, 1);
   expect((await next())?.run.tenantId).toBe(b);
   expect((await sched(b)).vtime).toBeCloseTo(17, 1);
@@ -158,6 +160,7 @@ it('sees a tenant go idle on an empty claim, so it is clamped when it comes back
     );
     await completeRun(db, run.id, attempt, { status: 'succeeded' });
   }
+  await applySettlements(db);
   expect((await sched(b)).vtime).toBeCloseTo(2, 1);
   expect(await next()).toBeUndefined();
   expect((await sched(b)).eligible).toBe(false);
@@ -308,6 +311,7 @@ it('corrects the reservation using the weight at claim and records actual servic
   await db.execute(sql`update runs set attempt_started_at=clock_timestamp()-interval '50 seconds'`);
   expect(await completeRun(db, run.id, 1, { status: 'succeeded' })).toBe(true);
   expect(await completeRun(db, run.id, 1, { status: 'error' })).toBe(false);
+  await applySettlements(db);
   expect((await sched(a)).vtime).toBeCloseTo(25, 0);
   const totals = await tenantServiceGlobal(db);
   expect(totals.find((t) => t.tenant === a)?.seconds).toBeCloseTo(50, 0);
@@ -365,6 +369,7 @@ it('records FIFO service even when another tenant has a lower vtime', async () =
     sql`update runs set attempt_started_at=clock_timestamp()-interval '5 seconds' where id=${run.id}`,
   );
   await completeRun(db, run.id, 1, { status: 'succeeded' });
+  await applySettlements(db);
   expect((await sched(a)).serviceSeconds).toBeCloseTo(5, 0);
   expect(await db.query.attemptService.findMany()).toHaveLength(1);
 });
@@ -377,6 +382,7 @@ it('settles a FIFO attempt against the estimate it was charged, leaving vtime at
     sql`update runs set attempt_started_at=clock_timestamp()-interval '5 seconds' where id=${run.id}`,
   );
   await completeRun(db, run.id, 1, { status: 'succeeded' });
+  await applySettlements(db);
   expect((await sched(a)).vtime).toBeCloseTo(2.5, 1);
 });
 

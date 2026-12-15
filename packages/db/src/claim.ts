@@ -1,17 +1,5 @@
-import {
-  and,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  notInArray,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { claimRun, DEFAULT_LEASE_MS } from './runs.ts';
 import { estimateSeconds, lastHeartbeat, settleAttempt } from './scheduling.ts';
 import { runs, schedFloor, tenants, tenantSched } from './schema.ts';
@@ -21,41 +9,23 @@ export { notifyRunsReady, RUNS_CHANNEL } from './scheduling.ts';
 
 type Policy = 'fifo' | 'sfq';
 
-const ACTIVE = ['queued', 'running'] as const;
+// Lists go in as one array parameter, so the statement's parameter count doesn't grow with them.
+const anyOf = (column: AnyPgColumn, ids: string[]) =>
+  sql`${column} = any(${sql.param(ids)}::uuid[])`;
+const noneOf = (column: AnyPgColumn, ids: string[]) =>
+  sql`${column} <> all(${sql.param(ids)}::uuid[])`;
 
 /**
- * Locks the scheduler rows of every tenant whose row is free. A settlement holds its tenant's row
- * until it commits, and the claim holds the global lock, so waiting here would stop every claim
- * in the fleet behind one stalled settlement. A busy tenant is left out of this attempt instead,
- * its eligibility and vtime untouched, until that settlement commits (and notifies).
+ * Fences every attempt whose lease ran out by T: records its settlement and releases its lease. A
+ * released lease is null, which `lockLease` refuses whatever the clock says. Rows are taken SKIP
+ * LOCKED: a locked one has a renewal or a settlement in flight, so it's left alone and counted as
+ * occupied below.
  */
-async function lockSchedulers(tx: Db) {
-  const rows = await tx
-    .select({ id: tenantSched.tenantId })
-    .from(tenantSched)
-    .for('update', { skipLocked: true });
-  return rows.map((r) => r.id);
-}
-
-/**
- * Fences every attempt whose lease ran out by T, for the tenants this attempt covers: settles its
- * open charge and releases its lease. A released lease is null, which no renewal can pass however
- * the clock moves, so the attempt is over even if the database clock steps back. Rows are taken
- * with SKIP LOCKED: a locked one has a renewal or a settlement in flight, so it's left alone and
- * counted as occupied below. Settling here, before eligibility is recorded, is what lets a
- * returning tenant be clamped from its settled vtime.
- */
-async function fenceExpired(tx: Db, tenantIds: string[], at: SQL) {
+async function fenceExpired(tx: Db, at: SQL) {
   const expired = await tx
     .select({ id: runs.id, attempt: runs.attempt, chargeOpen: runs.chargeOpen })
     .from(runs)
-    .where(
-      and(
-        inArray(runs.tenantId, tenantIds),
-        eq(runs.status, 'running'),
-        lte(runs.leaseExpiresAt, at),
-      ),
-    )
+    .where(and(eq(runs.status, 'running'), lte(runs.leaseExpiresAt, at)))
     .for('no key update', { skipLocked: true });
   for (const run of expired) {
     if (run.chargeOpen) await settleAttempt(tx, run.id, run.attempt, lastHeartbeat);
@@ -65,12 +35,42 @@ async function fenceExpired(tx: Db, tenantIds: string[], at: SQL) {
       .update(runs)
       .set({ leaseExpiresAt: null })
       .where(
-        inArray(
+        anyOf(
           runs.id,
           expired.map((r) => r.id),
         ),
       );
   }
+}
+
+/**
+ * Applies every recorded settlement to its tenant: actual service, and the (actual - estimate) /
+ * weight correction. Claims are tenant_sched's only writer, so this never waits. A correction for
+ * an attempt charged before the tenant last entered eligibility may not take its vtime below the
+ * floor: that credit was earned before the clamp, and the clamp forfeits it. A correction for an
+ * attempt charged since then is applied in full, so a tenant that stays eligible keeps its credit.
+ */
+export async function applySettlements(tx: Db) {
+  await tx.execute(sql`
+    with pending as (
+      update attempt_service set applied = true where not applied
+      returning tenant_id, seconds, charged_entry,
+        (seconds - estimated_seconds) / weight_at_claim as correction
+    ), per as (
+      select p.tenant_id, sum(p.seconds) as seconds,
+        coalesce(sum(p.correction) filter (where p.charged_entry = s.entries), 0) as current,
+        coalesce(sum(p.correction) filter (where p.charged_entry <> s.entries), 0) as earlier
+      from pending p join tenant_sched s on s.tenant_id = p.tenant_id
+      group by p.tenant_id
+    )
+    update tenant_sched s set
+      service_seconds = s.service_seconds + per.seconds,
+      vtime = case when per.earlier < 0
+        then greatest(s.vtime + per.current + per.earlier,
+          least(s.vtime + per.current, (select vtime from sched_floor)))
+        else s.vtime + per.current + per.earlier end
+    from per where s.tenant_id = per.tenant_id
+  `);
 }
 
 /**
@@ -86,7 +86,7 @@ const ready = or(
 );
 
 /** One statement, so one snapshot, for every tenant's backlog and occupancy. */
-function readTenants(tx: Db, tenantIds: string[]) {
+function readTenants(tx: Db) {
   return tx
     .select({
       id: tenants.id,
@@ -100,49 +100,41 @@ function readTenants(tx: Db, tenantIds: string[]) {
       ))::float8`,
     })
     .from(tenants)
-    .innerJoin(tenantSched, eq(tenantSched.tenantId, tenants.id))
     .innerJoin(runs, eq(runs.tenantId, tenants.id))
-    .where(and(inArray(tenants.id, tenantIds), inArray(runs.status, ACTIVE)))
+    .where(or(eq(runs.status, 'queued'), eq(runs.status, 'running')))
     .groupBy(tenants.id);
 }
 
 /**
  * Records which tenants are eligible at this attempt: ready work and room under the cap. Empty
- * attempts record too. A tenant that enters is clamped up to the floor, one that leaves has its
- * flag cleared, and the floor moves up to the lowest vtime among the eligible. Only scheduler rows
- * this claim holds are written. Returns the eligible tenants in SFQ order. Accounting doesn't
- * depend on the policy, so switching policies keeps consistent history.
+ * attempts record too. A tenant that enters is clamped up to the floor and counted as a new entry,
+ * one that leaves has its flag cleared, and the floor moves up to the lowest vtime among the
+ * eligible. Returns the eligible tenants in SFQ order. Accounting doesn't depend on the policy, so
+ * switching policies keeps consistent history.
  */
-async function recordEligible(tx: Db, held: string[], at: SQL) {
-  await fenceExpired(tx, held, at);
-  const observed = held.length > 0 ? await readTenants(tx, held) : [];
-  const open = observed.filter(
+async function recordEligible(tx: Db) {
+  const open = (await readTenants(tx)).filter(
     (t) => t.ready > 0 && (t.maxRunning === null || t.occupied < t.maxRunning),
   );
   const eligible = open.map((t) => t.id);
   await tx
     .update(tenantSched)
     .set({ eligible: false })
-    .where(
-      and(
-        tenantSched.eligible,
-        inArray(tenantSched.tenantId, held),
-        notInArray(tenantSched.tenantId, eligible),
-      ),
-    );
+    .where(and(tenantSched.eligible, noneOf(tenantSched.tenantId, eligible)));
   if (eligible.length === 0) return [];
   await tx
     .update(tenantSched)
     .set({
       eligible: true,
+      entries: sql`${tenantSched.entries} + 1`,
       vtime: sql`greatest(${tenantSched.vtime}, (select ${schedFloor.vtime} from ${schedFloor}))`,
     })
-    .where(and(eq(tenantSched.eligible, false), inArray(tenantSched.tenantId, eligible)));
+    .where(and(eq(tenantSched.eligible, false), anyOf(tenantSched.tenantId, eligible)));
   await tx
     .update(schedFloor)
     .set({
       vtime: sql`greatest(${schedFloor.vtime}, (select min(${tenantSched.vtime})
-        from ${tenantSched} where ${inArray(tenantSched.tenantId, eligible)}))`,
+        from ${tenantSched} where ${anyOf(tenantSched.tenantId, eligible)}))`,
     })
     .where(eq(schedFloor.id, 1));
   const vtimes = new Map(
@@ -150,7 +142,7 @@ async function recordEligible(tx: Db, held: string[], at: SQL) {
       await tx
         .select({ id: tenantSched.tenantId, vtime: tenantSched.vtime })
         .from(tenantSched)
-        .where(inArray(tenantSched.tenantId, eligible))
+        .where(anyOf(tenantSched.tenantId, eligible))
     ).map((t) => [t.id, t.vtime]),
   );
   return open
@@ -164,7 +156,7 @@ function lockReady(tx: Db, tenantIds: string[]) {
   return tx
     .select()
     .from(runs)
-    .where(and(inArray(runs.tenantId, tenantIds), ready))
+    .where(and(anyOf(runs.tenantId, tenantIds), ready))
     .orderBy(desc(gt(runs.attempt, 0)), runs.queuedAt, runs.id)
     .limit(1)
     .for('no key update', { skipLocked: true });
@@ -184,13 +176,20 @@ async function lockNext(tx: Db, open: Candidate[], policy: Policy) {
   }
 }
 
+/**
+ * A claim that stalls holds the claim lock, and in the narrow case where a renewal commits while
+ * the fencing scan reaches its row, that row too. Each statement and each pause between them gets
+ * a twentieth of the lease (at most a second), so a stalled claim gives up well inside a lease.
+ */
+const claimTimeoutMs = (leaseMs: number) => Math.max(1, Math.min(1000, Math.floor(leaseMs / 20)));
+
 /** Milliseconds spent in one claimNext call, and how much of it was waiting for the claim lock. */
 export type ClaimTiming = { outcome: 'claimed' | 'empty'; totalMs: number; lockWaitMs: number };
 
 /**
- * Claims the next run. Once it holds the global lock it never waits on anything: every row lock it
- * takes is SKIP LOCKED, and it writes only rows it holds, the expired attempts it fences and the
- * run it takes. Live leases are counted, never locked, so a claim can't hold up a heartbeat.
+ * Claims the next run. Once it holds the global lock it never waits on anything: the only rows it
+ * locks are expired attempts it fences and the run it takes, both SKIP LOCKED, and nothing but
+ * claims writes tenant_sched or sched_floor. Live leases are counted, never locked.
  */
 export async function claimNext(
   db: Db,
@@ -207,23 +206,32 @@ export async function claimNext(
     // A separate statement gives the selection a fresh snapshot after waiting for the lock.
     await tx.execute(sql`select pg_advisory_xact_lock(482191052137::bigint)`);
     lockWaitMs = performance.now() - started;
-    const held = await lockSchedulers(tx);
+    const timeout = sql.raw(`'${claimTimeoutMs(leaseMs)}ms'`);
+    await tx.execute(sql`set local statement_timeout = ${timeout}`);
+    await tx.execute(sql`set local idle_in_transaction_session_timeout = ${timeout}`);
     // One instant for both sides of the lease boundary, across every statement of the attempt.
     const [{ instant }] = (await tx
       .select({ instant: sql<string>`clock_timestamp()::text` })
       .from(schedFloor)) as [{ instant: string }];
     const at = sql`${instant}::timestamptz`;
     const estimate = await estimateSeconds(tx);
-    const open = await recordEligible(tx, held, at);
+    await fenceExpired(tx, at);
+    await applySettlements(tx);
+    const open = await recordEligible(tx);
     const next = await lockNext(tx, open, policy);
     if (!next) return undefined;
     const { run, tenant } = next;
-    await tx
+    const [charged] = await tx
       .update(tenantSched)
       .set({ vtime: sql`${tenantSched.vtime} + ${estimate / tenant.weight}` })
-      .where(eq(tenantSched.tenantId, run.tenantId));
+      .where(eq(tenantSched.tenantId, run.tenantId))
+      .returning({ entries: tenantSched.entries });
     const claimed = await claimRun(tx, run.id, workerId, leaseMs, {
-      charge: { estimatedSeconds: estimate, weightAtClaim: tenant.weight },
+      charge: {
+        estimatedSeconds: estimate,
+        weightAtClaim: tenant.weight,
+        chargedEntry: charged!.entries,
+      },
       readyAt: at,
     });
     // The row is locked and ready, so anything else is a broken invariant, and the fencing and
