@@ -262,6 +262,7 @@ export async function startFakeUpstream(
     if (!body.stream) {
       timers.push(
         setTimeout(() => {
+          if (res.destroyed) return;
           res.writeHead(200, { 'content-type': 'application/json' });
           res.end(
             JSON.stringify({
@@ -303,32 +304,49 @@ export async function startFakeUpstream(
     const pieces = 8;
     const size = Math.ceil(text.length / pieces);
     const step = (service.totalMs - service.ttftMs) / pieces;
-    timers.push(
-      setTimeout(() => {
-        res.writeHead(200, {
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-cache',
-          connection: 'keep-alive',
-        });
-        send(chunk({ role: 'assistant', content: text.slice(0, size) }));
-      }, service.ttftMs),
-    );
-    for (let i = 1; i < pieces; i++) {
+    const steps: { at: number; run: () => void }[] = [
+      {
+        at: service.ttftMs,
+        run: () => {
+          res.writeHead(200, {
+            'content-type': 'text/event-stream',
+            'cache-control': 'no-cache',
+            connection: 'keep-alive',
+          });
+          send(chunk({ role: 'assistant', content: text.slice(0, size) }));
+        },
+      },
+      ...Array.from({ length: pieces - 1 }, (_, j) => ({
+        at: service.ttftMs + (j + 1) * step,
+        run: () => send(chunk({ content: text.slice((j + 1) * size, (j + 2) * size) })),
+      })),
+      {
+        at: service.totalMs,
+        run: () => {
+          if (toolCall) send(chunk({ tool_calls: [{ index: 0, ...toolCall }] }));
+          send(chunk({}, finishReason));
+          send({ id, object: 'chat.completion.chunk', created, model, choices: [], usage });
+          res.end('data: [DONE]\n\n');
+        },
+      },
+    ];
+    // One timer at a time: separate timers with sub-millisecond gaps can fire out of order.
+    const begun = performance.now();
+    const next = (i: number) => {
+      const s = steps[i];
+      if (!s) return;
       timers.push(
         setTimeout(
-          () => send(chunk({ content: text.slice(i * size, (i + 1) * size) })),
-          service.ttftMs + i * step,
+          () => {
+            if (done || res.destroyed) return;
+            s.run();
+            next(i + 1);
+          },
+          Math.max(0, s.at - (performance.now() - begun)),
         ),
       );
-    }
-    timers.push(
-      setTimeout(() => {
-        if (toolCall) send(chunk({ tool_calls: [{ index: 0, ...toolCall }] }));
-        send(chunk({}, finishReason));
-        send({ id, object: 'chat.completion.chunk', created, model, choices: [], usage });
-        if (!res.destroyed) res.end('data: [DONE]\n\n');
-      }, service.totalMs),
-    );
+    };
+    next(0);
   }
 
   const server = createServer((req, res) => {
