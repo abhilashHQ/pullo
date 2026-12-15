@@ -98,3 +98,9 @@ it('sends a wake only when the transaction commits', async () => {
     await unlisten();
   }
 });
+
+it('claims only through the scheduler outside test fixtures', async () => {
+  const api = await import('../src/index.ts');
+  expect(api).not.toHaveProperty('claimRun');
+  expect(await import('../src/testing.ts')).toHaveProperty('claimRun');
+});

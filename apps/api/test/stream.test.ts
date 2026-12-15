@@ -3,13 +3,12 @@ import type { Server } from 'node:http';
 import {
   appendRunEvents,
   cancelRun,
-  claimRun,
   completeRun,
   createRun,
   createApiKey,
   DEFAULT_TENANT_ID,
 } from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, reset, testDb, type TestDb } from '@pullo/db/testing';
 import type { LiveMessage } from '@pullo/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';

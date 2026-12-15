@@ -8,14 +8,13 @@ import {
   addTurn,
   cancelRun,
   claimNext,
-  claimRun,
   completeRun,
   createRun,
   createSession,
   getRunGlobal,
   listRunEvents,
 } from '@pullo/db';
-import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import {
   createMockProvider,
   LLMError,

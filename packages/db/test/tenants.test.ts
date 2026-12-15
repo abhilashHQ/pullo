@@ -6,7 +6,6 @@ import {
   appendRunEvents,
   bindInstallation,
   cancelRun,
-  claimRun,
   completeRun,
   createApiKey,
   createCommit,
@@ -23,7 +22,7 @@ import {
   setPublishState,
   tenantForKey,
 } from '../src/index.ts';
-import { sql, testDb, type TestDb } from '../src/testing.ts';
+import { claimRun, sql, testDb, type TestDb } from '../src/testing.ts';
 
 let db: TestDb;
 beforeAll(async () => {

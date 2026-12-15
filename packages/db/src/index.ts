@@ -55,7 +55,6 @@ export { appendJournal, readJournal } from './journal.ts';
 export {
   abandonRun,
   cancelRun,
-  claimRun,
   completeRun,
   createRun,
   DEFAULT_LEASE_MS,

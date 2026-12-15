@@ -11,6 +11,12 @@ export async function testDb() {
   return db;
 }
 
+/**
+ * Claims one named run with no quota check, charge or settlement. Only a fixture for faking another
+ * worker's attempt: everything outside tests claims through claimNext.
+ */
+export { claimRun } from './runs.ts';
+
 /** For tests that age rows or poke state the query helpers don't expose. */
 export { sql };
 

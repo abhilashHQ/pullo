@@ -1,6 +1,6 @@
-import { DEFAULT_TENANT_ID, claimRun, createSession, getRunGlobal, readJournal } from '@pullo/db';
+import { DEFAULT_TENANT_ID, createSession, getRunGlobal, readJournal } from '@pullo/db';
 import * as runs from '@pullo/db';
-import { expireLease, reset, sql, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, expireLease, reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,14 +33,12 @@ it.each(['fifo', 'sfq'] as const)(
   async (policy) => {
     const { run, deps } = await chat();
     const claimed = (await runs.claimNext(db, deps.workerId, { policy }))!;
-    const claim = vi.spyOn(runs, 'claimRun');
     const get = vi.spyOn(runs, 'getRunGlobal');
     expect(await executeClaimed(deps, claimed)).toEqual({
       kind: 'completed',
       status: 'succeeded',
       recorded: true,
     });
-    expect(claim).not.toHaveBeenCalled();
     expect(get).not.toHaveBeenCalled();
     expect(await getRunGlobal(db, run.id)).toMatchObject({ attempt: 1, status: 'succeeded' });
   },

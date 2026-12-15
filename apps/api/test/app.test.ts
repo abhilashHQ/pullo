@@ -4,13 +4,12 @@ import {
   appendRunEvents,
   createApiKey,
   DEFAULT_TENANT_ID,
-  claimRun,
   completeRun,
   getRunForTenant,
   getSession,
   recordPullRequest,
 } from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
+import { claimRun, reset, testDb, type TestDb } from '@pullo/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createMockProvider } from '@pullo/llm';
 import type { PublishJobData } from '@pullo/queue';
