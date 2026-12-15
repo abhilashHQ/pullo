@@ -171,7 +171,7 @@ it('refuses a heartbeat that checked its lease before expiry but got the row aft
   await pool.query(`update tenants set max_running = 1 where id = $1`, [b]);
   await createRun(db, input, b);
   const first = (await claimNext(db, 'w1', { policy: 'sfq', leaseMs: 1000 }))!;
-  const second = await createRun(db, input, b);
+  await createRun(db, input, b);
   const holder = await pool.connect();
   try {
     await holder.query('begin');
@@ -185,7 +185,11 @@ it('refuses a heartbeat that checked its lease before expiry but got the row aft
     await holder.query('rollback');
     holder.release();
   }
-  expect((await claimNext(db, 'w2', { policy: 'sfq' }))?.run.id).toBe(second.id);
+  // The expired attempt stays dead: the next claim takes it over instead of running beside it.
+  expect(await claimNext(db, 'w2', { policy: 'sfq' })).toMatchObject({
+    run: { id: first.run.id },
+    attempt: 2,
+  });
   expect(await liveLeases()).toBe(1);
 });
 
