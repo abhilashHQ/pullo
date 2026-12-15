@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { createAnthropicProvider } from './providers/anthropic.ts';
+import { createGatewayProvider } from './providers/gateway.ts';
 import { byStep, createMockProvider, withLatency } from './providers/mock.ts';
 import { createOpenAICompatibleProvider } from './providers/openai-compatible.ts';
-import type { LLMConfig, LLMProvider, MockTurn, ProviderName } from './types.ts';
+import type { LLMConfig, LLMProvider, LLMScope, MockTurn, ProviderName } from './types.ts';
 
 const PROVIDER_NAMES = {
   mock: 'mock',
@@ -150,4 +151,25 @@ export function createProvider(config: LLMConfig): LLMProvider {
       });
     }
   }
+}
+
+/**
+ * The model for one caller, from LLM_* settings with per-run overrides: through the gateway when
+ * GATEWAY_URLS is set (retries and failover live there, so don't wrap it in withRetry), otherwise
+ * straight to the provider with its key from the env.
+ */
+export function createLLM(
+  env: NodeJS.ProcessEnv,
+  overrides: { provider?: unknown; model?: unknown },
+  scope: LLMScope,
+): LLMProvider {
+  const merged = {
+    ...env,
+    ...(typeof overrides.provider === 'string' ? { LLM_PROVIDER: overrides.provider } : {}),
+    ...(typeof overrides.model === 'string' ? { LLM_MODEL: overrides.model } : {}),
+  };
+  const gateway = loadGatewayConfig(env);
+  if (!gateway) return createProvider(loadLLMConfig(merged));
+  const { provider, model } = loadLLMConfig(merged, { requireKey: false });
+  return createGatewayProvider({ ...gateway, ...scope, provider, model });
 }

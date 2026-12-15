@@ -182,18 +182,23 @@ export type GatewayEvent =
       retryable: boolean;
     };
 
-export type GatewayOptions = {
-  /** Gateway replicas, tried round robin per call. */
-  urls: string[];
-  token: string;
+/** Who a model call is for, so the gateway can queue, budget and record it. */
+export type LLMScope = {
   tenantId: string;
   runId?: string;
   attempt?: number;
-  provider: ProviderName;
-  model: string;
   /** Extra headers per call, read when the call starts (the trace's traceparent). */
   headers?: () => Record<string, string>;
+  /** Gateway-side retries, for a caller's live "retrying" message. */
   onRetry?: (info: RetryInfo) => void;
   onFailover?: (event: { from: string; to: string; reason: FailoverReason }) => void;
+};
+
+export type GatewayOptions = LLMScope & {
+  /** Gateway replicas, tried round robin per call. */
+  urls: string[];
+  token: string;
+  provider: ProviderName;
+  model: string;
   fetch?: typeof fetch;
 };

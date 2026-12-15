@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProvider, loadGatewayConfig, loadLLMConfig } from '../src/config.ts';
+import { createLLM, createProvider, loadGatewayConfig, loadLLMConfig } from '../src/config.ts';
 
 describe('loadLLMConfig', () => {
   it('defaults to the mock provider', () => {
@@ -57,5 +57,22 @@ describe('loadGatewayConfig', () => {
     expect(
       loadLLMConfig({ LLM_PROVIDER: 'openai', LLM_MODEL: 'm' }, { requireKey: false }),
     ).toMatchObject({ provider: 'openai', model: 'm', apiKey: undefined });
+  });
+});
+
+describe('createLLM', () => {
+  it('goes straight to the provider without GATEWAY_URLS', () => {
+    const llm = createLLM({ LLM_PROVIDER: 'mock' }, { model: 'm2' }, { tenantId: 't' });
+    expect(llm).toMatchObject({ provider: 'mock', model: 'm2' });
+    expect(llm.retriesInside).toBeUndefined();
+  });
+
+  it('goes through the gateway with GATEWAY_URLS, holding no provider key', () => {
+    const llm = createLLM(
+      { LLM_PROVIDER: 'gemini', GATEWAY_URLS: 'http://gw:3002', GATEWAY_TOKEN: 't' },
+      { model: 'g' },
+      { tenantId: 't' },
+    );
+    expect(llm).toMatchObject({ provider: 'gemini', model: 'g', retriesInside: true });
   });
 });
