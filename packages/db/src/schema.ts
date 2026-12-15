@@ -13,6 +13,7 @@ import {
   bigserial,
   boolean,
   check,
+  date,
   doublePrecision,
   foreignKey,
   index,
@@ -38,12 +39,15 @@ export const tenants = pgTable(
     weight: doublePrecision('weight').notNull().default(1),
     maxRunning: integer('max_running'),
     maxQueued: integer('max_queued'),
+    /** Model spend allowed per UTC day; null is unlimited (ADR 0019). */
+    dailyBudgetMicroUsd: bigint('daily_budget_micro_usd', { mode: 'number' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check('tenants_weight_positive', sql`${t.weight} > 0`),
     check('tenants_max_running_positive', sql`${t.maxRunning} > 0`),
     check('tenants_max_queued_positive', sql`${t.maxQueued} > 0`),
+    check('tenants_daily_budget_nonnegative', sql`${t.dailyBudgetMicroUsd} >= 0`),
   ],
 );
 
@@ -286,6 +290,85 @@ export const settings = pgTable('settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Model spend per tenant per UTC day: settled and held by in-flight calls (ADR 0019). */
+export const tenantUsage = pgTable(
+  'tenant_usage',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    day: date('day').notNull(),
+    spentMicroUsd: bigint('spent_micro_usd', { mode: 'number' }).notNull().default(0),
+    reservedMicroUsd: bigint('reserved_micro_usd', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.day] }),
+    check('tenant_usage_spent_nonnegative', sql`${t.spentMicroUsd} >= 0`),
+    check('tenant_usage_reserved_nonnegative', sql`${t.reservedMicroUsd} >= 0`),
+  ],
+);
+
+/** One row per model call holding part of its tenant's day budget. */
+export const llmReservations = pgTable(
+  'llm_reservations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    day: date('day').notNull(),
+    amountMicroUsd: bigint('amount_micro_usd', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'llm_reservations_usage_fk',
+      columns: [t.tenantId, t.day],
+      foreignColumns: [tenantUsage.tenantId, tenantUsage.day],
+    }),
+    check('llm_reservations_amount_nonnegative', sql`${t.amountMicroUsd} >= 0`),
+    index('llm_reservations_expires_idx').on(t.expiresAt),
+  ],
+);
+
+/** One row per settled model call, priced with the price table version it names. */
+export const llmCalls = pgTable(
+  'llm_calls',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    /** The UTC day the cost was charged to: the reservation's day, else the day it settled. */
+    day: date('day').notNull(),
+    runId: text('run_id'),
+    attempt: integer('attempt'),
+    replica: text('replica').notNull(),
+    lane: text('lane').notNull(),
+    requested: text('requested').notNull(),
+    served: text('served').notNull(),
+    failedOver: boolean('failed_over').notNull(),
+    inputTokens: integer('input_tokens').notNull(),
+    outputTokens: integer('output_tokens').notNull(),
+    cacheReadTokens: integer('cache_read_tokens').notNull(),
+    cacheWriteTokens: integer('cache_write_tokens').notNull(),
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }).notNull(),
+    /** What the reservation held for this call; null when none was released. */
+    reservedMicroUsd: bigint('reserved_micro_usd', { mode: 'number' }),
+    priceVersion: text('price_version').notNull(),
+    queueMs: integer('queue_ms').notNull(),
+    upstreamMs: integer('upstream_ms').notNull(),
+    tries: integer('tries').notNull(),
+    status: text('status').$type<'ok' | 'error' | 'aborted'>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('llm_calls_cost_nonnegative', sql`${t.costMicroUsd} >= 0`),
+    check('llm_calls_status', sql`${t.status} in ('ok', 'error', 'aborted')`),
+    index('llm_calls_tenant_day_idx').on(t.tenantId, t.day),
+    index('llm_calls_run_idx').on(t.runId),
+  ],
+);
+
 export const schema = {
   tenants,
   tenantSched,
@@ -302,4 +385,7 @@ export const schema = {
   approvals,
   runJournal,
   settings,
+  tenantUsage,
+  llmReservations,
+  llmCalls,
 };

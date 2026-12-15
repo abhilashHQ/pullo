@@ -74,5 +74,16 @@ export {
   suspendRun,
 } from './runs.ts';
 
+export {
+  budgetsRemaining,
+  RESERVATION_TTL_MS,
+  reserveBudget,
+  setDailyBudget,
+  settleCall,
+  sweepReservations,
+  tenantUsageOn,
+  type DayUsage,
+  type LlmCall,
+} from './ledger.ts';
 export { claimNext, notifyRunsReady, RUNS_CHANNEL, type ClaimTiming } from './claim.ts';
 export { QuotaExceededError, tenantServiceGlobal } from './scheduling.ts';
