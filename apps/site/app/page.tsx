@@ -10,7 +10,6 @@ import { ThemeToggle } from '@/components/theme-toggle';
 const REPO = 'https://github.com/abhilashHQ/pullo';
 const BRANCH = `${REPO}/tree/phase-4/tenancy`;
 const ADR_0018 = `${REPO}/blob/phase-4/tenancy/docs/decisions/0018-tenancy-and-fair-queueing.md`;
-const WEFT = 'https://github.com/avichal-08/weft';
 
 function Pill({
   href,
@@ -196,14 +195,6 @@ const SCHED: { title: string; body: ReactNode; files: string[] }[] = [
   },
 ];
 
-const FROM_WEFT = [
-  'the locked-down docker sandbox per chat',
-  'rerunning tests in a clean box with only the diff applied',
-  'publishing as a GitHub App with repo-scoped tokens',
-  'copy-on-write dependency layers for fast follow-ups',
-  'the eval suite',
-];
-
 export default function Landing() {
   return (
     <div className="overflow-x-hidden">
@@ -238,9 +229,9 @@ export default function Landing() {
         className="relative z-[2] mx-auto max-w-[1200px] px-6 pt-20 text-center md:px-8 md:pt-24"
       >
         <div className="inline-flex items-center gap-1.5 rounded-full border border-line-strong py-[5px] pr-3.5 pl-3.5 text-[13px] text-muted">
-          a fork of{' '}
-          <a href={WEFT} className="font-mono text-xs text-fg underline underline-offset-2">
-            avichal-08/weft
+          open source on{' '}
+          <a href={REPO} className="font-mono text-xs text-fg underline underline-offset-2">
+            github
           </a>
         </div>
         <h1 className="mt-7 mb-6 text-[52px] leading-[0.96] font-medium tracking-[-0.058em] md:text-[104px]">
@@ -294,12 +285,9 @@ export default function Landing() {
             }
           >
             <p>
-              clone, seal the box, work, verify, ship. this pipeline, the sandbox and the clean-box
-              test rerun come from{' '}
-              <a href={WEFT} className="text-fg underline underline-offset-2">
-                weft
-              </a>
-              . scroll to walk it.
+              clone, seal the box, work, verify, ship. the chick only reaches the mailbox if the
+              repo&apos;s tests pass in a fresh sandbox with only its diff applied. scroll to walk
+              it.
             </p>
           </Split>
           <FenceWalk />
@@ -442,36 +430,6 @@ export default function Landing() {
             </p>
           </div>
         </section>
-
-        <section id="credits" className="scroll-mt-24 pt-24 md:pt-36">
-          <div className="grid grid-cols-1 gap-8 rounded-[28px] border border-line bg-surface p-[30px] md:grid-cols-2">
-            <div>
-              <h2 className="text-[32px] leading-none font-medium tracking-[-0.05em] md:text-[40px]">
-                built on weft.
-              </h2>
-              <p className="mt-4 text-[15px] leading-[1.7] text-muted">
-                pullo started as a fork of{' '}
-                <a href={WEFT} className="text-fg underline underline-offset-2">
-                  avichal-08/weft
-                </a>
-                . the core agent and its infrastructure are weft&apos;s work. pullo adds the
-                permission modes, the Codex runtime, settings, migrations and tests, and the
-                multi-tenant scheduling above.
-              </p>
-            </div>
-            <div>
-              <div className="font-mono text-xs tracking-[0.04em] text-faint">from weft</div>
-              <ul className="mt-3 text-[14.5px] leading-[1.9] text-muted">
-                {FROM_WEFT.map((i) => (
-                  <li key={i} className="flex items-center gap-2">
-                    <span className="size-1.5 bg-yolk" />
-                    {i}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </section>
       </main>
 
       <section className="relative mt-32 h-[480px] md:h-[560px]">
@@ -526,8 +484,8 @@ export default function Landing() {
             <a href={`${REPO}/blob/main/docs/architecture.md`} className="transition hover:text-fg">
               architecture
             </a>
-            <a href={WEFT} className="transition hover:text-fg">
-              weft
+            <a href={`${REPO}/tree/main/docs/decisions`} className="transition hover:text-fg">
+              decisions
             </a>
           </div>
         </div>
