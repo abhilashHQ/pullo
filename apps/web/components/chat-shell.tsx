@@ -46,14 +46,14 @@ export function ChatShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2.5 px-3 sm:px-4">
           <MascotHead pose={poseFor(status)} size={28} title={STATUS[status ?? 'none'].label} />
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
             <h1 className="min-w-0 truncate text-sm font-medium">{title}</h1>
-            <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted sm:flex">
+            <span className="hidden min-w-0 shrink items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap text-muted sm:flex">
               <span className="shrink-0">{STATUS[status ?? 'none'].label.toLowerCase()}</span>
               <span className="shrink-0 text-faint">·</span>
               <span className="truncate font-mono text-[11.5px]">{repo ?? 'no repo'}</span>
               {repo && branch && (
-                <span className="flex shrink-0 items-center gap-1 font-mono text-[11.5px] text-faint">
+                <span className="hidden shrink-0 items-center gap-1 font-mono text-[11.5px] text-faint xl:flex">
                   <GitBranch className="size-3" />
                   {branch}
                 </span>

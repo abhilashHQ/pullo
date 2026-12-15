@@ -63,10 +63,10 @@ function ListSkeleton() {
 
 function Account() {
   return (
-    <div className="absolute inset-x-0 bottom-0 z-20 p-2.5">
+    <div className="absolute inset-x-0 bottom-0 z-20 bg-chrome p-2.5 pt-1.5">
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-t from-chrome via-chrome/90 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-full h-10 bg-gradient-to-t from-chrome to-transparent"
       />
       <form action={logoutAction} className="flex items-center gap-1 rounded-xl px-1.5 py-1">
         <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-surface-3 text-muted">

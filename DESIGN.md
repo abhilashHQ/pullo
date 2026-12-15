@@ -1,124 +1,129 @@
 # pullo design
 
-Direction: **Pixel Coop**. A pixel chick does the work, the chrome stays out of its way. Every
-frontend change reads this file first.
+Direction: **Atlas neutral, one builder cloud**. A quiet monochrome desktop-app shell adapted from
+Atlas (MIT, see `THIRD_PARTY_NOTICES.md`), with one mascot used sparingly. Every frontend change
+reads this file first.
 
 ## The idea in one line
 
-Chrome is ink and gray. Color is spent on the chick, its props and the scenes behind them. If a
-screen needs color to explain state, it uses a dot and a line of text, never a colored chick.
+Chrome is gray, the work surface is a white (or near-black) sheet, and color only shows up as a
+status dot, a diff count or the mascot. If a screen needs color to explain state, it uses a dot and
+a line of text.
 
 ## Tokens
 
-Light is the default. Dark is the alternate, toggled in the nav and saved in `localStorage`
-(`pullo-theme`). The theme lives on `<html data-theme="light|dark">`, set before first paint.
+Light is the default. Dark is the alternate, toggled with the sun/moon switch and saved in
+`localStorage` (`pullo-theme`). The theme lives on `<html data-theme="light|dark">`, set before
+first paint by `lib/theme-script.ts`. Tailwind's `dark:` variant is bound to `data-theme`, not to the
+OS setting.
 
-| token         | light     | dark      | use                             |
-| ------------- | --------- | --------- | ------------------------------- |
-| `bg`          | `#ffffff` | `#0b0b0d` | page                            |
-| `surface`     | `#ffffff` | `#131316` | cards, app window               |
-| `surface-2`   | `#f3f2ee` | `#1a1a1e` | messages, chips, active rows    |
-| `surface-3`   | `#ebe9e3` | `#232328` | avatars, wells                  |
-| `surface-4`   | `#dedcd5` | `#2c2c33` | active segmented control        |
-| `fg`          | `#141417` | `#eeeef1` | text, primary buttons (`bg-fg`) |
-| `muted`       | `#5b5b64` | `#9b9ba6` | secondary text                  |
-| `faint`       | `#9a9aa3` | `#5f5f6a` | labels, timestamps              |
-| `ok` (live)   | `#10a760` | `#3ddc84` | verified, passing               |
-| `warn` (wait) | `#d97706` | `#ff9f1a` | needs you                       |
-| `bad`         | `#dc2626` | `#ff5d5d` | failed                          |
-| `yolk-text`   | `#b97800` | `#ffc531` | the rare yellow word, readable  |
-| `tray`        | `#ecdcbc` | `#2a241b` | egg carton                      |
-| `foot`        | `#eef4e4` | `#10140d` | footer band                     |
+| token         | light        | dark          | use                                    |
+| ------------- | ------------ | ------------- | -------------------------------------- |
+| `chrome`      | `#f5f5f5`    | `#202020`     | sidebar, nav bars, Changes panel frame |
+| `bg`          | `#ffffff`    | `#181818`     | the work sheet, inputs                 |
+| `surface`     | `#ffffff`    | `#242424`     | cards, menus, dialogs                  |
+| `surface-2`   | `#f4f4f5`    | `#2b2b2b`     | user bubble, inline code               |
+| `surface-3`   | `#ebebec`    | `#303030`     | avatar and mascot tiles                |
+| `line`        | `#e5e5e5`    | `white / .10` | borders                                |
+| `line-strong` | `#d4d4d4`    | `white / .15` | focus rings, emphasised borders        |
+| `fg`          | `#171717`    | `#f2f2f2`     | text, primary buttons (`bg-fg`)        |
+| `muted`       | `#737373`    | `#a6a6a6`     | secondary text, trace rows             |
+| `faint`       | `#a3a3a3`    | `#6e6e6e`     | labels, timestamps                     |
+| `hover`       | `black/.04`  | `white/.06`   | row and button hover                   |
+| `active`      | `black/.055` | `white/.08`   | the current sidebar row                |
+| `ok`          | `#059669`    | `#34d399`     | verified, passing, additions           |
+| `warn`        | `#d97706`    | `#fbbf24`     | needs you, approvals                   |
+| `bad`         | `#dc2626`    | `#f87171`     | failed, deletions                      |
+| `info`        | `#2563eb`    | `#60a5fa`     | a run in progress (pulsing dot)        |
 
-Brand swatches (same in both themes, art only): yolk-hi `#ffe08a`, yolk `#ffc531`, yolk-d
-`#e89b0c`, yolk-dd `#c97a00`, beak `#ff7a1a`, beak-d `#d9560b`, shell `#fff3d6`, shell-d `#e6d6b0`,
-blush `#ff9d7a`, worm `#ff6fa0`.
-
-Yolk is never a button fill. Primary buttons are `bg-fg text-bg`. Secondary buttons are ghost
-pills with `border-line-strong`.
+`*-soft` variants are the same hue at 7–10% for tinted panels. There is no brand accent color.
+Links are `fg` with an underline. Primary buttons are `bg-fg text-bg`, never colored.
 
 ## Type
 
-- **General Sans** (Fontshare) for everything readable. Display 104px, weight 500, tracking
-  -0.058em, line-height 0.96. Section heads 60px / -0.05em. Body 17px / 1.75.
-- **Geist Mono** for logs, labels, ids, branch names, the install line, timings.
-- **Pixelify Sans** as an accent only: scene labels, the 404, big pixel numbers. Never body copy.
+- **Switzer** (variable, self-hosted from Fontshare through `next/font/local`) for everything
+  readable. Empty-state and page heads 28px weight 400, `tracking-tight`. Landing display 72px
+  weight 500, `-0.04em`. Body 15px / 1.75 in chat, 13–14px in chrome.
+- **Geist Mono** for code, diffs, repo and branch names, ids, timings.
 
 ## Shape
 
-- Radii: `999px` pills, `24–28px` cards, `12–16px` inner wells.
-- One shadow: `0 18px 40px -16px` (alpha .22 light, .6 dark).
-- No glow, no gradient text, no glassmorphism, no stock icons where a sprite fits. The nav pill
-  may blur its backdrop, that is the only blur.
+- `--radius: 0.625rem`. `rounded-lg` (10px) for buttons, rows and inputs, `rounded-xl` (14px) for
+  cards and the Changes panel body, `rounded-2xl` for menus, dialogs, bubbles and approvals.
+- The prompt box is two shells: outer `rounded-[21px]`, 3px padding, `ring-1 ring-line`, a soft
+  `shadow-input`; inner `rounded-[18px]` `bg-bg` with `shadow-sm`. Send and stop are 32px round
+  `bg-fg` buttons.
+- One card shadow (`shadow-card`: `0 12px 40px -12px`, alpha .14 light, .6 dark) for menus, dialogs
+  and the landing preview. No glow, no gradient text, no glassmorphism. The landing nav may blur.
+- Button helpers live in `lib/ui.ts`: `button('primary' | 'outline' | 'ghost', 'sm' | 'md' | 'lg')`,
+  `tool` (28px icon button), `field`, `prompt.*`.
 
-## The chick
+## Layout
 
-Two grids, never mixed at the same size:
+- The app is `bg-chrome`. The sidebar (256px, no border) sits on chrome; the work area is a `bg-bg`
+  sheet with `rounded-tl-xl`. Collapsed, the sidebar is a 52px rail (Ctrl+B). Under `md` it becomes
+  a drawer behind a 48px chrome bar.
+- Sidebar: logo row 56px, a "New chat" row, day groups with 11px faint labels, 32px chat rows that
+  carry **a status dot only** (time shows on hover), the account row pinned at the bottom with a
+  fade above it, holding the theme switch, settings and sign out.
+- Chat header: 48px, the run-status mascot head, the title, then status · repo · branch in 12px
+  muted, then Commit / Create PR / Changes as 32px outline buttons.
+- The transcript is `max-w-3xl`. User turns are right-aligned `surface-2` bubbles. Assistant turns
+  have no avatar column.
+- The Changes panel is a chrome frame (`my-2 mr-2 rounded-2xl p-1.5`) around a `bg-bg` body.
 
-- **24×24 procedural** for anything 40px and up. Ellipse body (cx 12, cy 13, rx 9.3, ry 8.7)
-  shaded with 4 yolk tones, lit from the top-left: `v = nx*.5 + ny*.82 (+.18 on the rim)`.
-  Tuft on top, wing creases, blush, 2×3 eyes with a white glint, 2-row beak, orange feet.
-- **16×16 hand-hinted** for 32px and below (favicon, sidebar avatars, inline in text). Pixels are
-  placed by hand so the eyes and beak survive at 16px.
+## Components
 
-Poses, and what each one means:
+- **Trace rows** (the work log): a 13px summary line (wrench icon, "Worked for 1m 48s · 6 steps",
+  chevron). Expanded, one 14px muted line per step: 16px lucide icon, verb, mono target, `+n −n`,
+  and a chevron that appears on hover and opens the output. Rows sit on a 1px `line` rail.
+- **In progress**: the current step's text runs the grayscale `.shimmer-text` sweep (2s), with a
+  ticking elapsed time. Reduced motion shows plain `fg` text.
+- **Approval**: an amber-tinted `rounded-2xl` card (`warn-soft`, `warn/25` border), an uppercase
+  11px "needs you" label, what pullo wants to do, then Approve (primary) / Allow for this turn /
+  Deny (outline, small).
+- **Theme switch**: a 28px icon button, sun in light, moon in dark, chosen by CSS so it never
+  flashes.
+- **Status dots** (6px): `info` pulsing = working, `warn` pulsing = waiting for you, `ok` = done,
+  `warn` = needs you (tests still fail), `bad` = errored, `off` = idle, queued, cancelled.
+- Motion: `message-in` (rise and unblur on a spring) for new turns, approvals and empty states.
+  `drawer-in` for the mobile sidebar. Everything respects `prefers-reduced-motion`.
 
-| pose    | eyes         | extra                       | means                           |
-| ------- | ------------ | --------------------------- | ------------------------------- |
-| `idle`  | open, blinks | none                        | ready                           |
-| `work`  | looking down | laptop, logo flickers       | running                         |
-| `wait`  | open, brows  | sweat drop                  | needs you                       |
-| `done`  | happy `^ ^`  | sparkles                    | verified, PR opened             |
-| `sleep` | closed       | `z` floats up               | idle chat, empty state          |
-| `eat`   | happy        | open beak, wiggling worm    | found and fixed a bug, ask mode |
-| `egg`   | open         | lower body in cracked shell | loading, cloning, first boot    |
+## The mascot: the builder cloud
 
-The chick never changes color. State colour goes on the status dot next to it.
+A knitted cream cloud with an indigo scalloped underside, a yellow felt hard hat, a grey wrench and
+an indigo `</>` sign. It is the only illustration in the product. Assets live in
+`apps/web/assets/mascot/` and render through `components/mascot.tsx`.
 
-## Props
+Two crops, never swapped:
 
-Props mean things. Do not use them decoratively.
+- **Full pose** (`Mascot`, 320px webp, hero 520px) for 40px and up.
+- **Head and hat** (`MascotHead`, 96px webp in a rounded `surface-3` tile) for 34px and under.
+  The full pose turns to mush that small.
 
-| prop    | means                     |
-| ------- | ------------------------- |
-| worm    | a bug                     |
-| nest    | the repo                  |
-| crate   | the sandbox               |
-| egg     | one test (pass/fail/wait) |
-| carton  | a test run                |
-| mailbox | the pull request          |
-| shell   | nothing hatched (404)     |
+| pose      | means                              |
+| --------- | ---------------------------------- |
+| `idle`    | ready, nothing running             |
+| `working` | a run is in progress               |
+| `waiting` | an approval or answer is needed    |
+| `done`    | the turn finished and tests passed |
+| `failed`  | tests fail, or the run errored     |
+| `hero`    | landing and link previews only     |
 
-Test results render as an egg carton: one egg per test, green tick for pass, red crack for fail,
-plain for pending.
+Where it goes, and nowhere else:
 
-## Scenes
+- the logo mark, top-left (idle head, 28px) and the favicon (idle head)
+- the new chat empty state (idle, full, ~148px), the sign-in page (idle, full) and the 404
+  (failed, full)
+- the chat header, as the head of the current run status (`poseFor(status)`)
+- where the latest turn finished: done or failed, full pose at 52px, inside the test result or the
+  failure line. Earlier turns get no mascot.
+- approval prompts: the waiting head
+- the landing hero and the OG image (hero pose)
 
-Backgrounds are pixel scenes drawn on canvas at low resolution (300×160, 300×110 for strips,
-120×60 for small headers) and scaled up with `image-rendering: pixelated`.
-
-- Sky and fades use a **Bayer 4×4 dither** between palette stops. No smooth CSS gradients.
-- 3 or 4 layers per scene: sky, far hills, near hills with the coop, foreground fence and grass.
-  Layers move with scroll: `translateY((top - vh/2) * k) scale(1 + k)`, k = 0, .06, .14, .24.
-- A film grain overlay (`feTurbulence`, overlay blend, 16%) on every scene band.
-- Every layer fades into the page color at its edges, so a scene never has a hard top or bottom.
-
-| scene                       | where                         | light / dark                         |
-| --------------------------- | ----------------------------- | ------------------------------------ |
-| `hero`                      | login (landing uses painted)  | day meadow + red barn / night + moon |
-| `dusk`                      | the fence walk                | same in both                         |
-| `sunrise`                   | closing CTA                   | same in both                         |
-| `night`, `dusk`, `day` mini | plan headers, login, new chat | fixed per use                        |
-
-The landing hero is the one exception: a painted meadow, not a pixel scene.
-`components/landing/meadow-backdrop.tsx` renders `assets/bg/meadow-day.webp` (light) and
-`meadow-night.webp` (dark) through next/image, swapped by CSS on `data-theme`
-(`.only-light` / `.only-dark`). It fades into the page at the top and bottom with a mask and has
-no parallax. Pixel scenes stay everywhere else. Don't add more painted backgrounds without
-updating this section. The license on the source images (a Figma community file) is unconfirmed,
-so check it before the repo goes public.
-
-Respect `prefers-reduced-motion`: no parallax, no sprite animation, no twinkle.
+Never: on sidebar rows (dot only), as a per-message avatar, in loading skeletons, as decoration, or
+more than once per view outside the landing page. The mascot never changes color; state color
+goes on the dot next to it.
 
 ## Voice
 
@@ -128,9 +133,8 @@ dashes, no "it's not X, it's Y" contrasts. Status lines are one line.
 
 ## Where it lives in code
 
-- `apps/web/lib/pixel/` sprite data, the procedural chick, scene painters. Pure TS, no React, so
-  server components, client animation and the OG image share one source.
-- `apps/web/components/pixel/` `Chick`, `Sprite`, `Prop`, `EggCarton` (server SVG),
-  `AnimatedChick` (client), `Scene` (client canvas with parallax).
-- `apps/web/components/landing/` landing sections.
-- `docs/brand/pixel-coop-v3.html` the original static reference.
+- `apps/web/app/globals.css` tokens, the dark variant, shimmer, springs.
+- `apps/web/lib/ui.ts` button, tool, field, menu and prompt class helpers.
+- `apps/web/components/mascot.tsx`, `status.tsx`, `logo.tsx`, `theme-toggle.tsx`.
+- `apps/web/components/landing/preview.tsx` the static app picture on the landing page.
+- `apps/site` still uses the retired Pixel Coop kit and has not been moved over.

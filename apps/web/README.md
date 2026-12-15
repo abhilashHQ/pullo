@@ -168,18 +168,14 @@ pnpm --filter @pullo/web auth:hash   # prompts twice, prints PULLO_PASSWORD_HASH
 - **Sign out** in the sidebar deletes the cookie. Rotating `SESSION_SECRET` signs out every
   session at once.
 - `/opengraph-image` (`app/opengraph-image.tsx`) also stays outside the gate, so link previews
-  work: a 1200×630 card rendered with `next/og`, the landing hero adapted for a preview: the
-  woven mark, the headline and the site URL on the left, a compact work log (search, read, edit,
-  tests passed, pull request opened) on the right, over the dot field. `metadataBase` comes from `SITE_URL`, defaulting to
+  work: a 1200×630 card rendered with `next/og`: the headline on the left and the builder cloud
+  hero pose on the right, on the dark background. `metadataBase` comes from `SITE_URL`, defaulting to
   `https://pullo.example.com`, so `og:image` is an absolute URL; Twitter/X gets a large-image card.
 - `/healthz` stays outside the gate for container health checks.
 - Without both variables nobody can sign in: the login form says sign-in isn't configured.
 - `/` is the public landing page and `/chat` the app's home: `proxy.ts` lets `/` through without a
-  session and redirects it to `/chat` with one; signing in also lands on `/chat`. Its pixel field is a dot matrix drawn at the screen's resolution: 2.5 px
-  squares on an 8 px grid, mostly neutral with a slow twinkle, in the accent colour where the noise
-  peaks and around the pointer. It runs at 30 fps, pauses off screen and stays still under
-  `prefers-reduced-motion`. The logo is a woven mark: accent pullo threads over and under neutral
-  warps, the gaps cut in the colour of whatever it sits on (`gap`).
+  session and redirects it to `/chat` with one; signing in also lands on `/chat`. The look is
+  described in `DESIGN.md`.
 - Pages live in the `(app)` route group, whose layout has the sidebar; `/login` sits outside it,
   so the sign-in page never lists chats.
 
