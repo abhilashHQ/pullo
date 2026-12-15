@@ -244,18 +244,18 @@ export async function expiredWaits(db: Db, timeoutMs: number, limit = 200) {
     .limit(limit);
 }
 
+/** Records usage so far. False once the attempt no longer holds its lease, so the worker stops. */
 export async function recordProgress(
   db: Db,
   id: string,
   attempt: number,
   usage: RunUsage,
 ): Promise<boolean> {
-  const rows = await db
-    .update(runs)
-    .set(usage)
-    .where(fenced(id, attempt))
-    .returning({ id: runs.id });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    if (!(await lockLease(tx, id, attempt))) return false;
+    await tx.update(runs).set(usage).where(eq(runs.id, id));
+    return true;
+  });
 }
 
 export async function completeRun(
