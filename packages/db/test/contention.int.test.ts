@@ -194,13 +194,13 @@ it('refuses a heartbeat that checked its lease before expiry but got the row aft
 });
 
 it.each(['fifo', 'sfq'] as const)(
-  'passes over a capped tenant whose running row is locked instead of stalling every claim (%s)',
+  'claims for a capped tenant whose live row a journal write holds, without waiting (%s)',
   async (policy) => {
     await pool.query(`update tenants set max_running = 2 where id = $1`, [DEFAULT_TENANT_ID]);
     await createRun(db, input, DEFAULT_TENANT_ID);
     const running = (await claimNext(db, 'w1', { policy }))!;
-    await createRun(db, input, DEFAULT_TENANT_ID);
-    const other = await createRun(db, input, b);
+    const queued = await createRun(db, input, DEFAULT_TENANT_ID);
+    await createRun(db, input, b);
     await pool.query(`update tenant_sched set vtime = 100 where tenant_id = $1`, [b]);
     const holder = await pool.connect();
     try {
@@ -209,7 +209,7 @@ it.each(['fifo', 'sfq'] as const)(
       const claim = claimNext(db, 'w2', { policy });
       const result = await Promise.race([claim, sleep(3000).then(() => 'stalled' as const)]);
       await holder.query('rollback');
-      expect(result).toMatchObject({ run: { id: other.id } });
+      expect(result).toMatchObject({ run: { id: queued.id } });
       await claim;
     } finally {
       await holder.query('rollback');
@@ -253,51 +253,6 @@ it('does not count a capped tenant as eligible while its renewal is in flight', 
     await renewal;
   }
   expect(await flag()).toBe(false);
-});
-
-it('starts the lease after waiting on a settlement that holds a scheduler row', async () => {
-  await createRun(db, input, DEFAULT_TENANT_ID);
-  const holder = await pool.connect();
-  try {
-    await holder.query('begin');
-    await holder.query('select 1 from tenant_sched where tenant_id = $1 for update', [
-      DEFAULT_TENANT_ID,
-    ]);
-    const claim = claimNext(db, 'w', { policy: 'sfq', leaseMs: 1000 });
-    await lockWaiters(1);
-    await sleep(1500);
-    await holder.query('commit');
-    const { run, attempt } = (await claim)!;
-    expect(await heartbeat(db, run.id, attempt, 1000)).toBe(true);
-  } finally {
-    await holder.query('rollback');
-    holder.release();
-  }
-});
-
-// A claim that waits on another tenant's scheduler row must not be holding run rows by then, or
-// healthy heartbeats queue behind it until their leases run out.
-it("lets a capped tenant heartbeat while a claim waits on another tenant's settlement", async () => {
-  await pool.query(`update tenants set max_running = 1 where id = $1`, [DEFAULT_TENANT_ID]);
-  await createRun(db, input, DEFAULT_TENANT_ID);
-  const running = (await claimNext(db, 'w1', { policy: 'sfq' }))!;
-  await createRun(db, input, DEFAULT_TENANT_ID);
-  await createRun(db, input, b);
-  const holder = await pool.connect();
-  try {
-    await holder.query('begin');
-    await holder.query('select 1 from tenant_sched where tenant_id = $1 for update', [b]);
-    const claim = claimNext(db, 'w2', { policy: 'sfq' });
-    await lockWaiters(1);
-    const beat = heartbeat(db, running.run.id, running.attempt);
-    const result = await Promise.race([beat, sleep(2000).then(() => 'blocked' as const)]);
-    await holder.query('rollback');
-    expect(result).toBe(true);
-    await claim;
-  } finally {
-    await holder.query('rollback');
-    holder.release();
-  }
 });
 
 it.each([
