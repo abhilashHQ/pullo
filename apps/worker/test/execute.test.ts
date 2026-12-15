@@ -1,7 +1,7 @@
 import { DEFAULT_TENANT_ID, claimRun, createSession, getRunGlobal, readJournal } from '@pullo/db';
 import * as runs from '@pullo/db';
 import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
-import { createMockProvider } from '@pullo/llm';
+import { createMockProvider, LLMError, type LLMProvider, type LLMScope } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeClaimed, executeRun } from '../src/execute.ts';
@@ -46,6 +46,40 @@ it.each(['fifo', 'sfq'] as const)(
 );
 
 describe('executeRun', () => {
+  it('fails a run the gateway refused for budget, once, without retrying the call', async () => {
+    const { run, deps } = await chat();
+    const scopes: LLMScope[] = [];
+    let calls = 0;
+    const gateway: LLMProvider = {
+      provider: 'openai',
+      model: 'm',
+      retriesInside: true,
+      complete: () => {
+        calls++;
+        return Promise.reject(
+          new LLMError({ kind: 'budget_exhausted', provider: 'openai', message: 'out of budget' }),
+        );
+      },
+    };
+    const outcome = await executeRun(
+      {
+        ...deps,
+        createLLM: (_config, scope) => {
+          scopes.push(scope);
+          return gateway;
+        },
+      },
+      run.id,
+    );
+    expect(outcome).toEqual({ kind: 'completed', status: 'error', recorded: true });
+    expect(calls).toBe(1);
+    expect(scopes[0]).toMatchObject({ tenantId: run.tenantId, runId: run.id, attempt: 1 });
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
+      status: 'error',
+      failureKind: 'budget_exhausted',
+    });
+  });
+
   it('releases the lease during an interrupted model call without completing the run', async () => {
     const { run, deps, llm } = await chat();
     const complete = vi.spyOn(runs, 'completeRun');

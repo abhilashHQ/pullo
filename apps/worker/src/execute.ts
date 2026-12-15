@@ -25,7 +25,7 @@ import {
   type NewRunEvent,
   type Run,
 } from '@pullo/db';
-import { emptyUsage, LLMError, withRetry } from '@pullo/llm';
+import { emptyUsage, LLMError, withRetry, type RetryInfo } from '@pullo/llm';
 import type { LiveMessage, LivePhase } from '@pullo/queue';
 import { contextFrom, meters, withSpan } from '@pullo/telemetry';
 import { createSandbox, imageId, type ExecResult, type Sandbox } from '@pullo/sandbox';
@@ -352,26 +352,31 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
           )
         : [];
 
-    const llm = () =>
-      tracedLLM(
-        withRetry(deps.createLLM(config), {
-          ...deps.retry,
-          onRetry: ({ attempt: n, maxAttempts, delayMs, error }) => {
-            log(describeRetry(n, delayMs, error));
-            live({
-              kind: 'retry',
-              attempt,
-              retry: {
-                n,
-                of: maxAttempts,
-                kind: error.kind,
-                delayMs,
-                ...(error.status ? { status: error.status } : {}),
-              },
-            });
-          },
-        }),
-      );
+    const onRetry = ({ attempt: n, maxAttempts, delayMs, error }: RetryInfo) => {
+      log(describeRetry(n, delayMs, error));
+      live({
+        kind: 'retry',
+        attempt,
+        retry: {
+          n,
+          of: maxAttempts,
+          kind: error.kind,
+          delayMs,
+          ...(error.status ? { status: error.status } : {}),
+        },
+      });
+    };
+    const llm = () => {
+      const model = deps.createLLM(config, {
+        tenantId: run.tenantId,
+        runId,
+        attempt,
+        onRetry,
+        onFailover: ({ from, to, reason }) => log(`llm failover ${from} -> ${to}: ${reason}`),
+      });
+      // the gateway retries and fails over itself; a second layer would multiply the tries
+      return tracedLLM(model.retriesInside ? model : withRetry(model, { ...deps.retry, onRetry }));
+    };
     const codexModel = config.model ?? deps.codexModel;
     const codexAuth = () => {
       if (!deps.codexAuth)
@@ -849,6 +854,9 @@ function describeError(err: unknown): { failureKind: string; failureDetail: stri
     };
   }
   if (err instanceof CodexError) return { failureKind: 'codex_failed', failureDetail: err.message };
+  if (err instanceof LLMError && err.kind === 'budget_exhausted') {
+    return { failureKind: 'budget_exhausted', failureDetail: err.message.slice(0, 2000) };
+  }
   if (err instanceof LLMError)
     return { failureKind: `llm_${err.kind}`, failureDetail: err.message.slice(0, 2000) };
   return {

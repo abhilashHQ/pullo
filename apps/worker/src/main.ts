@@ -1,5 +1,5 @@
 import { abandonRun, claimNext, createDb } from '@pullo/db';
-import { createProvider, loadLLMConfig } from '@pullo/llm';
+import { createLLM as llmFor, type LLMScope } from '@pullo/llm';
 import { readFileSync } from 'node:fs';
 import { githubApp } from '@pullo/github';
 import {
@@ -15,7 +15,7 @@ import {
   workerAlive,
 } from '@pullo/queue';
 import { reapSandboxes } from '@pullo/sandbox';
-import { gauge, meters, startTelemetry } from '@pullo/telemetry';
+import { carrier, gauge, meters, startTelemetry } from '@pullo/telemetry';
 import { Worker } from 'bullmq';
 import { createClaimLoop } from './claim-loop.ts';
 import { loadEnv } from './env.ts';
@@ -59,14 +59,8 @@ const sessions = sessionSandboxes({
   log: (line) => console.log(line),
 });
 
-const createLLM = (config: RunConfig) =>
-  createProvider(
-    loadLLMConfig({
-      ...process.env,
-      ...(config.provider ? { LLM_PROVIDER: config.provider } : {}),
-      ...(config.model ? { LLM_MODEL: config.model } : {}),
-    }),
-  );
+const createLLM = (config: RunConfig, scope: LLMScope) =>
+  llmFor(process.env, config, { ...scope, headers: () => carrier() });
 
 // sandboxes are labelled with their worker; a worker that stops beating (killed, crashed, lost its
 // machine) leaves boxes nobody will use again, and any worker's janitor removes them
