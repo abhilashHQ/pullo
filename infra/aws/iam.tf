@@ -34,7 +34,23 @@ resource "aws_iam_instance_profile" "instance" {
 data "aws_caller_identity" "current" {}
 
 locals {
-  params_arn = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter/pullo/*"
+  params_prefix = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter/pullo"
+  params_arn    = "${local.params_prefix}/*"
+  # Provider API keys (ADR 0019): put there by hand, read only by the control box, which hands
+  # them to the gateway container and nothing else.
+  provider_keys_arn = "${local.params_prefix}/provider-keys"
+  # Everything a host's boot.sh reads, and nothing more.
+  host_params = [
+    "database_url",
+    "redis_url",
+    "otlp_endpoint",
+    "sandbox_runtime",
+    "worker_concurrency",
+    "llm_provider",
+    "llm_model",
+    "gateway_urls",
+    "gateway_token",
+  ]
 }
 
 resource "aws_iam_role_policy" "control" {
@@ -47,6 +63,11 @@ resource "aws_iam_role_policy" "control" {
         Effect   = "Allow"
         Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:PutParameter"]
         Resource = local.params_arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParametersByPath"]
+        Resource = local.provider_keys_arn
       },
       {
         Effect   = "Allow"
@@ -76,7 +97,7 @@ resource "aws_iam_role_policy" "control" {
           "ecr:CompleteLayerUpload",
           "ecr:PutImage",
         ]
-        Resource = [for k in ["pullo-api", "pullo-worker", "pullo-fleet"] : aws_ecr_repository.images[k].arn]
+        Resource = [for k in ["pullo-api", "pullo-worker", "pullo-fleet", "pullo-gateway"] : aws_ecr_repository.images[k].arn]
       },
     ]
   })
@@ -102,11 +123,26 @@ resource "aws_iam_role_policy" "host_params" {
   role = aws_iam_role.host.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["ssm:GetParameter", "ssm:GetParameters"]
-      Resource = local.params_arn
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Resource = [for p in local.host_params : "${local.params_prefix}/${p}"]
+      },
+      # Hosts run untrusted repo code. AmazonSSMManagedInstanceCore allows ssm:GetParameter on
+      # every parameter, so the allow list above narrows nothing; this deny is what keeps provider
+      # keys off the hosts.
+      {
+        Effect = "Deny"
+        Action = [
+          "ssm:GetParameter",
+          "ssm:GetParameters",
+          "ssm:GetParametersByPath",
+          "ssm:GetParameterHistory",
+        ]
+        Resource = [local.provider_keys_arn, "${local.provider_keys_arn}/*"]
+      },
+    ]
   })
 }
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds images on the control box and pushes them to ECR: fleet and api for the box itself
+# Builds images on the control box and pushes them to ECR: fleet, api and gateway for the box itself
 # (arm64, native), worker for the sandbox hosts (amd64, under emulation). Restarts the controller
 # when it rebuilt it. The laptop only packs the committed source; no local Docker.
-#   infra/aws/control/build-fleet.sh [tag] [fleet|api|worker ...]   (default: fleet)
+#   infra/aws/control/build-fleet.sh [tag] [fleet|api|gateway|worker ...]   (default: fleet)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
@@ -47,7 +47,7 @@ done
 builds=""
 for app in "${apps[@]}"; do
   case $app in
-    fleet | api) platform=linux/arm64 ;;
+    fleet | api | gateway) platform=linux/arm64 ;;
     worker) platform=linux/amd64 ;;
     *) echo "unknown app $app"; exit 1 ;;
   esac

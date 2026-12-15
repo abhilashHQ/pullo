@@ -60,6 +60,10 @@ gauge(
       observe(b.remainingMicroUsd, { tenant: b.tenantId });
   },
 );
+const BREAKER_LEVEL = { closed: 0, half_open: 1, open: 2 } as const;
+gauge('pullo.gateway.breaker_state', 'Lane breaker: 0 closed, 1 half-open, 2 open', (observe) => {
+  for (const l of gateway.lanes) observe(BREAKER_LEVEL[l.breaker.state], { lane: l.config.name });
+});
 
 const server = createServer(handler(gateway, env.GATEWAY_TOKEN));
 // a call can wait in its lane and stream for minutes
