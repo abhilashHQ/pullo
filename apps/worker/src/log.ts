@@ -21,8 +21,6 @@ export function describeRetry(attempt: number, delayMs: number, error: LLMError)
 
 export function describeOutcome(outcome: RunOutcome): string {
   switch (outcome.kind) {
-    case 'skipped':
-      return 'skipped: already finished or cancelled';
     case 'fenced':
       return 'stopped: cancelled or taken over';
     case 'abandoned':

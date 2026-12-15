@@ -22,7 +22,7 @@ import {
 import { listSandboxes } from '@pullo/sandbox';
 import Docker from 'dockerode';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { executeRun } from '../src/execute.ts';
+import { runNext } from './run-next.ts';
 import { sessionSandboxes } from '../src/session-sandboxes.ts';
 import type { RunOutcome, WorkerDeps } from '../src/types.ts';
 
@@ -109,7 +109,7 @@ describe('durable turns', () => {
       model: 'mock',
       complete: (req) => (stepOf(req) === 2 ? stalled : inner.complete(req)),
     };
-    const first = executeRun(deps(dying, { watchIntervalMs: 600_000 }), run.id);
+    const first = runNext(deps(dying, { watchIntervalMs: 600_000 }), run.id);
     try {
       await expect
         .poll(async () => (await readJournal(db, run.id)).length, { timeout: 60_000 })
@@ -119,7 +119,7 @@ describe('durable turns', () => {
       );
 
       const rescuer = model();
-      const outcome = await executeRun(deps(rescuer, { workerId: 'rescuer' }), run.id);
+      const outcome = await runNext(deps(rescuer, { workerId: 'rescuer' }), run.id);
       expect(outcome).toEqual({ kind: 'completed', status: 'succeeded', recorded: true });
 
       const done = (await getRunGlobal(db, run.id))!;
@@ -157,7 +157,7 @@ describe('durable turns', () => {
     const outcomes: RunOutcome[] = [];
     const approved: string[] = [];
     for (let i = 0; i < 5; i++) {
-      const outcome = await executeRun(deps(model()), run.id);
+      const outcome = await runNext(deps(model()), run.id);
       outcomes.push(outcome);
       if (outcome.kind !== 'suspended') break;
       expect((await getRunGlobal(db, run.id))?.status).toBe('waiting');
@@ -180,13 +180,13 @@ describe('durable turns', () => {
     const sessions = sessionSandboxes({ max: 2, idleMs: 60_000 });
     try {
       const withPool = deps(model(), { sessions, log: (l) => lines.push(l) });
-      expect(await executeRun(withPool, run.id)).toEqual({ kind: 'suspended' });
+      expect(await runNext(withPool, run.id)).toEqual({ kind: 'suspended' });
       expect(await leftovers(run.id)).toBe(1);
 
       const pending = (await pendingApproval(db, run.id, DEFAULT_TENANT_ID))!;
       await decideAndResumeGlobal(db, pending.id, 'allowed', true);
       lines.length = 0;
-      const again = await executeRun({ ...withPool, createLLM: () => model() }, run.id);
+      const again = await runNext({ ...withPool, createLLM: () => model() }, run.id);
       expect(again).toEqual({ kind: 'suspended' });
       expect(lines.some((l) => l.includes('continuing in the sandbox kept'))).toBe(true);
       expect(lines.some((l) => l.includes('resuming from its journal: 3 step(s)'))).toBe(true);

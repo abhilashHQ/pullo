@@ -4,7 +4,8 @@ import { expireLease, reset, sql, testDb, type TestDb } from '@pullo/db/testing'
 import { createMockProvider } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { executeClaimed, executeRun } from '../src/execute.ts';
+import { executeClaimed } from '../src/execute.ts';
+import { runNext } from './run-next.ts';
 
 let db: TestDb;
 beforeAll(async () => {
@@ -80,7 +81,7 @@ it('does not end the live stream when its completion is refused', async () => {
   expect(await getRunGlobal(db, run.id)).toMatchObject({ status: 'running' });
 });
 
-describe('executeRun', () => {
+describe('executeClaimed', () => {
   it('releases the lease during an interrupted model call without completing the run', async () => {
     const { run, deps, llm } = await chat();
     const complete = vi.spyOn(runs, 'completeRun');
@@ -95,7 +96,7 @@ describe('executeRun', () => {
       throw new Error('interrupted');
     });
     try {
-      expect(await executeRun({ ...deps, evacuate: evacuate.signal }, run.id)).toEqual({
+      expect(await runNext({ ...deps, evacuate: evacuate.signal }, run.id)).toEqual({
         kind: 'abandoned',
         cause: 'evacuated',
       });
@@ -116,13 +117,14 @@ describe('executeRun', () => {
 
   it('abandons a dropped journal write and replays the committed step on takeover', async () => {
     const { run, deps, llm } = await chat();
+    const claimed = (await runs.claimNext(db, deps.workerId))!;
     const transaction = db.transaction.bind(db);
     vi.spyOn(db, 'transaction').mockImplementationOnce(async (fn) => {
       await transaction(fn);
       throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
     });
 
-    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
+    expect(await executeClaimed(deps, claimed)).toEqual({ kind: 'abandoned', cause: 'infra' });
     expect(deps.log).toHaveBeenCalledWith(
       expect.stringContaining('infra error, abandoning attempt 1: read ECONNRESET'),
     );
@@ -133,7 +135,7 @@ describe('executeRun', () => {
       failureKind: null,
     });
     expect(await readJournal(db, run.id)).toHaveLength(1);
-    expect(await executeRun({ ...deps, workerId: 'other' }, run.id)).toMatchObject({
+    expect(await runNext({ ...deps, workerId: 'other' }, run.id)).toMatchObject({
       status: 'succeeded',
       recorded: true,
     });
@@ -147,10 +149,11 @@ describe('executeRun', () => {
 
   it('falls back to lease expiry when the database is still down', async () => {
     const { run, deps } = await chat();
+    const claimed = (await runs.claimNext(db, deps.workerId))!;
     const error = new Error('Connection terminated unexpectedly');
     vi.spyOn(db, 'transaction').mockRejectedValueOnce(error);
     const release = vi.spyOn(runs, 'abandonRun').mockRejectedValueOnce(error);
-    expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
+    expect(await executeClaimed(deps, claimed)).toEqual({ kind: 'abandoned', cause: 'infra' });
     expect(release).toHaveBeenCalledWith(db, run.id, 1);
     const abandoned = await getRunGlobal(db, run.id);
     expect(abandoned?.status).toBe('running');
@@ -164,8 +167,9 @@ describe('executeRun', () => {
 
   it('finishes a non-transient journal error as internal', async () => {
     const { run, deps } = await chat();
+    const claimed = (await runs.claimNext(db, deps.workerId))!;
     vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('bad journal entry'));
-    expect(await executeRun(deps, run.id)).toEqual({
+    expect(await executeClaimed(deps, claimed)).toEqual({
       kind: 'completed',
       status: 'error',
       recorded: true,
@@ -178,7 +182,7 @@ describe('executeRun', () => {
     for (let i = 0; i < lostAttempts; i++) {
       await claimRun(db, run.id, 'lost', 0);
     }
-    await executeRun(deps, run.id);
+    await runNext(deps, run.id);
     const result = await getRunGlobal(db, run.id);
     if (lostAttempts === 5) {
       expect(result).toMatchObject({ status: 'succeeded', lostAttempts: 0 });

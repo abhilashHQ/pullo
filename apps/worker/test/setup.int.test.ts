@@ -15,7 +15,8 @@ import { reset, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider, type ContentBlock } from '@pullo/llm';
 import type { LiveMessage } from '@pullo/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { executeRun, REPO_ROOT } from '../src/execute.ts';
+import { REPO_ROOT } from '../src/execute.ts';
+import { runNext } from './run-next.ts';
 import { dockerDepsImages, installCache as createCache, repoId } from '../src/install-cache.ts';
 import { imageId } from '@pullo/sandbox';
 import type { WorkerDeps } from '../src/types.ts';
@@ -60,7 +61,7 @@ function run(
     { repoUrl, task: 'check', testCommand: 'node --test' },
     DEFAULT_TENANT_ID,
   ).then(async (r) => {
-    await executeRun(
+    await runNext(
       {
         db,
         workerId: 'setup-test',
@@ -253,7 +254,7 @@ describe('setup phase', () => {
       "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.description='edited';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')\"";
     const turn = async (runId: string, script: { content: ContentBlock[] }[]) => {
       const lines: string[] = [];
-      await executeRun(
+      await runNext(
         {
           db,
           workerId: 'setup-test',
@@ -307,7 +308,7 @@ describe('setup phase', () => {
       "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.description='edited';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')\"";
     const turn = async (runId: string, script: { content: ContentBlock[] }[]) => {
       const lines: string[] = [];
-      await executeRun(
+      await runNext(
         {
           db,
           workerId: 'setup-test',

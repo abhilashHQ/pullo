@@ -9,8 +9,9 @@ pnpm --filter @pullo/worker dev
 
 ## What happens to a run
 
-1. **Claim.** `claimRun` sets the run `running` and returns the next `attempt` (the fencing
-   token). A cancelled or finished run is skipped.
+1. **Claim.** A free slot calls the scheduler's `claimNext`, the only way a worker claims, so
+   tenant quotas and fair-queueing charges always apply. It sets the run `running` and returns the
+   next `attempt` (the fencing token). Cancelled and finished runs are never eligible.
 2. **Clone on the host** with `git clone --depth 1` (the host has network, the sandbox doesn't).
    Only `https://` URLs are accepted, plus `file://` when `ALLOW_FILE_REPOS=true` for local
    development, since on a worker it means "read any path on this machine". Git's `ext::`
@@ -269,7 +270,7 @@ run 1b1e4ee1    ✓ view_file 164ms
 run 1b1e4ee1 succeeded in 14.9s
 ```
 
-The retry policy (`withRetry`) is applied inside `executeRun` rather than by the caller, so each
+The retry policy (`withRetry`) is applied inside `executeClaimed` rather than by the caller, so each
 retry is logged against its run. A result that was refused because the run was cancelled or
 taken over is logged as such, never as `error`. Logging goes through `deps.log`, which tests
 capture and a structured logger can replace later.

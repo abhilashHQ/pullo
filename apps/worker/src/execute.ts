@@ -12,9 +12,7 @@ import {
   abandonRun,
   appendJournal,
   appendRunEvents,
-  claimRun,
   completeRun,
-  getRunGlobal,
   getSession,
   MAX_LOST_ATTEMPTS,
   recordProgress,
@@ -80,14 +78,6 @@ export const DIFF_COMMAND = [
   'git diff --cached --binary --no-color',
   'git reset -q',
 ].join(' && ');
-
-export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOutcome> {
-  const run = await getRunGlobal(deps.db, runId);
-  if (!run) return { kind: 'skipped' };
-  const claim = await claimRun(deps.db, runId, deps.workerId, deps.leaseMs);
-  if (!claim) return { kind: 'skipped' };
-  return executeClaimed(deps, { run, ...claim });
-}
 
 export type ClaimedRun = { run: Run; attempt: number; lostAttempts: number };
 

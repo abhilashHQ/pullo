@@ -69,8 +69,8 @@ worker, and a slot stops trying after an empty claim.
   queue, but with quotas it means two runs could hold leases at once.
 - **Takeover semantics don't change:** attempt + 1, `lost_attempts` + 1 only on a takeover, and
   `started_at` kept.
-- `claimNext` returns the row as it was before the claim plus the new attempt, and `executeRun`
-  takes that instead of claiming again.
+- `claimNext` returns the row as it was before the claim plus the new attempt, and
+  `executeClaimed` takes that instead of claiming again. The worker has no other claim path.
 - **Drain and spot** move from `worker.pause(true)` to a `pause()` / `busy` interface on the loop.
   A slot reserves `busy` before it awaits a claim, so drain never reads 0 while a claim is in
   flight, and an evacuation abandons a claim that lands after the abort.
