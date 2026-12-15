@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { tenantById, type Db } from '@pullo/db';
+import {
+  budgetsRemaining,
+  RESERVATION_TTL_MS,
+  reserveBudget,
+  settleCall,
+  sweepReservations,
+  tenantById,
+  type Db,
+} from '@pullo/db';
+import { LLMError } from '@pullo/llm';
 
 /** One model call as the ledger records it (`llm_calls`, ADR 0019). */
 export type LedgerRow = {
@@ -27,10 +36,7 @@ export type TenantInfo = { weight: number; budgetMicroUsd: number | null };
 
 export type Reservation = { ok: true; reservationId: string } | { ok: false };
 
-/**
- * Budgets and the usage ledger. The Postgres implementation (atomic reservations, settle in one
- * transaction, the sweep) belongs to plan step 4; this service only talks to the port.
- */
+/** Budgets and the usage ledger (ADR 0019). */
 export interface Ledger {
   /** Holds the estimated cost against today's budget, or refuses when it would not fit. */
   reserve(tenantId: string, estMicroUsd: number): Promise<Reservation>;
@@ -42,15 +48,36 @@ export interface Ledger {
 const UNKNOWN_TENANT: TenantInfo = { weight: 1, budgetMicroUsd: null };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Weights from the tenants table; no budgets or rows until the ledger migration lands. */
-export function tenantsLedger(db: Db): Ledger {
-  return {
-    reserve: () => Promise.resolve({ ok: true, reservationId: randomUUID() }),
-    settle: () => Promise.resolve(),
+/**
+ * The Postgres ledger: weights and budgets from `tenants`, atomic reservations against
+ * `tenant_usage`, one `llm_calls` row per settled call. A tenant the table doesn't know is refused,
+ * since its spend would have nowhere to go.
+ */
+export function postgresLedger(db: Db, { ttlMs = RESERVATION_TTL_MS } = {}) {
+  const ledger: Ledger = {
+    async reserve(tenantId, estMicroUsd) {
+      const id = await reserveBudget(db, tenantId, estMicroUsd, { ttlMs });
+      return id ? { ok: true, reservationId: id } : { ok: false };
+    },
+    async settle(reservationId, call) {
+      await settleCall(db, reservationId, call);
+    },
     async tenant(tenantId) {
       const row = UUID.test(tenantId) ? await tenantById(db, tenantId) : undefined;
-      return row ? { weight: row.weight, budgetMicroUsd: null } : UNKNOWN_TENANT;
+      if (!row) {
+        throw new LLMError({
+          kind: 'bad_request',
+          provider: 'gateway',
+          message: `unknown tenant ${tenantId}`,
+        });
+      }
+      return { weight: row.weight, budgetMicroUsd: row.dailyBudgetMicroUsd };
     },
+  };
+  return {
+    ledger,
+    sweep: () => sweepReservations(db),
+    budgetsRemaining: () => budgetsRemaining(db),
   };
 }
 

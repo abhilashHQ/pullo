@@ -11,9 +11,11 @@ const envSchema = z.object({
   GATEWAY_REPLICA: z.string().min(1).default(hostname()),
   /** JSON object of "provider/model" to its ordered same-class fallbacks. */
   FAILOVER_CHAINS: z.string().min(1).default('{}'),
-  /** Tenant weights come from Postgres; without it every tenant weighs 1 and has no budget. */
+  /** Weights, budgets and the usage ledger; without it every tenant weighs 1 and has no budget. */
   DATABASE_URL: z.string().min(1).optional(),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
+  /** How often this replica releases reservations whose calls crashed. */
+  LEDGER_SWEEP_MS: z.coerce.number().int().positive().default(30_000),
 });
 
 export type Env = z.infer<typeof envSchema>;

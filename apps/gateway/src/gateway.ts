@@ -2,6 +2,7 @@ import {
   Aimd,
   Breaker,
   estimateInputTokens,
+  isPriced,
   LaneQueue,
   laneFor,
   MAX_TRIES_PER_LANE,
@@ -9,6 +10,7 @@ import {
   OutputEwma,
   priceCall,
   systemClock,
+  UnpricedModelError,
   type Chains,
   type Clock,
   type LaneConfig,
@@ -147,6 +149,14 @@ export class Gateway {
     this.#clock = deps.clock ?? systemClock;
     this.#backoff = deps.backoffMs ?? defaultBackoff;
     this.#log = deps.log ?? (() => {});
+    // every model a call can be served by must be priced, or its spend would be recorded as $0
+    const named = [
+      ...Object.entries(deps.chains).flatMap(([k, v]) => [k, ...v]),
+      ...deps.lanes.flatMap((l) => (l.models ?? []).map((m) => keyOf(l.provider, m))),
+    ];
+    for (const key of named) {
+      if (!isPriced(deps.prices, key)) throw new UnpricedModelError(key, deps.prices.version);
+    }
     this.lanes = deps.lanes.map((config) => ({
       config,
       queue: new LaneQueue<Call>({ clock: this.#clock }),
@@ -207,6 +217,16 @@ export class Gateway {
     } catch (err) {
       this.#fail(call, asLLMError(err, 'gateway'));
       return;
+    }
+    if (!isPriced(this.#deps.prices, call.requested)) {
+      return this.#fail(
+        call,
+        new LLMError({
+          kind: 'bad_request',
+          provider: 'gateway',
+          message: new UnpricedModelError(call.requested, this.#deps.prices.version).message,
+        }),
+      );
     }
     call.weight = info.weight;
     call.budgeted = info.budgetMicroUsd !== null;
@@ -422,7 +442,7 @@ export class Gateway {
       cacheWriteTokens: 0,
     });
     try {
-      const held = await this.#deps.ledger.reserve(call.req.tenantId, estimate?.microUsd ?? 0);
+      const held = await this.#deps.ledger.reserve(call.req.tenantId, estimate.microUsd);
       if (held.ok) {
         call.reservationId = held.reservationId;
         return undefined;
@@ -521,9 +541,16 @@ export class Gateway {
     if (call.charge) {
       call.charge.lane.queue.settle(call.req.tenantId, call.weight, spent - call.charge.tokens);
     }
-    const priced = usage ? priceCall(this.#deps.prices, call.model, usage) : undefined;
-    const cost = priced?.microUsd ?? 0;
+    // admission and the constructor guarantee call.model is priced
+    const cost = usage ? priceCall(this.#deps.prices, call.model, usage).microUsd : 0;
     if (cost > 0) meters().gatewayCost.add(cost, { tenant: call.req.tenantId });
+    if (usage) {
+      const tokens = meters().gatewayTokens;
+      const tenant = call.req.tenantId;
+      tokens.add(usage.inputTokens + usage.cacheWriteTokens, { tenant, direction: 'in' });
+      tokens.add(usage.outputTokens, { tenant, direction: 'out' });
+      tokens.add(usage.cacheReadTokens, { tenant, direction: 'cached' });
+    }
     const row: LedgerRow = {
       tenantId: call.req.tenantId,
       ...(call.req.runId ? { runId: call.req.runId } : {}),

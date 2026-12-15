@@ -70,6 +70,11 @@ function create() {
       'Priced model spend by tenant, in micro-USD',
       '{micro_usd}',
     ),
+    gatewayTokens: count(
+      'pullo.gateway.tokens',
+      'Settled tokens by tenant and direction: in, out, cached',
+      '{token}',
+    ),
   };
 }
 

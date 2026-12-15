@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { parseLanes, type PriceTable } from '@pullo/gateway-core';
+import { parseLanes, UnpricedModelError, type PriceTable } from '@pullo/gateway-core';
 import {
   createGatewayProvider,
   LLMError,
@@ -12,6 +12,7 @@ import {
   type RetryInfo,
   type TextEvent,
 } from '@pullo/llm';
+import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Gateway, type Upstreams } from '../src/gateway.ts';
 import { handler } from '../src/http.ts';
@@ -248,6 +249,62 @@ describe('gateway dispatch', () => {
     expect(spent('t1')).toBe(200);
     expect(reserved('t1')).toBe(0);
     expect(rows[0]).toMatchObject({ costMicroUsd: 200, priceVersion: 'test', tries: 1 });
+  });
+
+  it('counts settled tokens per tenant by direction', async () => {
+    const otel = memoryTelemetry();
+    try {
+      const { gateway } = setup({
+        oa: () =>
+          Promise.resolve({
+            ...ok(),
+            usage: { inputTokens: 70, outputTokens: 30, cacheReadTokens: 400, cacheWriteTokens: 5 },
+          }),
+        gm: () => Promise.resolve(ok()),
+      });
+      await run(gateway).done;
+      const points = await otel.points('pullo.gateway.tokens');
+      const by = Object.fromEntries(
+        points.map((p) => [
+          `${String(p.attributes.tenant)}/${String(p.attributes.direction)}`,
+          p.value,
+        ]),
+      );
+      expect(by).toEqual({ 't1/in': 75, 't1/out': 30, 't1/cached': 400 });
+    } finally {
+      await otel.shutdown();
+    }
+  });
+
+  it('refuses an unpriced model at admission without calling the upstream', async () => {
+    const { gateway, tries, rows } = setup({
+      oa: () => Promise.resolve(ok()),
+      gm: () => Promise.resolve(ok()),
+    });
+    const { events, done } = run(gateway, call({ provider: 'gemini', model: 'free?' }));
+    await done;
+    expect(events.at(-1)).toMatchObject({ type: 'error', kind: 'bad_request', retryable: false });
+    expect(tries).toEqual({});
+    expect(rows).toMatchObject([{ status: 'error', costMicroUsd: 0 }]);
+  });
+
+  it('will not start with an unpriced model in a chain or a lane', () => {
+    const base = {
+      lanes: parseLanes(LANES, 1),
+      prices,
+      upstreams: upstreams({}).fn,
+      ledger: memoryLedger().ledger,
+      tenant: () => Promise.resolve({ weight: 1, budgetMicroUsd: null }),
+      replica: 'r1',
+    };
+    expect(() => new Gateway({ ...base, chains: { 'openai/m': ['openai/nope'] } })).toThrow(
+      UnpricedModelError,
+    );
+    const lanes = parseLanes(
+      JSON.stringify([{ provider: 'openai', keyEnv: 'K', ceiling: 1, models: ['m', 'x'] }]),
+      1,
+    );
+    expect(() => new Gateway({ ...base, lanes, chains: {} })).toThrow(/openai\/x has no price/);
   });
 
   it('pauses the lane for a Retry-After', async () => {

@@ -7,7 +7,7 @@ import { gauge, startTelemetry } from '@pullo/telemetry';
 import { loadEnv } from './env.ts';
 import { Gateway } from './gateway.ts';
 import { handler } from './http.ts';
-import { cachedTenants, memoryLedger, tenantsLedger } from './ledger.ts';
+import { cachedTenants, memoryLedger, postgresLedger } from './ledger.ts';
 import { providerUpstreams } from './upstreams.ts';
 
 const telemetry = startTelemetry('pullo-gateway');
@@ -19,8 +19,21 @@ const prices = parsePriceTable(
 );
 const db = env.DATABASE_URL ? createDb(env.DATABASE_URL) : undefined;
 if (!db) console.warn('DATABASE_URL is not set: every tenant weighs 1 and has no budget');
-const ledger = db ? tenantsLedger(db.db) : memoryLedger().ledger;
+const pgLedger = db ? postgresLedger(db.db) : undefined;
+const ledger = pgLedger?.ledger ?? memoryLedger().ledger;
 const log = (line: string) => console.log(line);
+
+// releases the reservations of calls whose replica died before settling them
+const sweeper = pgLedger
+  ? setInterval(() => {
+      pgLedger.sweep().then(
+        (n) => n > 0 && log(`released ${n} expired reservations`),
+        (err: unknown) =>
+          log(`reservation sweep failed: ${err instanceof Error ? err.message : String(err)}`),
+      );
+    }, env.LEDGER_SWEEP_MS)
+  : undefined;
+sweeper?.unref();
 
 const gateway = new Gateway({
   lanes,
@@ -39,6 +52,14 @@ gauge('pullo.gateway.lane_limit', 'AIMD concurrency limit per lane', (observe) =
 gauge('pullo.gateway.inflight', 'Upstream calls in flight per lane', (observe) => {
   for (const l of gateway.lanes) observe(l.inflight, { lane: l.config.name });
 });
+gauge(
+  'pullo.gateway.budget_remaining_micro_usd',
+  "Budgeted tenants' spend left today",
+  async (observe) => {
+    for (const b of (await pgLedger?.budgetsRemaining()) ?? [])
+      observe(b.remainingMicroUsd, { tenant: b.tenantId });
+  },
+);
 
 const server = createServer(handler(gateway, env.GATEWAY_TOKEN));
 // a call can wait in its lane and stream for minutes
@@ -54,6 +75,7 @@ async function shutdown(signal: string) {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await gateway.idle();
   gateway.close();
+  clearInterval(sweeper);
   await telemetry.shutdown().catch(() => {});
   await db?.pool.end();
   process.exit(0);
