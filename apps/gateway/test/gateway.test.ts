@@ -329,6 +329,38 @@ describe('gateway over http', () => {
     expect(err).toMatchObject({ kind: 'budget_exhausted', retryable: false });
   });
 
+  it('reports lane state behind the token', async () => {
+    const { gateway } = setup({ oa: () => Promise.resolve(ok()), gm: () => Promise.resolve(ok()) });
+    const url = await listen(gateway);
+    expect((await fetch(`${url}/v1/lanes`)).status).toBe(401);
+    const res = await fetch(`${url}/v1/lanes`, {
+      headers: { authorization: 'Bearer a-token-of-sixteen' },
+    });
+    expect(await res.json()).toEqual({
+      lanes: [
+        {
+          name: 'oa',
+          limit: 1,
+          inflight: 0,
+          paused: false,
+          pausedForMs: 0,
+          breaker: 'closed',
+          queued: 0,
+        },
+        {
+          name: 'gm',
+          limit: 4,
+          inflight: 0,
+          paused: false,
+          pausedForMs: 0,
+          breaker: 'closed',
+          queued: 0,
+        },
+      ],
+    });
+    expect((await fetch(`${url}/healthz`)).status).toBe(200);
+  });
+
   it('rejects a wrong token', async () => {
     const { gateway } = setup({ oa: () => Promise.resolve(ok()), gm: () => Promise.resolve(ok()) });
     const url = await listen(gateway);

@@ -29,7 +29,7 @@ const gateway = new Gateway({
   upstreams: providerUpstreams(lanes, process.env, env.LLM_TIMEOUT_MS),
   ledger,
   tenant: cachedTenants(ledger),
-  replica: env.GATEWAY_REPLICA_ID,
+  replica: env.GATEWAY_REPLICA,
   log,
 });
 
@@ -46,7 +46,7 @@ server.requestTimeout = 0;
 server.headersTimeout = 30_000;
 server.listen(env.PORT, () => {
   const summary = lanes.map((l) => `${l.name}(${l.provider}, ${l.ceiling})`).join(', ');
-  log(`pullo gateway ${env.GATEWAY_REPLICA_ID} on :${env.PORT}, lanes ${summary}`);
+  log(`pullo gateway ${env.GATEWAY_REPLICA} on :${env.PORT}, lanes ${summary}`);
 });
 
 async function shutdown(signal: string) {

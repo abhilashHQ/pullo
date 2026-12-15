@@ -3,11 +3,12 @@ import { z } from 'zod';
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3002),
-  GATEWAY_TOKEN: z.string().min(16),
+  GATEWAY_TOKEN: z.string().min(8),
   /** JSON array of lanes: provider, keyEnv, baseURL, ceiling, models (gateway-core parseLanes). */
   GATEWAY_LANES: z.string().min(1),
   GATEWAY_REPLICAS: z.coerce.number().int().positive().default(1),
-  GATEWAY_REPLICA_ID: z.string().min(1).default(hostname()),
+  /** Names this replica in ledger rows and logs. */
+  GATEWAY_REPLICA: z.string().min(1).default(hostname()),
   /** JSON object of "provider/model" to its ordered same-class fallbacks. */
   FAILOVER_CHAINS: z.string().min(1).default('{}'),
   /** Tenant weights come from Postgres; without it every tenant weighs 1 and has no budget. */

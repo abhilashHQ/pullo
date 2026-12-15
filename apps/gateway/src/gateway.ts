@@ -566,6 +566,20 @@ export class Gateway {
     void p.finally(() => this.#pending.delete(p));
   }
 
+  /** Each lane's live dispatch state, for the bench and operators. */
+  laneStates() {
+    const now = this.#clock();
+    return this.lanes.map((l) => ({
+      name: l.config.name,
+      limit: l.aimd.limit,
+      inflight: l.inflight,
+      paused: l.aimd.pausedUntil > now,
+      pausedForMs: Math.max(0, l.aimd.pausedUntil - now),
+      breaker: l.breaker.state,
+      queued: l.queue.size(),
+    }));
+  }
+
   /** For shutdown and tests: waits for settlements already started. */
   async idle() {
     while (this.#pending.size > 0) await Promise.allSettled([...this.#pending]);

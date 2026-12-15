@@ -69,7 +69,10 @@ const traceHeaders = (req: IncomingMessage) => {
   return out;
 };
 
-/** `POST /v1/complete` streams NDJSON gateway events; `GET /healthz` reports the lanes. */
+/**
+ * `POST /v1/complete` streams NDJSON gateway events, `GET /v1/lanes` reads each lane's live state
+ * (both behind the token), `GET /healthz` is open.
+ */
 export function handler(gateway: Gateway, token: string): RequestListener {
   return (req, res) => {
     void route(gateway, token, req, res).catch((err: unknown) => {
@@ -82,24 +85,17 @@ export function handler(gateway: Gateway, token: string): RequestListener {
 
 async function route(gateway: Gateway, token: string, req: IncomingMessage, res: ServerResponse) {
   const path = new URL(req.url ?? '/', 'http://gateway').pathname;
-  if (req.method === 'GET' && path === '/healthz') {
-    json(res, 200, {
-      ok: true,
-      lanes: gateway.lanes.map((l) => ({
-        name: l.config.name,
-        limit: l.aimd.limit,
-        inflight: l.inflight,
-        queued: l.queue.size(),
-        breaker: l.breaker.state,
-      })),
-    });
-    return;
-  }
-  if (path !== '/v1/complete') return json(res, 404, { error: 'not_found' });
-  if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+  if (req.method === 'GET' && path === '/healthz') return json(res, 200, { ok: true });
+  if (path !== '/v1/complete' && path !== '/v1/lanes')
+    return json(res, 404, { error: 'not_found' });
   if (!authorized(req.headers.authorization, token)) {
     return json(res, 401, { error: 'unauthorized' });
   }
+  if (path === '/v1/lanes') {
+    if (req.method !== 'GET') return json(res, 405, { error: 'method_not_allowed' });
+    return json(res, 200, { lanes: gateway.laneStates() });
+  }
+  if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
 
   let body: GatewayRequest;
   try {
