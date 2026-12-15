@@ -143,3 +143,124 @@ it.each(['fifo', 'sfq'] as const)(
     expect(rows[0]!.n).toBe(1);
   },
 );
+
+async function lockWaiters(n: number) {
+  for (;;) {
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from pg_stat_activity
+       where datname = current_database() and wait_event_type = 'Lock'`,
+    );
+    if (rows[0]!.n >= n) return;
+    await sleep(20);
+  }
+}
+
+const liveLeases = async () =>
+  (
+    await pool.query<{ n: number }>(
+      `select count(*)::int as n from runs where status = 'running' and lease_expires_at > now()`,
+    )
+  ).rows[0]!.n;
+
+// Postgres evaluates an UPDATE's WHERE before it waits for the row, and a lock-only conflict
+// doesn't make it look again. Another transaction's share lock holds the heartbeat past expiry.
+it('refuses a heartbeat that checked its lease before expiry but got the row after', async () => {
+  await pool.query(`update tenants set max_running = 1 where id = $1`, [b]);
+  await createRun(db, input, b);
+  const first = (await claimNext(db, 'w1', { policy: 'sfq', leaseMs: 1000 }))!;
+  const second = await createRun(db, input, b);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select id from runs where id = $1 for share', [first.run.id]);
+    const beat = heartbeat(db, first.run.id, first.attempt, 30_000);
+    await lockWaiters(1);
+    await sleep(1200);
+    expect((await claimNext(db, 'w2', { policy: 'sfq' }))?.run.id).toBe(second.id);
+    await holder.query('rollback');
+    expect(await beat).toBe(false);
+  } finally {
+    holder.release();
+  }
+  expect(await liveLeases()).toBe(1);
+});
+
+it.each(['fifo', 'sfq'] as const)(
+  'passes over a capped tenant whose running row is locked instead of stalling every claim (%s)',
+  async (policy) => {
+    await pool.query(`update tenants set max_running = 2 where id = $1`, [DEFAULT_TENANT_ID]);
+    await createRun(db, input, DEFAULT_TENANT_ID);
+    const running = (await claimNext(db, 'w1', { policy }))!;
+    await createRun(db, input, DEFAULT_TENANT_ID);
+    const other = await createRun(db, input, b);
+    await pool.query(`update tenant_sched set vtime = 100 where tenant_id = $1`, [b]);
+    const holder = await pool.connect();
+    try {
+      await holder.query('begin');
+      await holder.query('select id from runs where id = $1 for update', [running.run.id]);
+      const claim = claimNext(db, 'w2', { policy });
+      const result = await Promise.race([claim, sleep(3000).then(() => 'stalled' as const)]);
+      await holder.query('rollback');
+      expect(result).toMatchObject({ run: { id: other.id } });
+      await claim;
+    } finally {
+      holder.release();
+    }
+  },
+);
+
+it('does not count a capped tenant as eligible while its renewal is in flight', async () => {
+  await pool.query(`update tenants set max_running = 1 where id = $1`, [b]);
+  await createRun(db, input, b);
+  const first = (await claimNext(db, 'w1', { policy: 'sfq', leaseMs: 1000 }))!;
+  await createRun(db, input, b);
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  expect((await claimNext(db, 'w2', { policy: 'sfq' }))?.run.tenantId).toBe(DEFAULT_TENANT_ID);
+  const flag = async () =>
+    (
+      await pool.query<{ eligible: boolean }>(
+        `select eligible from tenant_sched where tenant_id = $1`,
+        [b],
+      )
+    ).rows[0]!.eligible;
+  expect(await flag()).toBe(false);
+  await pool.query(`update tenant_sched set vtime = 100 where tenant_id = $1`, [b]);
+  const next = await createRun(db, input, DEFAULT_TENANT_ID);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let renewed!: () => void;
+  const holding = new Promise<void>((resolve) => (renewed = resolve));
+  const renewal = db.transaction(async (tx) => {
+    expect(await heartbeat(tx, first.run.id, first.attempt, 30_000)).toBe(true);
+    renewed();
+    await gate;
+  });
+  await holding;
+  await sleep(1200);
+  try {
+    expect((await claimNext(db, 'w3', { policy: 'sfq' }))?.run.id).toBe(next.id);
+  } finally {
+    release();
+    await renewal;
+  }
+  expect(await flag()).toBe(false);
+});
+
+it('starts the lease after waiting on a settlement that holds a scheduler row', async () => {
+  await createRun(db, input, DEFAULT_TENANT_ID);
+  const holder = await pool.connect();
+  try {
+    await holder.query('begin');
+    await holder.query('select 1 from tenant_sched where tenant_id = $1 for update', [
+      DEFAULT_TENANT_ID,
+    ]);
+    const claim = claimNext(db, 'w', { policy: 'sfq', leaseMs: 1000 });
+    await lockWaiters(1);
+    await sleep(1500);
+    await holder.query('commit');
+    const { run, attempt } = (await claim)!;
+    expect(await heartbeat(db, run.id, attempt, 1000)).toBe(true);
+  } finally {
+    holder.release();
+  }
+});
