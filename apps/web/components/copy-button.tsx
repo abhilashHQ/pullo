@@ -14,7 +14,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
           setTimeout(() => setCopied(false), 1500);
         });
       }}
-      className="flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted transition hover:bg-surface-3 hover:text-fg"
+      className="flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted transition hover:bg-hover hover:text-fg"
       aria-label={label}
     >
       {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}

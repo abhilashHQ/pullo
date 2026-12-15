@@ -3,7 +3,6 @@
 import { ClipboardList } from 'lucide-react';
 import { createContext, useContext, useOptimistic, type ReactNode } from 'react';
 import type { RunMode } from '@/lib/types';
-import { LogoMark } from './logo';
 import { WorkLog } from './work-log';
 
 type Pending = { message: string; mode: RunMode };
@@ -24,23 +23,18 @@ export function PendingTurn() {
   const { pending } = useContext(PendingContext);
   if (!pending) return null;
   return (
-    <li className="grid grid-cols-1 gap-6">
+    <li className="message-in grid grid-cols-1 gap-5">
       <div className="ml-auto grid max-w-[85%] justify-items-end gap-1">
         {pending.mode === 'plan' && (
           <span className="flex items-center gap-1 text-[11px] text-faint">
             <ClipboardList className="size-3" /> Plan · read-only
           </span>
         )}
-        <div className="rounded-2xl rounded-br-md border border-line bg-surface-2 px-4 py-2.5 text-[15px] leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
+        <div className="rounded-2xl border border-line/50 bg-surface-2 px-4 py-2 text-[15px] leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
           {pending.message}
         </div>
       </div>
-      <div className="flex gap-3.5">
-        <LogoMark className="mt-0.5 size-6 shrink-0" sprite="work" />
-        <div className="grid min-w-0 flex-1 grid-cols-1 gap-3">
-          <WorkLog events={[]} active startedAt={null} finishedAt={null} reply={null} />
-        </div>
-      </div>
+      <WorkLog events={[]} active startedAt={null} finishedAt={null} reply={null} />
     </li>
   );
 }

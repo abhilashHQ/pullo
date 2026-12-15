@@ -1,30 +1,24 @@
 'use client';
 
-import { setTheme, useTheme, type Theme } from '@/lib/theme';
+import { Moon, Sun } from 'lucide-react';
+import { setTheme, useTheme } from '@/lib/theme';
+import { tool } from '@/lib/ui';
 
 export function ThemeToggle({ className = '' }: { className?: string }) {
   const theme = useTheme();
+  const next = theme === 'dark' ? 'light' : 'dark';
   return (
-    <div
-      role="radiogroup"
-      aria-label="theme"
-      className={`flex rounded-full border border-line bg-surface-2 p-[3px] font-mono text-xs ${className}`}
+    <button
+      type="button"
+      onClick={() => setTheme(next)}
+      className={`${tool} ${className}`}
+      aria-label={`Switch to ${next} mode`}
+      title={`Switch to ${next} mode`}
     >
-      {(['light', 'dark'] as Theme[]).map((t) => (
-        <button
-          key={t}
-          role="radio"
-          aria-checked={theme === t}
-          onClick={() => setTheme(t)}
-          className={`rounded-full px-2.5 py-1 transition ${
-            theme === t
-              ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.12)]'
-              : 'text-muted hover:text-fg'
-          }`}
-        >
-          {t}
-        </button>
-      ))}
-    </div>
+      <span className="transition-transform duration-300 ease-out hover:rotate-12">
+        <Sun className="only-light size-4" />
+        <Moon className="only-dark size-4" />
+      </span>
+    </button>
   );
 }

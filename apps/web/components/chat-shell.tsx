@@ -1,9 +1,11 @@
 'use client';
 
-import { FileDiff, GitBranch, PanelRightClose } from 'lucide-react';
+import { FileDiff, GitBranch, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RunStatus } from '@/lib/types';
-import { STATUS, StatusChick } from './status-chick';
+import { tool } from '@/lib/ui';
+import { MascotHead, poseFor } from './mascot';
+import { STATUS } from './status';
 
 export function ChatShell({
   title,
@@ -42,21 +44,21 @@ export function ChatShell({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-2 border-b border-line bg-bg px-4 py-3 sm:gap-3 sm:px-5">
-          <StatusChick status={status} edge="border-bg" />
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[15px] font-semibold tracking-tight">{title}</h1>
-            <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
+        <header className="flex h-12 shrink-0 items-center gap-2.5 px-3 sm:px-4">
+          <MascotHead pose={poseFor(status)} size={28} title={STATUS[status ?? 'none'].label} />
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <h1 className="min-w-0 truncate text-sm font-medium">{title}</h1>
+            <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted sm:flex">
               <span className="shrink-0">{STATUS[status ?? 'none'].label.toLowerCase()}</span>
               <span className="shrink-0 text-faint">·</span>
-              <span className="truncate font-mono">{repo ?? 'no repo'}</span>
+              <span className="truncate font-mono text-[11.5px]">{repo ?? 'no repo'}</span>
               {repo && branch && (
-                <span className="hidden shrink-0 items-center gap-1 rounded-full border border-line px-2 py-0.5 font-mono text-[11px] sm:flex">
+                <span className="flex shrink-0 items-center gap-1 font-mono text-[11.5px] text-faint">
                   <GitBranch className="size-3" />
                   {branch}
                 </span>
               )}
-            </div>
+            </span>
           </div>
           {publish}
           {changes && (
@@ -64,7 +66,8 @@ export function ChatShell({
               type="button"
               onClick={() => setOpen((o) => !o)}
               aria-label="Changes"
-              className={`flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1.5 text-[13px] font-medium transition sm:px-3 ${open ? 'border-line-strong bg-surface-2' : 'border-line hover:border-line-strong hover:bg-surface-2'}`}
+              aria-expanded={open}
+              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] font-medium transition-colors hover:bg-hover ${open ? 'bg-active' : 'bg-bg'}`}
             >
               <FileDiff className="size-4 text-muted" />
               <span className="hidden sm:inline">Changes</span>
@@ -91,26 +94,27 @@ export function ChatShell({
         </div>
       </div>
       {open && changes && (
-        <aside className="fixed inset-0 z-40 flex flex-col bg-bg md:static md:inset-auto md:z-auto md:w-[min(36rem,50vw)] md:shrink-0 md:border-l md:border-line">
-          <div className="flex items-center justify-between border-b border-line px-5 py-3">
-            <div>
-              <h2 className="text-sm font-medium">Changes</h2>
-              <p className="text-xs text-muted">
-                {stats.files === 0
-                  ? 'Nothing changed yet'
-                  : `${stats.files} file${stats.files === 1 ? '' : 's'} changed in this chat`}
-              </p>
-            </div>
+        <aside
+          aria-label="Changes"
+          className="fixed inset-0 z-40 flex flex-col bg-chrome p-1.5 md:static md:inset-auto md:z-auto md:my-2 md:mr-2 md:w-[min(36rem,50vw)] md:shrink-0 md:rounded-2xl"
+        >
+          <div className="flex h-11 shrink-0 items-center gap-3 px-2.5">
+            <h2 className="text-sm font-medium">Changes</h2>
+            <p className="min-w-0 flex-1 truncate text-xs text-muted">
+              {stats.files === 0
+                ? 'nothing changed yet'
+                : `${stats.files} file${stats.files === 1 ? '' : 's'} changed in this chat`}
+            </p>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded-md p-1.5 text-muted transition hover:bg-surface-2 hover:text-fg"
+              className={tool}
               aria-label="Close changes"
             >
-              <PanelRightClose className="size-4" />
+              <X className="size-4" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">{changes}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-xl bg-bg p-3">{changes}</div>
         </aside>
       )}
     </div>

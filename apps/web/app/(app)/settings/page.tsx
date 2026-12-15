@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
+import { FolderGit2 } from 'lucide-react';
 import { SettingsForm } from '@/components/settings-form';
-import { Prop } from '@/components/pixel/pixel';
 import { getSettings, listRepos } from '@/lib/api';
+import { button } from '@/lib/ui';
 
 async function Model() {
   const res = await getSettings();
@@ -26,10 +27,10 @@ async function GitHub() {
         them from the new chat box.
       </p>
       {repos.length > 0 && (
-        <ul className="grid grid-cols-1 gap-1 rounded-2xl bg-surface-2 p-2">
+        <ul className="grid grid-cols-1 gap-px rounded-xl border border-line p-1">
           {repos.map((r) => (
-            <li key={r.fullName} className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5">
-              <Prop name="nest" size={16} />
+            <li key={r.fullName} className="flex h-8 items-center gap-2.5 rounded-lg px-2.5">
+              <FolderGit2 className="size-4 shrink-0 text-muted" />
               <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{r.fullName}</span>
               {r.private && <span className="text-[11px] text-faint">private</span>}
             </li>
@@ -40,7 +41,7 @@ async function GitHub() {
         href={installUrl}
         target="_blank"
         rel="noreferrer"
-        className="justify-self-start rounded-full border border-line-strong px-3.5 py-1.5 text-[13px] font-medium transition hover:bg-surface-2"
+        className={`${button('outline')} justify-self-start`}
       >
         Add or remove repos on GitHub
       </a>
@@ -50,20 +51,22 @@ async function GitHub() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="grid grid-cols-1 gap-4 rounded-3xl border border-line bg-surface p-6">
-      <h2 className="text-[15px] font-medium">{title}</h2>
+    <section className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface p-5">
+      <h2 className="text-sm font-medium">{title}</h2>
       {children}
     </section>
   );
 }
 
-const Loading = () => <div className="skeleton h-24 rounded-2xl" />;
+const Loading = () => <div className="skeleton h-24 rounded-xl" />;
 
 export default function SettingsPage() {
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto grid max-w-2xl grid-cols-1 gap-6 px-6 py-14">
-        <h1 className="text-3xl font-medium tracking-[-0.04em]">settings</h1>
+      <header className="flex h-12 items-center px-4">
+        <h1 className="text-sm font-medium">Settings</h1>
+      </header>
+      <div className="mx-auto grid max-w-2xl grid-cols-1 gap-4 px-4 pt-6 pb-14 md:px-8">
         <Section title="Model">
           <Suspense fallback={<Loading />}>
             <Model />

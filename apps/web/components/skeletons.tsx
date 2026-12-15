@@ -1,5 +1,3 @@
-import { LogoMark } from './logo';
-
 const Bar = ({ className }: { className: string }) => (
   <div className={`skeleton rounded-md ${className}`} />
 );
@@ -7,21 +5,19 @@ const Bar = ({ className }: { className: string }) => (
 export function ChatSkeleton() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" aria-busy aria-label="Loading chat">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3 sm:px-5">
-        <div className="grid min-w-0 flex-1 gap-1.5">
-          <Bar className="h-4 w-48 max-w-[60%]" />
-          <Bar className="h-3 w-32 max-w-[40%]" />
-        </div>
-        <Bar className="h-8 w-8 rounded-full sm:w-24" />
-        <Bar className="h-8 w-8 rounded-full sm:w-28" />
+      <header className="flex h-12 items-center gap-2.5 px-3 sm:px-4">
+        <Bar className="size-7 rounded-lg" />
+        <Bar className="h-4 w-48 max-w-[50%]" />
+        <span className="flex-1" />
+        <Bar className="h-8 w-8 rounded-lg sm:w-24" />
+        <Bar className="h-8 w-8 rounded-lg sm:w-28" />
       </header>
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6">
-        <div className="grid flex-1 content-start gap-10 pt-10">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 md:px-8">
+        <div className="grid flex-1 content-start gap-10 pt-8">
           <div className="ml-auto w-[min(26rem,80%)]">
-            <Bar className="h-12 rounded-2xl rounded-br-md" />
+            <Bar className="h-11 rounded-2xl" />
           </div>
-          <div className="flex gap-3.5">
-            <LogoMark className="mt-0.5 size-6 shrink-0" sprite="egg" />
+          <div className="flex">
             <div className="grid flex-1 gap-2.5">
               <Bar className="h-4 w-40" />
               <Bar className="h-3.5 w-full" />
@@ -31,7 +27,7 @@ export function ChatSkeleton() {
           </div>
         </div>
         <div className="pt-8 pb-5">
-          <Bar className="h-[92px] rounded-[22px]" />
+          <Bar className="h-[108px] rounded-[21px]" />
         </div>
       </div>
     </div>

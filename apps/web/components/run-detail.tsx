@@ -3,6 +3,7 @@ import { cancelRunAction } from '@/app/actions';
 import { getRun, runEventsFor } from '@/lib/api';
 import { duration, repoName, time, tokens } from '@/lib/format';
 import { ACTIVE } from '@/lib/types';
+import { button } from '@/lib/ui';
 import { AutoRefresh } from './auto-refresh';
 import { DiffView } from './diff-view';
 import { RunTimeline } from './run-timeline';
@@ -11,7 +12,7 @@ import { Timings } from './timings';
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-line bg-surface px-4 py-3">
+    <div className="rounded-xl border border-line bg-surface px-4 py-3">
       <p className="text-xs text-muted">{label}</p>
       <p className="mt-0.5 font-mono text-lg tabular-nums">{value}</p>
     </div>
@@ -49,9 +50,7 @@ export async function RunDetail({ params }: { params: Promise<{ id: string }> })
         </div>
         {active && (
           <form action={cancelRunAction.bind(null, run.id)}>
-            <button className="rounded-full border border-line-strong px-3 py-1.5 text-sm font-medium transition hover:bg-surface-2">
-              Cancel
-            </button>
+            <button className={button('outline')}>Cancel</button>
           </form>
         )}
       </div>

@@ -2,7 +2,7 @@ import type { RunStatus } from '@/lib/types';
 
 const STYLES: Record<RunStatus, string> = {
   queued: 'bg-surface-2 text-muted',
-  running: 'bg-accent-soft text-accent',
+  running: 'bg-info/10 text-info',
   waiting: 'bg-warn-soft text-warn',
   succeeded: 'bg-ok-soft text-ok',
   failed: 'bg-warn-soft text-warn',

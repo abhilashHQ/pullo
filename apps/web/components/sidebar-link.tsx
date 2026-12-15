@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { RunStatus } from '@/lib/types';
-import { StatusChick } from './status-chick';
+import { StatusDot } from './status';
 
 export function SidebarLink({
   href,
@@ -22,30 +22,16 @@ export function SidebarLink({
   return (
     <Link
       href={href}
-      title={title}
+      title={repo ? `${title} · ${repo}` : title}
       aria-current={active ? 'page' : undefined}
-      className={`group relative flex min-w-0 items-center gap-2.5 rounded-[14px] px-2 py-2 transition ${
-        active ? 'bg-surface-2' : 'hover:bg-surface-2/60'
+      className={`group flex h-8 min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors ${
+        active ? 'bg-active font-medium text-fg' : 'text-fg/75 hover:bg-hover hover:text-fg'
       }`}
     >
-      <StatusChick status={status} active={active} />
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            className={`min-w-0 flex-1 truncate text-[13px] leading-5 ${active ? 'font-medium text-fg' : 'text-fg/85 group-hover:text-fg'}`}
-          >
-            {title}
-          </span>
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-faint">
-          {repo && (
-            <>
-              <span className="min-w-0 truncate font-mono">{repo}</span>
-              <span className="shrink-0">·</span>
-            </>
-          )}
-          <span className="shrink-0">{when}</span>
-        </span>
+      <StatusDot status={status} />
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="hidden shrink-0 text-[11px] font-normal text-faint tabular-nums group-hover:block">
+        {when}
       </span>
     </Link>
   );

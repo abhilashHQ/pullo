@@ -1,21 +1,14 @@
-import type { SmallSprite } from '@/lib/pixel/sprites';
-import { Sprite } from './pixel/pixel';
+import { MascotHead } from './mascot';
 
-export function LogoMark({
-  className = 'size-6',
-  sprite = 'head',
-}: {
-  className?: string;
-  sprite?: SmallSprite;
-}) {
-  return <Sprite name={sprite} className={className} />;
+export function LogoMark({ size = 28 }: { size?: number }) {
+  return <MascotHead pose="idle" size={size} className="rounded-[8px]" />;
 }
 
 export function Logo() {
   return (
-    <span className="flex items-center gap-2.5">
-      <LogoMark className="w-[26px]" />
-      <span className="text-[19px] font-semibold tracking-[-0.04em]">pullo</span>
+    <span className="flex items-center gap-2">
+      <LogoMark />
+      <span className="text-[15px] font-semibold tracking-tight">pullo</span>
     </span>
   );
 }

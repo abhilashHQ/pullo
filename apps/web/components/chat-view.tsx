@@ -1,4 +1,4 @@
-import { CircleSlash, ClipboardList } from 'lucide-react';
+import { CircleSlash, ClipboardList, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getSession, runEventsFor } from '@/lib/api';
@@ -12,15 +12,14 @@ import { ChatShell } from './chat-shell';
 import { Composer } from './composer';
 import { CopyButton } from './copy-button';
 import { LiveWorkLog } from './live-work-log';
-import { LogoMark } from './logo';
+import { Mascot } from './mascot';
 import { PendingTurn, PendingTurnProvider } from './pending-turn';
-import { Sprite } from './pixel/pixel';
 import { Prose } from './prose';
 import { ShipControls } from './ship-controls';
-import { Verify } from './verify';
+import { Verify, verified } from './verify';
 import { WorkLog } from './work-log';
 
-function Outcome({ run }: { run: Run }) {
+function Outcome({ run, mascot }: { run: Run; mascot: boolean }) {
   if (run.status === 'cancelled') {
     return (
       <p className="flex items-center gap-2 text-sm text-muted">
@@ -43,13 +42,17 @@ function Outcome({ run }: { run: Run }) {
               : "This turn didn't finish";
   return (
     <details className="group rounded-xl border border-warn/25 bg-warn-soft text-sm">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-warn">
-        <Sprite name="wait" size={16} className="shrink-0" />
+      <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3 py-2.5 text-warn">
+        {mascot ? (
+          <Mascot pose="failed" size={52} className="-my-1.5 shrink-0" />
+        ) : (
+          <TriangleAlert className="size-4 shrink-0" />
+        )}
         <span className="flex-1">{why}</span>
         <span className="text-xs opacity-70 group-open:hidden">Details</span>
       </summary>
       {run.failureDetail && (
-        <pre className="max-h-56 overflow-auto border-t border-warn/20 px-3.5 py-2.5 font-mono text-xs whitespace-pre-wrap text-muted">
+        <pre className="max-h-56 overflow-auto border-t border-warn/20 px-3 py-2.5 font-mono text-xs whitespace-pre-wrap text-muted">
           {run.failureDetail}
         </pre>
       )}
@@ -62,29 +65,32 @@ function Turn({
   events,
   attempt,
   findings,
+  last,
 }: {
   run: Run;
   events: RunEvent[];
   attempt: number;
   findings: Finding[];
+  /** The latest turn shows the mascot where it finished. */
+  last: boolean;
 }) {
   const active = ACTIVE.includes(run.status);
+  const verdict = last && !active;
 
   return (
-    <li className="grid grid-cols-1 gap-6">
+    <li className="grid grid-cols-1 gap-5">
       <div className="ml-auto grid max-w-[85%] justify-items-end gap-1">
         {run.mode === 'plan' && run.repoUrl && (
           <span className="flex items-center gap-1 text-[11px] text-faint">
             <ClipboardList className="size-3" /> Plan · read-only
           </span>
         )}
-        <div className="rounded-2xl rounded-br-md border border-line bg-surface-2 px-4 py-2.5 text-[15px] leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
+        <div className="rounded-2xl border border-line/50 bg-surface-2 px-4 py-2 text-[15px] leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap">
           {run.task}
         </div>
       </div>
-      <div className="group/turn flex gap-3.5">
-        <LogoMark className="mt-0.5 size-6 shrink-0" />
-        <div className="grid min-w-0 flex-1 grid-cols-1 gap-3">
+      <div className="group/turn">
+        <div className="grid min-w-0 grid-cols-1 gap-3">
           {active ? (
             <LiveWorkLog
               runId={run.id}
@@ -102,18 +108,18 @@ function Turn({
             />
           )}
           {!active && run.summary && <Prose>{run.summary}</Prose>}
-          {!active && <Verify run={run} />}
-          {!active && <Outcome run={run} />}
+          {!active && <Verify run={run} mascot={verdict} />}
+          {!active && <Outcome run={run} mascot={verdict && !verified(run)} />}
           {!active && <Checks findings={findings} />}
           {!active && (
-            <div className="-ml-1.5 flex items-center gap-1 text-xs text-faint opacity-0 transition group-hover/turn:opacity-100">
+            <div className="-ml-1.5 flex items-center gap-1 text-xs text-faint opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100">
               {run.summary && <CopyButton text={run.summary} />}
               <span className="px-1.5">
                 {run.steps} steps · {tokens(run.inputTokens + run.outputTokens)} tokens
               </span>
               <Link
                 href={`/runs/${run.id}`}
-                className="rounded-md px-1.5 py-1 hover:bg-surface-3 hover:text-fg"
+                className="rounded-md px-1.5 py-1 hover:bg-hover hover:text-fg"
               >
                 Inspect
               </Link>
@@ -181,8 +187,8 @@ export async function ChatView({ params }: { params: Promise<{ id: string }> }) 
         active={session.publishState === 'queued' || session.publishState === 'pushing'}
       />
       <PendingTurnProvider>
-        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6">
-          <ol className="grid flex-1 grid-cols-1 content-start gap-14 pt-10 pb-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 md:px-8">
+          <ol className="grid flex-1 grid-cols-1 content-start gap-12 pt-8 pb-6">
             {session.turns.map((run, i) => {
               const trace = traces[i];
               return (
@@ -192,6 +198,7 @@ export async function ChatView({ params }: { params: Promise<{ id: string }> }) 
                   events={trace?.ok ? trace.data.events : []}
                   attempt={trace?.ok ? trace.data.attempt : run.attempt}
                   findings={run.id === work?.id ? (run.checks ?? []) : []}
+                  last={i === session.turns.length - 1}
                 />
               );
             })}

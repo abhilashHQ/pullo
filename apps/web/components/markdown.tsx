@@ -23,7 +23,7 @@ export const baseComponents: Components = {
       href={href}
       target="_blank"
       rel="noreferrer noopener"
-      className="text-accent underline-offset-2 hover:underline"
+      className="text-fg underline decoration-line-strong underline-offset-2 transition-colors hover:decoration-fg"
     >
       {children}
     </a>
