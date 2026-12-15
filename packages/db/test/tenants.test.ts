@@ -98,7 +98,10 @@ it('refuses to drop legacy settings rows the default tenant cannot own, and says
   const pg = new PGlite();
   try {
     await expect(
-      upgradeFromPhase3(pg, `insert into settings(id,data) values ('default','{}'), ('staging','{}')`),
+      upgradeFromPhase3(
+        pg,
+        `insert into settings(id,data) values ('default','{}'), ('staging','{}')`,
+      ),
     ).rejects.toThrow(/settings rows other than 'default'.*staging/);
   } finally {
     await pg.close();
