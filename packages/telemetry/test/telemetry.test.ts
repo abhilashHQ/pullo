@@ -4,6 +4,7 @@ import {
   contextFrom,
   gauge,
   meters,
+  observeTenantSlotSeconds,
   recordSpan,
   startTelemetry,
   trace,
@@ -67,6 +68,16 @@ describe('spans', () => {
 });
 
 describe('metrics', () => {
+  it('observes the persisted service total without adding it again on collection', async () => {
+    let seconds = 5;
+    observeTenantSlotSeconds(() => Promise.resolve([{ tenant: 'acme', seconds }]));
+    const read = async () => (await otel.points('pullo.tenant.slot_seconds'))[0];
+    expect(await read()).toMatchObject({ value: 5, attributes: { tenant: 'acme' } });
+    expect((await read())?.value).toBe(5);
+    seconds = 8;
+    expect((await read())?.value).toBe(8);
+  });
+
   it('buckets durations in seconds', async () => {
     meters().queueWait.record(0.3, { reason: 'new' });
     meters().queueWait.record(45, { reason: 'takeover' });

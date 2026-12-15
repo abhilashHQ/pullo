@@ -9,18 +9,78 @@ import type {
 } from './types.ts';
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   bigserial,
   boolean,
+  check,
+  doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+export const DEFAULT_TENANT_ID = '00000000-0000-0000-0000-000000000001';
+
+export const tenants = pgTable(
+  'tenants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull().unique(),
+    weight: doublePrecision('weight').notNull().default(1),
+    maxRunning: integer('max_running'),
+    maxQueued: integer('max_queued'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('tenants_weight_positive', sql`${t.weight} > 0`),
+    check('tenants_max_running_positive', sql`${t.maxRunning} > 0`),
+    check('tenants_max_queued_positive', sql`${t.maxQueued} > 0`),
+  ],
+);
+
+export const tenantSched = pgTable('tenant_sched', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
+  vtime: doublePrecision('vtime').notNull().default(0),
+  serviceSeconds: doublePrecision('service_seconds').notNull().default(0),
+});
+
+export const schedFloor = pgTable(
+  'sched_floor',
+  {
+    id: integer('id').primaryKey().default(1),
+    vtime: doublePrecision('vtime').notNull().default(0),
+  },
+  (t) => [check('sched_floor_singleton', sql`${t.id} = 1`)],
+);
+
+export const apiKeys = pgTable('api_keys', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  keyHash: text('key_hash').notNull().unique(),
+  name: text('name'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+});
+
+export const tenantInstallations = pgTable('tenant_installations', {
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  installationId: bigint('installation_id', { mode: 'number' }).primaryKey(),
+});
 
 export const runStatus = pgEnum('run_status', [
   'queued',
@@ -36,6 +96,9 @@ export const sessions = pgTable(
   'sessions',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
     title: text('title').notNull(),
     repoUrl: text('repo_url'),
     baseRef: text('base_ref'),
@@ -52,14 +115,20 @@ export const sessions = pgTable(
     prNumber: integer('pr_number'),
     prUrl: text('pr_url'),
   },
-  (t) => [index('sessions_updated_idx').on(t.updatedAt.desc())],
+  (t) => [
+    index('sessions_updated_idx').on(t.updatedAt.desc()),
+    unique('sessions_id_tenant_unique').on(t.id, t.tenantId),
+  ],
 );
 
 export const runs = pgTable(
   'runs',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    sessionId: uuid('session_id'),
     turn: integer('turn'),
     status: runStatus('status').notNull().default('queued'),
     attempt: integer('attempt').notNull().default(0),
@@ -79,7 +148,12 @@ export const runs = pgTable(
     /** When the run last entered the queue: created, or put back after an approval. */
     queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp('started_at', { withTimezone: true }),
+    attemptStartedAt: timestamp('attempt_started_at', { withTimezone: true }),
+    estimatedSeconds: doublePrecision('estimated_seconds'),
+    weightAtClaim: doublePrecision('weight_at_claim'),
+    chargeOpen: boolean('charge_open').notNull().default(false),
     heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
 
     steps: integer('steps').notNull().default(0),
@@ -96,12 +170,38 @@ export const runs = pgTable(
     verify: jsonb('verify').$type<VerifyResult>(),
   },
   (t) => [
+    foreignKey({
+      name: 'runs_session_tenant_fk',
+      columns: [t.sessionId, t.tenantId],
+      foreignColumns: [sessions.id, sessions.tenantId],
+    }).onDelete('cascade'),
+    index('runs_tenant_status_queued_idx').on(t.tenantId, t.status, t.queuedAt),
     index('runs_status_created_idx').on(t.status, t.createdAt),
     index('runs_created_idx').on(t.createdAt.desc()),
     uniqueIndex('runs_session_turn_idx').on(t.sessionId, t.turn),
     uniqueIndex('runs_one_active_turn_idx')
       .on(t.sessionId)
       .where(sql`${t.status} not in ('succeeded', 'failed', 'error', 'cancelled')`),
+  ],
+);
+
+export const attemptService = pgTable(
+  'attempt_service',
+  {
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    attempt: integer('attempt').notNull(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    seconds: doublePrecision('seconds').notNull(),
+    settledAt: timestamp('settled_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.attempt] }),
+    check('attempt_service_seconds_nonnegative', sql`${t.seconds} >= 0`),
+    index('attempt_service_settled_idx').on(t.settledAt.desc()),
   ],
 );
 
@@ -179,15 +279,23 @@ export const runJournal = pgTable(
 );
 
 export const settings = pgTable('settings', {
-  id: text('id').primaryKey(),
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id),
   data: jsonb('data').$type<Settings>().notNull().default({}),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const schema = {
+  tenants,
+  tenantSched,
+  schedFloor,
+  apiKeys,
+  tenantInstallations,
   runStatus,
   sessions,
   runs,
+  attemptService,
   runEventType,
   runEvents,
   commits,

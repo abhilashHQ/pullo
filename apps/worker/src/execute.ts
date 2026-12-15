@@ -14,7 +14,7 @@ import {
   appendRunEvents,
   claimRun,
   completeRun,
-  getRun,
+  getRunGlobal,
   getSession,
   MAX_LOST_ATTEMPTS,
   recordProgress,
@@ -82,11 +82,20 @@ export const DIFF_COMMAND = [
 ].join(' && ');
 
 export async function executeRun(deps: WorkerDeps, runId: string): Promise<RunOutcome> {
-  const run = await getRun(deps.db, runId);
+  const run = await getRunGlobal(deps.db, runId);
   if (!run) return { kind: 'skipped' };
   const claim = await claimRun(deps.db, runId, deps.workerId, deps.leaseMs);
   if (!claim) return { kind: 'skipped' };
-  const { attempt, lostAttempts } = claim;
+  return executeClaimed(deps, { run, ...claim });
+}
+
+export type ClaimedRun = { run: Run; attempt: number; lostAttempts: number };
+
+export async function executeClaimed(
+  deps: WorkerDeps,
+  { run, attempt, lostAttempts }: ClaimedRun,
+): Promise<RunOutcome> {
+  const runId = run.id;
   const claimedAt = Date.now();
 
   // every attempt joins the trace of the request that created the turn, so a takeover or a resume
@@ -187,6 +196,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     attempt,
     deps.watchIntervalMs ?? DEFAULT_WATCH_INTERVAL_MS,
     lose,
+    deps.leaseMs,
   );
 
   const live = (message: LiveMessage) => {
@@ -269,7 +279,13 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       if (now.stdout !== (workspaceDiff ?? '')) diff = workspaceDiff = now.stdout;
     }
     deps.evacuate?.throwIfAborted();
-    journalWrite = appendJournal(db, runId, attempt, { seq: journalSeq, entry, diff });
+    journalWrite = appendJournal(
+      db,
+      runId,
+      attempt,
+      { seq: journalSeq, entry, diff },
+      deps.leaseMs,
+    );
     const appended = await journalWrite;
     journalWrite = undefined;
     meters().journalAppend.record((performance.now() - started) / 1000, {
@@ -331,7 +347,9 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     if (replay.length > 0) log(`resuming from its journal: ${replay.length} step(s) recorded`);
     const previous =
       run.sessionId && run.turn && run.turn > 1
-        ? ((await getSession(db, run.sessionId))?.turns ?? []).filter((t) => t.turn! < run.turn!)
+        ? ((await getSession(db, run.sessionId, run.tenantId))?.turns ?? []).filter(
+            (t) => t.turn! < run.turn!,
+          )
         : [];
 
     const llm = () =>
@@ -420,7 +438,7 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     const restore = journaledDiff ?? base;
     workspaceDiff = restore;
     const allowFileRepos = deps.allowFileRepos ?? false;
-    const token = await repoToken(deps.github, repoUrl, log);
+    const token = await repoToken(db, run.tenantId, deps.github, repoUrl, log);
     let resumed = run.sessionId ? deps.sessions?.take(run.sessionId) : undefined;
     if (resumed) {
       phase('sandbox', 'resume');
@@ -468,13 +486,19 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       deps.evacuate?.throwIfAborted();
       const { dir } = checkout;
       const baseId = deps.installCache ? await imageId(deps.sandboxImage) : null;
-      const detect = () => depsAfter(dir, restore, baseId ? { repoUrl: repoUrl, baseId } : null);
+      const detect = () =>
+        depsAfter(dir, restore, baseId ? { tenantId: run.tenantId, repoUrl, baseId } : null);
       const { plan, key } = await (baseId ? timed('cacheKey', detect) : detect());
       const cache = key ? deps.installCache! : null;
       const hit: CacheHit | null = cache && key ? await cache.lookup(key) : null;
       const near =
         plan && cache && baseId && !hit && INCREMENTAL[plan.manager]
-          ? await cache.nearest({ repoUrl: repoUrl, base: baseId, manager: plan.manager })
+          ? await cache.nearest({
+              tenantId: run.tenantId,
+              repoUrl,
+              base: baseId,
+              manager: plan.manager,
+            })
           : null;
       env = { plan, key, baseId, depsPrint: '', createdAt: Date.now() };
 
@@ -507,7 +531,13 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
         log(`setup: restored in ${seconds(timings.at(-1)!.ms)}s, no network`);
         build = {
           key,
-          origin: { repoUrl: repoUrl, base: baseId, manager: plan.manager, depth: 0 },
+          origin: {
+            tenantId: run.tenantId,
+            repoUrl,
+            base: baseId,
+            manager: plan.manager,
+            depth: 0,
+          },
         };
       } else if (plan) {
         let depth = 0;
@@ -536,7 +566,13 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
               );
               build = {
                 key,
-                origin: { repoUrl: repoUrl, base: baseId, manager: plan.manager, depth },
+                origin: {
+                  tenantId: run.tenantId,
+                  repoUrl,
+                  base: baseId,
+                  manager: plan.manager,
+                  depth,
+                },
               };
             }
           } catch (err) {
@@ -568,9 +604,11 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
     const cleanImage = async (diff: string) => {
       const cache = deps.installCache;
       if (!cache || !env?.baseId) return null;
-      const after = await depsAfter(dir, diff, { repoUrl: repoUrl, baseId: env.baseId }).catch(
-        () => null,
-      );
+      const after = await depsAfter(dir, diff, {
+        tenantId: run.tenantId,
+        repoUrl,
+        baseId: env.baseId,
+      }).catch(() => null);
       const hit = after?.key ? await cache.lookup(after.key) : null;
       return hit?.kind === 'image' ? hit.image : null;
     };
@@ -769,7 +807,7 @@ export const describeTimings = (timings: PhaseTiming[]) =>
 async function depsAfter(
   dir: string,
   diff: string | null,
-  cache: { repoUrl: string; baseId: string } | null,
+  cache: { tenantId: string; repoUrl: string; baseId: string } | null,
 ): Promise<{ plan: SetupPlan | null; key: string | null }> {
   const files = await manifestsAfter(dir, diff).catch((err: unknown) => {
     throw new ApplyError(err instanceof Error ? err.message : String(err));
@@ -779,6 +817,7 @@ async function depsAfter(
     const key =
       plan && cache
         ? await installKey(files.dir, {
+            tenantId: cache.tenantId,
             repoUrl: cache.repoUrl,
             imageId: cache.baseId,
             command: plan.command,

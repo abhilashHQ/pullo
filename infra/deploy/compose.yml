@@ -41,6 +41,7 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       API_URL: http://api:3001
+      DEFAULT_TENANT_API_KEY: ${DEFAULT_TENANT_API_KEY:?set DEFAULT_TENANT_API_KEY}
       PULLO_PASSWORD_HASH: ${PULLO_PASSWORD_HASH:?set PULLO_PASSWORD_HASH}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
     depends_on:
@@ -57,6 +58,7 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       <<: *llm
+      DEFAULT_TENANT_API_KEY: ${DEFAULT_TENANT_API_KEY:?set DEFAULT_TENANT_API_KEY}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       REDIS_URL: redis://redis:6379
       GITHUB_APP_ID: ${GITHUB_APP_ID:-}

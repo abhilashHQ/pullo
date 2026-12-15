@@ -2,13 +2,15 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import {
   appendRunEvents,
+  createApiKey,
+  DEFAULT_TENANT_ID,
   claimRun,
   completeRun,
-  getRun,
+  getRunForTenant,
   getSession,
   recordPullRequest,
 } from '@pullo/db';
-import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
+import { reset, testDb, type TestDb } from '@pullo/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createMockProvider } from '@pullo/llm';
 import type { PublishJobData } from '@pullo/queue';
@@ -18,20 +20,15 @@ import { fakeLive } from './fake-live.ts';
 let db: TestDb;
 let server: Server;
 let base: string;
-let queued: string[];
+let authorization: string;
 let published: PublishJobData[];
-let queueDown: boolean;
 let checks: Record<string, boolean>;
 
 beforeAll(async () => {
   db = await testDb();
+  authorization = `Bearer ${await createApiKey(db, DEFAULT_TENANT_ID)}`;
   const app = createApp({
     db,
-    enqueue: (runId) => {
-      if (queueDown) return Promise.reject(new Error('redis down'));
-      queued.push(runId);
-      return Promise.resolve();
-    },
     enqueuePublish: (job) => {
       published.push(job);
       return Promise.resolve();
@@ -51,9 +48,7 @@ afterAll(() => {
 
 beforeEach(async () => {
   await reset(db);
-  queued = [];
   published = [];
-  queueDown = false;
   checks = { db: true, redis: true };
 });
 
@@ -82,7 +77,7 @@ const idsOf = (body: Body) => body.runs!.map((r) => r.id);
 async function api(path: string, init: RequestInit = {}) {
   const res = await fetch(base + path, {
     ...init,
-    headers: { 'content-type': 'application/json', ...init.headers },
+    headers: { authorization, 'content-type': 'application/json', ...init.headers },
   });
   return { status: res.status, headers: res.headers, body: (await res.json()) as Body };
 }
@@ -97,7 +92,7 @@ const valid = {
 };
 
 describe('POST /runs', () => {
-  it('creates a queued run and enqueues it', async () => {
+  it('persists a queued run', async () => {
     const res = await post('/runs', { ...valid, config: { provider: 'gemini', maxSteps: 20 } });
 
     expect(res.status).toBe(201);
@@ -107,7 +102,9 @@ describe('POST /runs', () => {
       config: { maxSteps: 20 },
     });
     expect(res.headers.get('location')).toBe(`/runs/${runOf(res.body).id}`);
-    expect(queued).toEqual([runOf(res.body).id]);
+    expect((await getRunForTenant(db, runOf(res.body).id, DEFAULT_TENANT_ID))?.status).toBe(
+      'queued',
+    );
   });
 
   it.each([
@@ -121,20 +118,12 @@ describe('POST /runs', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('invalid_request');
     expect(res.body.issues!.map((i) => i.path)).toContain(path);
-    expect(queued).toEqual([]);
+    expect((await api('/runs')).body.runs).toEqual([]);
   });
 
   it('rejects malformed json', async () => {
     const res = await post('/runs', '{"task": ');
     expect(res).toMatchObject({ status: 400, body: { error: 'invalid_json' } });
-  });
-
-  it('keeps the run and answers 503 when the queue is down', async () => {
-    queueDown = true;
-    const res = await post('/runs', valid);
-    expect(res.status).toBe(503);
-    expect(res.body.error).toBe('queue_unavailable');
-    expect((await getRun(db, runOf(res.body).id))?.status).toBe('queued');
   });
 });
 
@@ -177,8 +166,7 @@ describe('GET /runs/:id/events', () => {
 
   it('returns the current attempt by default, and pages with afterSeq', async () => {
     const run = runOf((await post('/runs', valid)).body);
-    await claimRun(db, run.id, 'w1');
-    await expireLease(db, run.id);
+    await claimRun(db, run.id, 'w1', 0);
     await claimRun(db, run.id, 'w2');
     await appendRunEvents(db, run.id, 1, [llm(0)]);
     await appendRunEvents(db, run.id, 2, [llm(0), llm(1), llm(2)]);
@@ -209,7 +197,7 @@ describe('sessions', () => {
     await completeRun(db, runId, attempt, { status: 'succeeded', summary: 'answered' });
   }
 
-  it('starts a session with its first turn and enqueues it', async () => {
+  it('starts a session with its first turn', async () => {
     const res = await post('/sessions', start);
     expect(res.status).toBe(201);
     expect(res.body.session).toMatchObject({
@@ -219,7 +207,7 @@ describe('sessions', () => {
     });
     expect(res.body.run).toMatchObject({ turn: 1, task: start.message, status: 'queued' });
     expect(res.headers.get('location')).toBe(`/sessions/${res.body.session!.id}`);
-    expect(queued).toEqual([res.body.run!.id]);
+    expect((await getRunForTenant(db, res.body.run!.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
   });
 
   it('holds a conversation: busy while working, next turn after', async () => {
@@ -231,7 +219,6 @@ describe('sessions', () => {
     await finish(run!.id);
     const next = await post(`/sessions/${session!.id}/messages`, { message: 'Now fix it' });
     expect(next).toMatchObject({ status: 201, body: { run: { turn: 2, task: 'Now fix it' } } });
-    expect(queued).toEqual([run!.id, next.body.run!.id]);
 
     expect(next.body.run).toMatchObject({ mode: 'confirm' });
 
@@ -283,13 +270,6 @@ describe('sessions', () => {
     expect(
       (await post(`/sessions/${unknown}/messages`, { message: 'hi', mode: 'yolo' })).status,
     ).toBe(400);
-  });
-
-  it('answers 503 but keeps the session when the queue is down', async () => {
-    queueDown = true;
-    const res = await post('/sessions', start);
-    expect(res.status).toBe(503);
-    expect((await getRun(db, res.body.run!.id))?.status).toBe('queued');
   });
 });
 
@@ -360,9 +340,9 @@ describe('commits', () => {
 
     const saved = await post(`/sessions/${id}/commits`, { message: '  Add isBlank to strings  ' });
     expect(saved.status).toBe(201);
-    expect((await getSession(db, id))?.commits.map((c) => [c.turn, c.message])).toEqual([
-      [1, 'Add isBlank to strings'],
-    ]);
+    expect(
+      (await getSession(db, id, DEFAULT_TENANT_ID))?.commits.map((c) => [c.turn, c.message]),
+    ).toEqual([[1, 'Add isBlank to strings']]);
     expect(published).toEqual([]);
 
     const again = await post(`/sessions/${id}/commits/draft`, {});

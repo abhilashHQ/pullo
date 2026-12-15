@@ -1,4 +1,4 @@
-import { claimRun, createSession } from '@pullo/db';
+import { DEFAULT_TENANT_ID, claimRun, createSession } from '@pullo/db';
 import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider, LLMError, withRetry, type LLMProvider } from '@pullo/llm';
 import { carrier, withSpan } from '@pullo/telemetry';
@@ -35,7 +35,7 @@ const deps = (llm: LLMProvider): WorkerDeps => ({
 // a chat with no repository runs the whole attempt without a sandbox
 const chatFromRequest = () =>
   withSpan('POST /sessions', {}, () =>
-    createSession(db, { message: 'hi', mode: 'auto', traceContext: carrier() }),
+    createSession(db, { message: 'hi', mode: 'auto', traceContext: carrier() }, DEFAULT_TENANT_ID),
   );
 
 const byName = (name: string) => otel.spans().filter((s) => s.name === name);
@@ -74,7 +74,7 @@ describe('turn traces', () => {
 
   it('records a takeover in the same trace, waiting from the dead worker’s last heartbeat', async () => {
     const { run } = await chatFromRequest();
-    await claimRun(db, run.id, 'dead');
+    await claimRun(db, run.id, 'dead', 0);
     await expireLease(db, run.id);
     await executeRun(deps(reply()), run.id);
 

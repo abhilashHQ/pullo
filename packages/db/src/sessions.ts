@@ -1,6 +1,7 @@
 import { blocking } from '@pullo/checks';
-import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { commits, runs, sessions } from './schema.ts';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { checkAdmission, notifyRunsReady } from './scheduling.ts';
+import { commits, DEFAULT_TENANT_ID, runs, sessions } from './schema.ts';
 import type {
   AddTurnResult,
   Commit,
@@ -29,6 +30,9 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 const turnValues = (session: Session, message: string, turn: number, mode: RunMode) => ({
+  tenantId: session.tenantId,
+  createdAt: sql`clock_timestamp()`,
+  queuedAt: sql`clock_timestamp()`,
   sessionId: session.id,
   turn,
   repoUrl: session.repoUrl,
@@ -39,14 +43,23 @@ const turnValues = (session: Session, message: string, turn: number, mode: RunMo
   mode,
 });
 
+export function createDefaultTenantSession(db: Db, input: CreateSessionInput) {
+  return createSession(db, input, DEFAULT_TENANT_ID);
+}
+
 export async function createSession(
   db: Db,
   input: CreateSessionInput,
+  tenantId: string,
 ): Promise<{ session: Session; run: Run }> {
   return db.transaction(async (tx) => {
+    await checkAdmission(tx, tenantId);
     const [session] = await tx
       .insert(sessions)
       .values({
+        tenantId,
+        createdAt: sql`clock_timestamp()`,
+        updatedAt: sql`clock_timestamp()`,
         title: titleFrom(input.message),
         repoUrl: input.repoUrl ?? null,
         baseRef: input.baseRef ?? null,
@@ -61,6 +74,7 @@ export async function createSession(
         ...(input.traceContext ? { traceContext: input.traceContext } : {}),
       })
       .returning();
+    await notifyRunsReady(tx);
     return { session: session!, run: run! };
   });
 }
@@ -70,20 +84,27 @@ export async function addTurn(
   sessionId: string,
   message: string,
   mode: RunMode = 'confirm',
-  traceContext?: Record<string, string>,
+  traceContext: Record<string, string> | undefined,
+  tenantId: string,
 ): Promise<AddTurnResult> {
   try {
     return await db.transaction(async (tx) => {
-      const [session] = await tx.select().from(sessions).where(eq(sessions.id, sessionId));
+      const owned = and(eq(sessions.id, sessionId), eq(sessions.tenantId, tenantId));
+      const [session] = await tx.select().from(sessions).where(owned);
       if (!session) return { ok: false, reason: 'not_found' } as const;
 
+      await checkAdmission(tx, tenantId);
       const [last] = await tx
-        .select({ turn: runs.turn })
+        .select({ turn: runs.turn, status: runs.status })
         .from(runs)
-        .where(eq(runs.sessionId, sessionId))
+        .where(and(eq(runs.sessionId, sessionId), eq(runs.tenantId, tenantId)))
         .orderBy(desc(runs.turn))
         .limit(1);
 
+      // Don't block on the active-turn index while settlement needs a key-share lock on this tenant.
+      if (last && ['queued', 'running', 'waiting'].includes(last.status)) {
+        return { ok: false, reason: 'busy' } as const;
+      }
       const [run] = await tx
         .insert(runs)
         .values({
@@ -93,8 +114,9 @@ export async function addTurn(
         .returning();
       await tx
         .update(sessions)
-        .set({ updatedAt: sql`now()` })
-        .where(eq(sessions.id, sessionId));
+        .set({ updatedAt: sql`clock_timestamp()` })
+        .where(owned);
+      await notifyRunsReady(tx);
       return { ok: true, run: run! } as const;
     });
   } catch (err) {
@@ -103,14 +125,31 @@ export async function addTurn(
   }
 }
 
-export async function getSession(db: Db, id: string): Promise<SessionWithTurns | undefined> {
-  const [session] = await db.select().from(sessions).where(eq(sessions.id, id));
+export async function getSessionGlobal(db: Db, id: string) {
+  const [owner] = await db
+    .select({ tenantId: sessions.tenantId })
+    .from(sessions)
+    .where(eq(sessions.id, id));
+  return owner && getSession(db, id, owner.tenantId);
+}
+
+export async function getSession(
+  db: Db,
+  id: string,
+  tenantId: string,
+): Promise<SessionWithTurns | undefined> {
+  const owned = and(eq(sessions.id, id), eq(sessions.tenantId, tenantId));
+  const [session] = await db.select().from(sessions).where(owned);
   if (!session) return undefined;
-  const turns = await db.select().from(runs).where(eq(runs.sessionId, id)).orderBy(asc(runs.turn));
+  const turns = await db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.sessionId, id), eq(runs.tenantId, tenantId)))
+    .orderBy(asc(runs.turn));
   const made = await db
     .select()
     .from(commits)
-    .where(eq(commits.sessionId, id))
+    .where(inArray(commits.sessionId, db.select({ id: sessions.id }).from(sessions).where(owned)))
     .orderBy(asc(commits.createdAt));
   return { ...session, turns, commits: made };
 }
@@ -118,9 +157,25 @@ export async function getSession(db: Db, id: string): Promise<SessionWithTurns |
 export async function createCommit(
   db: Db,
   commit: { sessionId: string; turn: number; message: string },
-): Promise<Commit> {
-  const [row] = await db.insert(commits).values(commit).returning();
-  return row!;
+  tenantId: string,
+): Promise<Commit | undefined> {
+  const [row] = await db
+    .insert(commits)
+    .select(
+      db
+        .select({
+          id: sql<string>`gen_random_uuid()`.as('id'),
+          sessionId: sessions.id,
+          turn: sql<number>`${commit.turn}`.as('turn'),
+          message: sql<string>`${commit.message}`.as('message'),
+          sha: sql<string | null>`null`.as('sha'),
+          createdAt: sql<Date>`now()`.as('created_at'),
+        })
+        .from(sessions)
+        .where(and(eq(sessions.id, commit.sessionId), eq(sessions.tenantId, tenantId))),
+    )
+    .returning();
+  return row;
 }
 
 export async function recordCommitSha(db: Db, id: string, sha: string): Promise<void> {
@@ -146,10 +201,15 @@ export function commitRefusal(session: SessionWithTurns): string | null {
   return null;
 }
 
-export async function listSessions(db: Db, limit = 50): Promise<SessionSummary[]> {
+export async function listSessions(
+  db: Db,
+  limit = 50,
+  tenantId: string,
+): Promise<SessionSummary[]> {
   const list = await db
     .select()
     .from(sessions)
+    .where(eq(sessions.tenantId, tenantId))
     .orderBy(desc(sessions.updatedAt))
     .limit(Math.min(limit, 200));
   if (list.length === 0) return [];
@@ -158,9 +218,12 @@ export async function listSessions(db: Db, limit = 50): Promise<SessionSummary[]
     .select({ sessionId: runs.sessionId, turn: runs.turn, status: runs.status })
     .from(runs)
     .where(
-      inArray(
-        runs.sessionId,
-        list.map((s) => s.id),
+      and(
+        eq(runs.tenantId, tenantId),
+        inArray(
+          runs.sessionId,
+          list.map((s) => s.id),
+        ),
       ),
     )
     .orderBy(asc(runs.turn));
@@ -194,8 +257,16 @@ export async function recordPublishError(db: Db, id: string, error: string): Pro
     .where(eq(sessions.id, id));
 }
 
-export async function setPublishState(db: Db, id: string, state: PublishState): Promise<void> {
-  await db.update(sessions).set({ publishState: state }).where(eq(sessions.id, id));
+export async function setPublishState(
+  db: Db,
+  id: string,
+  state: PublishState,
+  tenantId: string,
+): Promise<void> {
+  await db
+    .update(sessions)
+    .set({ publishState: state })
+    .where(and(eq(sessions.id, id), eq(sessions.tenantId, tenantId)));
 }
 
 export async function recordPullRequest(

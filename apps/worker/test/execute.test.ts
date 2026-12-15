@@ -1,10 +1,10 @@
-import { claimRun, createSession, getRun, readJournal } from '@pullo/db';
+import { DEFAULT_TENANT_ID, claimRun, createSession, getRunGlobal, readJournal } from '@pullo/db';
 import * as runs from '@pullo/db';
-import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
+import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { executeRun } from '../src/execute.ts';
+import { executeClaimed, executeRun } from '../src/execute.ts';
 
 let db: TestDb;
 beforeAll(async () => {
@@ -21,11 +21,29 @@ afterAll(async () => {
 });
 
 async function chat() {
-  const { run } = await createSession(db, { message: 'hi', mode: 'auto' });
+  const { run } = await createSession(db, { message: 'hi', mode: 'auto' }, DEFAULT_TENANT_ID);
   const llm = createMockProvider([{ content: [{ type: 'text', text: 'hello' }] }]);
   const deps = { db, workerId: 'w', sandboxImage: 'unused', createLLM: () => llm, log: vi.fn() };
   return { run, deps, llm };
 }
+
+it.each(['fifo', 'sfq'] as const)(
+  'executes a %s claim without fetching or claiming again',
+  async (policy) => {
+    const { run, deps } = await chat();
+    const claimed = (await runs.claimNext(db, deps.workerId, { policy }))!;
+    const claim = vi.spyOn(runs, 'claimRun');
+    const get = vi.spyOn(runs, 'getRunGlobal');
+    expect(await executeClaimed(deps, claimed)).toEqual({
+      kind: 'completed',
+      status: 'succeeded',
+      recorded: true,
+    });
+    expect(claim).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(await getRunGlobal(db, run.id)).toMatchObject({ attempt: 1, status: 'succeeded' });
+  },
+);
 
 describe('executeRun', () => {
   it('releases the lease during an interrupted model call without completing the run', async () => {
@@ -38,7 +56,7 @@ describe('executeRun', () => {
     vi.spyOn(llm, 'complete').mockImplementationOnce(async ({ signal }) => {
       evacuate.abort();
       stopped = signal?.aborted === true;
-      releasedDuringCall = (await getRun(db, run.id))?.heartbeatAt === null;
+      releasedDuringCall = (await getRunGlobal(db, run.id))?.leaseExpiresAt === null;
       throw new Error('interrupted');
     });
     try {
@@ -49,9 +67,9 @@ describe('executeRun', () => {
       expect(stopped).toBe(true);
       expect(releasedDuringCall).toBe(true);
       expect(complete).not.toHaveBeenCalled();
-      expect(await getRun(db, run.id)).toMatchObject({
+      expect(await getRunGlobal(db, run.id)).toMatchObject({
         status: 'running',
-        heartbeatAt: null,
+        leaseExpiresAt: null,
         finishedAt: null,
       });
       expect(await telemetry.points('pullo.worker.evacuations')).toMatchObject([{ value: 1 }]);
@@ -73,9 +91,9 @@ describe('executeRun', () => {
     expect(deps.log).toHaveBeenCalledWith(
       expect.stringContaining('infra error, abandoning attempt 1: read ECONNRESET'),
     );
-    expect(await getRun(db, run.id)).toMatchObject({
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'running',
-      heartbeatAt: null,
+      leaseExpiresAt: null,
       finishedAt: null,
       failureKind: null,
     });
@@ -85,7 +103,7 @@ describe('executeRun', () => {
       recorded: true,
     });
     expect(llm.calls).toHaveLength(1);
-    expect(await getRun(db, run.id)).toMatchObject({
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
       attempt: 2,
       lostAttempts: 1,
       summary: 'hello',
@@ -95,17 +113,17 @@ describe('executeRun', () => {
   it('falls back to lease expiry when the database is still down', async () => {
     const { run, deps } = await chat();
     const error = new Error('Connection terminated unexpectedly');
-    vi.spyOn(db, 'transaction').mockImplementationOnce(() => {
-      vi.spyOn(db, 'update').mockImplementationOnce(() => {
-        throw error;
-      });
-      return Promise.reject(error);
-    });
+    vi.spyOn(db, 'transaction').mockRejectedValueOnce(error);
+    const release = vi.spyOn(runs, 'abandonRun').mockRejectedValueOnce(error);
     expect(await executeRun(deps, run.id)).toEqual({ kind: 'abandoned', cause: 'infra' });
-    const abandoned = await getRun(db, run.id);
+    expect(release).toHaveBeenCalledWith(db, run.id, 1);
+    const abandoned = await getRunGlobal(db, run.id);
     expect(abandoned?.status).toBe('running');
     expect(abandoned?.heartbeatAt).toBeInstanceOf(Date);
-    await expireLease(db, run.id);
+    expect(abandoned?.leaseExpiresAt).toBeInstanceOf(Date);
+    await db.execute(
+      sql`update runs set lease_expires_at = clock_timestamp() where id = ${run.id}`,
+    );
     expect(await claimRun(db, run.id, 'other')).toEqual({ attempt: 2, lostAttempts: 1 });
   });
 
@@ -117,17 +135,16 @@ describe('executeRun', () => {
       status: 'error',
       recorded: true,
     });
-    expect(await getRun(db, run.id)).toMatchObject({ failureKind: 'internal' });
+    expect(await getRunGlobal(db, run.id)).toMatchObject({ failureKind: 'internal' });
   });
 
   it.each([5, 6])('checks the cap on claim after %i lost attempts', async (lostAttempts) => {
     const { run, deps, llm } = await chat();
     for (let i = 0; i < lostAttempts; i++) {
-      await claimRun(db, run.id, 'lost');
-      await expireLease(db, run.id);
+      await claimRun(db, run.id, 'lost', 0);
     }
     await executeRun(deps, run.id);
-    const result = await getRun(db, run.id);
+    const result = await getRunGlobal(db, run.id);
     if (lostAttempts === 5) {
       expect(result).toMatchObject({ status: 'succeeded', lostAttempts: 0 });
     } else {

@@ -1,24 +1,20 @@
 import { readFileSync } from 'node:fs';
-import { createDb } from '@pullo/db';
+import { createDb, ensureDefaultKey, tenantServiceGlobal } from '@pullo/db';
 import { githubApp } from '@pullo/github';
 import { createProvider, loadLLMConfig } from '@pullo/llm';
-import {
-  createPublishQueue,
-  createRedis,
-  createRunsQueue,
-  enqueuePublish,
-  enqueueRun,
-  readLive,
-} from '@pullo/queue';
-import { startTelemetry } from '@pullo/telemetry';
+import { createPublishQueue, createRedis, enqueuePublish, readLive } from '@pullo/queue';
+import { startTelemetry, observeTenantSlotSeconds } from '@pullo/telemetry';
 import { createApp } from './app.ts';
+import { startApprovalExpiry } from './expiry.ts';
 import { loadEnv } from './env.ts';
 
 const telemetry = startTelemetry('pullo-api');
 const env = loadEnv();
 const { db, pool } = createDb(env.DATABASE_URL);
+if (env.DEFAULT_TENANT_API_KEY) await ensureDefaultKey(db, env.DEFAULT_TENANT_API_KEY);
 const redis = createRedis(env.REDIS_URL);
-const queue = createRunsQueue(redis);
+observeTenantSlotSeconds(() => tenantServiceGlobal(db));
+const stopExpiry = startApprovalExpiry(db, env.APPROVAL_TIMEOUT_MS, env.RECONCILE_INTERVAL_MS);
 const publishQueue = createPublishQueue(redis);
 
 const ok = (p: Promise<unknown>) =>
@@ -38,7 +34,6 @@ const github =
 const app = createApp({
   db,
   ...(github ? { github } : {}),
-  enqueue: (runId, attempt) => enqueueRun(queue, runId, attempt),
   enqueuePublish: (job) => enqueuePublish(publishQueue, job),
   createLLM: (config) =>
     createProvider(
@@ -68,11 +63,11 @@ const server = app.listen(env.PORT, () => {
 async function shutdown(signal: string) {
   console.log(`${signal}: shutting down`);
   server.close();
-  await queue.close();
+  await stopExpiry();
   await publishQueue.close();
   await redis.quit();
-  await pool.end();
   await telemetry.shutdown().catch(() => {});
+  await pool.end();
   process.exit(0);
 }
 

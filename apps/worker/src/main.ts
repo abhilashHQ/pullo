@@ -1,32 +1,29 @@
-import { createDb } from '@pullo/db';
+import { abandonRun, claimNext, createDb } from '@pullo/db';
 import { createProvider, loadLLMConfig } from '@pullo/llm';
 import { readFileSync } from 'node:fs';
 import { githubApp } from '@pullo/github';
 import {
   createRedis,
-  createRunsQueue,
   drainRequested,
-  enqueueRun,
   markDrained,
   markWorkerAlive,
   markWorkerGone,
   PUBLISH_QUEUE,
   publishLive,
-  RUNS_QUEUE,
   type PublishJobData,
-  type RunJobData,
   WORKER_TTL_MS,
   workerAlive,
 } from '@pullo/queue';
 import { reapSandboxes } from '@pullo/sandbox';
-import { gauge, startTelemetry } from '@pullo/telemetry';
-import { Worker, type Job } from 'bullmq';
+import { gauge, meters, startTelemetry } from '@pullo/telemetry';
+import { Worker } from 'bullmq';
+import { createClaimLoop } from './claim-loop.ts';
 import { loadEnv } from './env.ts';
 import { fileAuth } from './codex.ts';
-import { executeRun, REPO_ROOT } from './execute.ts';
+import { executeClaimed, REPO_ROOT, type ClaimedRun } from './execute.ts';
 import { watchDrain } from './fleet.ts';
 import { watchSpot } from './spot.ts';
-import { reconcileRuns } from './reconcile.ts';
+import { listenForRuns } from './listen.ts';
 import { dockerDepsImages, installCache } from './install-cache.ts';
 import { sessionSandboxes } from './session-sandboxes.ts';
 import { describeOutcome, shortId } from './log.ts';
@@ -100,43 +97,51 @@ async function janitor() {
 await janitor();
 const janitorTimer = setInterval(() => void janitor(), env.JANITOR_INTERVAL_MS);
 
-let busy = 0;
 const evacuation = new AbortController();
-const worker = new Worker<RunJobData>(
-  RUNS_QUEUE,
-  async (job) => {
-    busy++;
-    try {
-      return await runJob(job);
-    } finally {
-      busy--;
-    }
-  },
-  { connection, concurrency: env.WORKER_CONCURRENCY },
-);
+const loop = createClaimLoop({
+  slots: env.WORKER_CONCURRENCY,
+  claim: () =>
+    claimNext(db, env.WORKER_ID, {
+      leaseMs: env.LEASE_MS,
+      policy: env.SCHED_POLICY,
+      onTiming: ({ outcome, totalMs, lockWaitMs }) => {
+        meters().claimDuration.record(totalMs / 1000, { outcome });
+        meters().claimLockWait.record(lockWaitMs / 1000, { outcome });
+        console.log(
+          `claim ${outcome} total=${totalMs.toFixed(1)}ms lock=${lockWaitMs.toFixed(1)}ms`,
+        );
+      },
+    }),
+  run: runClaimed,
+  onLateClaim: ({ run, attempt }) => abandonRun(db, run.id, attempt),
+  signal: evacuation.signal,
+  pollMs: 2000,
+  log: (line) => console.error(line),
+});
+const stopListening = listenForRuns({
+  url: env.LISTEN_DATABASE_URL ?? env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL,
+  onWake: loop.wake,
+  log: (line) => console.error(line),
+});
 
 const stopDrain = watchDrain({
-  worker,
+  worker: loop,
   drainRequested: () => drainRequested(publisher, env.WORKER_ID),
   markDrained: () => markDrained(publisher, env.WORKER_ID),
-  busy: () => busy,
+  busy: loop.busy,
   evacuate: evacuation.signal,
   log: (line) => console.log(line),
 });
 const stopSpot =
   env.SPOT_INTERRUPTION_POLL === '1'
-    ? watchSpot({ worker, evacuate: evacuation, log: (line) => console.log(line) })
+    ? watchSpot({ worker: loop, evacuate: evacuation, log: (line) => console.log(line) })
     : undefined;
 
-async function runJob(job: Job<RunJobData>) {
-  if (typeof job.data?.runId !== 'string') {
-    console.error(`job ${job.id}: skipped, no run id in its data`);
-    return { kind: 'skipped' };
-  }
-  const id = shortId(job.data.runId);
+async function runClaimed(claimed: ClaimedRun) {
+  const id = shortId(claimed.run.id);
   const started = performance.now();
-  console.log(`run ${id} started (${job.data.runId})`);
-  const outcome = await executeRun(
+  console.log(`run ${id} started (${claimed.run.id})`);
+  const outcome = await executeClaimed(
     {
       db,
       workerId: env.WORKER_ID,
@@ -156,7 +161,7 @@ async function runJob(job: Job<RunJobData>) {
       codexAuth: fileAuth(env.CODEX_AUTH_PATH),
       ...(env.CODEX_MODEL ? { codexModel: env.CODEX_MODEL } : {}),
     },
-    job.data.runId,
+    claimed,
   );
   const secs = ((performance.now() - started) / 1000).toFixed(1);
   console.log(`run ${id} ${describeOutcome(outcome)} in ${secs}s`);
@@ -179,67 +184,42 @@ const publishWorker = new Worker<PublishJobData>(
   { connection, concurrency: 1 },
 );
 
-worker.on('failed', (job, err) => {
-  console.error(`run ${job?.data.runId}: job failed`, err);
-});
-
 console.log(
   `pullo worker ${env.WORKER_ID} ready (concurrency ${env.WORKER_CONCURRENCY}, image ${env.SANDBOX_IMAGE}, github app ${github ? 'on' : 'off'})`,
 );
 
-const runsQueue = createRunsQueue(publisher);
-
-gauge('pullo.worker.slots.busy', 'Turns this worker is running now', (observe) =>
-  observe(busy, { worker: env.WORKER_ID }),
+gauge('pullo.worker.slots.busy', 'Slots reserved for claims and active turns', (observe) =>
+  observe(loop.busy(), { worker: env.WORKER_ID }),
 );
 gauge('pullo.worker.slots', 'Turns this worker can run at once', (observe) =>
   observe(env.WORKER_CONCURRENCY, { worker: env.WORKER_ID }),
 );
-gauge('pullo.queue.depth', 'Jobs in the runs queue by state', async (observe) => {
-  const counts = await runsQueue.getJobCounts('wait', 'active', 'delayed', 'prioritized');
-  for (const [state, n] of Object.entries(counts)) observe(n, { state });
+gauge('pullo.queue.depth', 'Runs eligible for a claim', async (observe) => {
+  const { rows } = await pool.query<{ count: number }>(`
+    select count(*)::int as count from runs
+    where status = 'queued'
+       or (status = 'running' and (lease_expires_at is null or lease_expires_at <= clock_timestamp()))
+  `);
+  observe(rows[0]!.count, { state: 'wait' });
 });
-let reconciling = false;
-async function reconcile() {
-  if (reconciling) return;
-  reconciling = true;
-  try {
-    const out = await reconcileRuns(
-      db,
-      runsQueue,
-      (id, attempt) => enqueueRun(runsQueue, id, attempt),
-      { leaseMs: env.LEASE_MS, approvalTimeoutMs: env.APPROVAL_TIMEOUT_MS },
-    );
-    const say = (ids: string[], what: string) => {
-      if (ids.length) console.log(`reconcile: ${what} ${ids.map(shortId).join(', ')}`);
-    };
-    say(out.requeued, 'requeued runs with no live job:');
-    say(out.takenOver, 'taking over runs whose worker stopped heartbeating:');
-    say(out.expired, 'denied approvals nobody answered:');
-  } catch (err) {
-    console.error('reconciling runs failed', err);
-  } finally {
-    reconciling = false;
-  }
-}
-void reconcile();
-const reconcileTimer = setInterval(() => void reconcile(), env.RECONCILE_INTERVAL_MS);
 
 async function shutdown(signal: string) {
   console.log(`${signal}: finishing active runs, then exiting`);
   clearInterval(janitorTimer);
-  clearInterval(reconcileTimer);
-  clearInterval(beatTimer);
   stopDrain();
   stopSpot?.();
-  await worker.close();
-  await publishWorker.close();
-  await runsQueue.close();
+  await loop.pause();
+  await stopListening();
+  await loop.stop();
+  // Publishing also uses the pool, so finish any active publish before closing it.
+  await publishWorker.pause();
   await sessions.clear();
+  clearInterval(beatTimer);
   await markWorkerGone(publisher, env.WORKER_ID).catch(() => {});
+  await pool.end();
+  await publishWorker.close();
   await connection.quit();
   await publisher.quit();
-  await pool.end();
   await telemetry.shutdown().catch(() => {});
   process.exit(0);
 }

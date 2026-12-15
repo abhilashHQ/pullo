@@ -16,6 +16,14 @@ import {
 
 export const API_URL = process.env.API_URL ?? 'http://localhost:3001';
 
+export function apiHeaders(init?: HeadersInit) {
+  const headers = new Headers(init);
+  const key = process.env.DEFAULT_TENANT_API_KEY;
+  if (!key) throw new Error('DEFAULT_TENANT_API_KEY is not set');
+  headers.set('authorization', `Bearer ${key}`);
+  return headers;
+}
+
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; body: ApiError };
 
 export type ApiError = {
@@ -34,7 +42,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> 
   try {
     res = await fetch(API_URL + path, {
       ...init,
-      headers: { 'content-type': 'application/json', ...init?.headers },
+      headers: apiHeaders({ 'content-type': 'application/json', ...init?.headers }),
     });
   } catch {
     return { ok: false, status: 503, body: UNREACHABLE };

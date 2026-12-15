@@ -1,10 +1,11 @@
 import {
+  DEFAULT_TENANT_ID,
   cancelRun,
   claimRun,
   createRun,
-  decideApproval,
+  decideAndResumeGlobal,
   getApproval,
-  getRun,
+  getRunGlobal,
   resumeRun,
 } from '@pullo/db';
 import { reset, testDb, type TestDb } from '@pullo/db/testing';
@@ -24,7 +25,11 @@ afterAll(async () => {
 });
 
 const setup = async () => {
-  const run = await createRun(db, { repoUrl: 'https://github.com/a/b', task: 't' });
+  const run = await createRun(
+    db,
+    { repoUrl: 'https://github.com/a/b', task: 't' },
+    DEFAULT_TENANT_ID,
+  );
   const { attempt } = (await claimRun(db, run.id, 'w'))!;
   const shown: LiveApproval[] = [];
   let flushed = 0;
@@ -49,18 +54,17 @@ describe('approver', () => {
     const { run, approve, shown, flushed } = await setup();
     expect(await approve(call)).toBe('suspend');
     expect(flushed()).toBe(1);
-    expect((await getRun(db, run.id))?.status).toBe('waiting');
+    expect((await getRunGlobal(db, run.id))?.status).toBe('waiting');
     expect(shown).toEqual([
       expect.objectContaining({ tool: 'run_command', status: 'pending' }) as unknown,
     ]);
-    expect((await getApproval(db, shown[0]!.id))?.step).toBe(2);
+    expect((await getApproval(db, shown[0]!.id, DEFAULT_TENANT_ID))?.step).toBe(2);
   });
 
   it('answers from the recorded decision when the run resumes', async () => {
     const first = await setup();
     await first.approve(call);
-    await decideApproval(db, first.shown[0]!.id, 'allowed', true);
-    await resumeRun(db, first.run.id);
+    await decideAndResumeGlobal(db, first.shown[0]!.id, 'allowed', true);
     const { attempt } = (await claimRun(db, first.run.id, 'w2'))!;
     const again = approver({
       db,
@@ -75,8 +79,7 @@ describe('approver', () => {
   it('turns an expired approval into a denial with a reason', async () => {
     const { run, approve, shown } = await setup();
     await approve(call);
-    await decideApproval(db, shown[0]!.id, 'expired');
-    await resumeRun(db, run.id);
+    await decideAndResumeGlobal(db, shown[0]!.id, 'expired');
     const { attempt } = (await claimRun(db, run.id, 'w2'))!;
     const again = approver({
       db,
@@ -90,14 +93,14 @@ describe('approver', () => {
 
   it('denies instead of parking when the run was cancelled', async () => {
     const { run, approve } = await setup();
-    await cancelRun(db, run.id);
+    await cancelRun(db, run.id, DEFAULT_TENANT_ID);
     expect(await approve(call)).toMatchObject({ allow: false, reason: 'the turn was stopped' });
   });
 
   it('keeps one approval per call even if two attempts ask', async () => {
     const { run, approve } = await setup();
     await approve(call);
-    await resumeRun(db, run.id);
+    await resumeRun(db, run.id, DEFAULT_TENANT_ID);
     const { attempt } = (await claimRun(db, run.id, 'w2'))!;
     const again = approver({
       db,

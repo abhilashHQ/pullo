@@ -1,9 +1,16 @@
-import { getSession, recordCommitSha, recordPublishError, recordPush, type Db } from '@pullo/db';
+import {
+  getSessionGlobal,
+  installationIds,
+  recordCommitSha,
+  recordPublishError,
+  recordPush,
+  type Db,
+} from '@pullo/db';
 import { parseRepo } from '@pullo/github';
 import { branchName, publishCommits, PublishError, type PublishResult } from './publish.ts';
 
 export type Publisher = {
-  token(ref: { owner: string; repo: string }): Promise<string>;
+  token(ref: { owner: string; repo: string }, allowed: readonly number[]): Promise<string>;
   identity(): Promise<{ name: string; email: string }>;
 };
 
@@ -16,7 +23,7 @@ export async function publishSession(
   sessionId: string,
   opts: { branch?: string } = {},
 ): Promise<PublishResult> {
-  const session = await getSession(deps.db, sessionId);
+  const session = await getSessionGlobal(deps.db, sessionId);
   if (!session) throw new PublishError(`session ${sessionId} not found`);
 
   const repoUrl = session.repoUrl;
@@ -28,6 +35,9 @@ export async function publishSession(
     if (!ref && !local) throw new PublishError('only GitHub repositories can be published');
     if (ref && !deps.github) throw new PublishError('the GitHub App is not configured');
 
+    const allowed = ref ? await installationIds(deps.db, session.tenantId) : [];
+    if (ref && !allowed.length)
+      throw new PublishError('No GitHub installation is bound to this tenant.');
     const unpushed = session.commits.filter((c) => !c.sha);
     if (unpushed.length === 0) return null;
     const diffOf = (turn: number) => session.turns.find((t) => t.turn === turn)?.diff ?? '';
@@ -44,7 +54,7 @@ export async function publishSession(
           ? diffOf(session.pushedTurn)
           : null,
       commits: unpushed.map((c) => ({ id: c.id, diff: diffOf(c.turn), message: c.message })),
-      token: ref ? await deps.github!.token(ref) : null,
+      token: ref ? await deps.github!.token(ref, allowed) : null,
       author: ref ? await deps.github!.identity() : LOCAL_AUTHOR,
     });
     if (result) {

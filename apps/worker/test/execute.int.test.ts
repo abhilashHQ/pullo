@@ -4,16 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  DEFAULT_TENANT_ID,
   addTurn,
   cancelRun,
   claimRun,
   completeRun,
   createRun,
   createSession,
-  getRun,
+  getRunGlobal,
   listRunEvents,
 } from '@pullo/db';
-import { expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
+import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import {
   createMockProvider,
   LLMError,
@@ -81,7 +82,11 @@ function deps(llm: LLMProvider, extra: Partial<WorkerDeps> = {}): WorkerDeps {
 }
 
 const newRun = (config: Record<string, unknown> = {}) =>
-  createRun(db, { repoUrl, task: 'Make the tests pass.', testCommand: 'node --test', config });
+  createRun(
+    db,
+    { repoUrl, task: 'Make the tests pass.', testCommand: 'node --test', config },
+    DEFAULT_TENANT_ID,
+  );
 
 async function leftovers(runId: string) {
   return (await listSandboxes(new Docker(), { 'pullo.run': runId })).length;
@@ -104,7 +109,7 @@ describe('executeRun', () => {
     );
 
     expect(outcome).toEqual({ kind: 'completed', status: 'succeeded', recorded: true });
-    const done = await getRun(db, run.id);
+    const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({
       status: 'succeeded',
       attempt: 1,
@@ -138,7 +143,7 @@ describe('executeRun', () => {
       'timings: clone T, sandbox T, copy T, agent T, diff T, verifySandbox T, verify T',
     ]);
 
-    const events = await listRunEvents(db, run.id, { attempt: 1 });
+    const events = await listRunEvents(db, run.id, { attempt: 1 }, DEFAULT_TENANT_ID);
     expect(events.map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     expect(events.map((e) => (e.type === 'tool' ? e.data.name : e.type))).toEqual([
       'llm',
@@ -186,21 +191,25 @@ describe('executeRun', () => {
   });
 
   it('verifies in a fresh sandbox, so nothing outside the diff can make the tests pass', async () => {
-    const run = await createRun(db, {
-      repoUrl,
-      task: 'Make the tests pass.',
-      testCommand: 'test ! -e /home/node/marker && node --test',
-    });
+    const run = await createRun(
+      db,
+      {
+        repoUrl,
+        task: 'Make the tests pass.',
+        testCommand: 'test ! -e /home/node/marker && node --test',
+      },
+      DEFAULT_TENANT_ID,
+    );
     const llm = createMockProvider([
       call('run_command', { command: 'touch /home/node/marker', timeout_sec: 10 }),
       ...fixScript,
     ]);
 
     await executeRun(deps(llm), run.id);
-    const done = await getRun(db, run.id);
+    const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ status: 'succeeded' });
     expect(done?.diff).toContain('+  return a + b;');
-    const events = await listRunEvents(db, run.id, { attempt: 1 });
+    const events = await listRunEvents(db, run.id, { attempt: 1 }, DEFAULT_TENANT_ID);
     const inAgentSandbox = events.find((e) => e.type === 'tool' && e.data.name === 'run_tests');
     expect(inAgentSandbox?.data.isError).toBe(true);
     expect(await leftovers(run.id)).toBe(0);
@@ -230,7 +239,7 @@ describe('executeRun', () => {
   it('fails when the agent finishes but the tests still fail', async () => {
     const run = await newRun();
     await executeRun(deps(createMockProvider([say('done?')])), run.id);
-    const done = await getRun(db, run.id);
+    const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ status: 'failed', failureKind: 'tests_failed', diff: '' });
     expect(done?.failureDetail).toMatch(/not ok/);
   });
@@ -239,7 +248,7 @@ describe('executeRun', () => {
     const run = await newRun({ maxSteps: 2 });
     const looping: MockScript = () => call('glob', { pattern: '*' });
     await executeRun(deps(createMockProvider(looping)), run.id);
-    expect(await getRun(db, run.id)).toMatchObject({
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'failed',
       failureKind: 'max_steps',
       steps: 2,
@@ -248,7 +257,7 @@ describe('executeRun', () => {
 
   it('skips runs cancelled before they start, without creating a sandbox', async () => {
     const run = await newRun();
-    await cancelRun(db, run.id);
+    await cancelRun(db, run.id, DEFAULT_TENANT_ID);
     expect(await executeRun(deps(createMockProvider(fixScript)), run.id)).toEqual({
       kind: 'skipped',
     });
@@ -262,14 +271,14 @@ describe('executeRun', () => {
       provider: 'mock',
       model: 'mock',
       async complete(req) {
-        if (inner.calls.length === 0) await cancelRun(db, run.id);
+        if (inner.calls.length === 0) await cancelRun(db, run.id, DEFAULT_TENANT_ID);
         return inner.complete(req);
       },
     };
 
     expect(await executeRun(deps(llm), run.id)).toEqual({ kind: 'fenced' });
     expect(inner.calls).toHaveLength(1);
-    expect((await getRun(db, run.id))?.status).toBe('cancelled');
+    expect((await getRunGlobal(db, run.id))?.status).toBe('cancelled');
     expect(await leftovers(run.id)).toBe(0);
   });
 
@@ -281,7 +290,9 @@ describe('executeRun', () => {
       model: 'mock',
       async complete(req) {
         if (inner.calls.length === 0) {
-          await expireLease(db, run.id);
+          await db.execute(
+            sql`update runs set lease_expires_at = clock_timestamp() where id = ${run.id}`,
+          );
           await claimRun(db, run.id, 'other-worker');
         }
         return inner.complete(req);
@@ -289,7 +300,7 @@ describe('executeRun', () => {
     };
 
     expect(await executeRun(deps(llm), run.id)).toEqual({ kind: 'fenced' });
-    expect(await getRun(db, run.id)).toMatchObject({
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'running',
       attempt: 2,
       workerId: 'other-worker',
@@ -297,13 +308,17 @@ describe('executeRun', () => {
   });
 
   it('records clone failures as errors', async () => {
-    const run = await createRun(db, {
-      repoUrl: pathToFileURL(join(origin, 'missing')).href,
-      task: 't',
-      testCommand: 'true',
-    });
+    const run = await createRun(
+      db,
+      {
+        repoUrl: pathToFileURL(join(origin, 'missing')).href,
+        task: 't',
+        testCommand: 'true',
+      },
+      DEFAULT_TENANT_ID,
+    );
     await executeRun(deps(createMockProvider(fixScript)), run.id);
-    expect(await getRun(db, run.id)).toMatchObject({
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'error',
       failureKind: 'clone_failed',
     });
@@ -312,7 +327,7 @@ describe('executeRun', () => {
   it('refuses file urls unless the worker allows them', async () => {
     const run = await newRun();
     await executeRun(deps(createMockProvider(fixScript), { allowFileRepos: false }), run.id);
-    const done = await getRun(db, run.id);
+    const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ status: 'error', failureKind: 'clone_failed' });
     expect(done?.failureDetail).toMatch(/not allowed/);
   });
@@ -323,7 +338,7 @@ describe('executeRun', () => {
       () => new LLMError({ kind: 'auth', provider: 'mock', message: 'bad key' }),
     );
     await executeRun(deps(llm), run.id);
-    expect(await getRun(db, run.id)).toMatchObject({
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'error',
       failureKind: 'llm_auth',
       failureDetail: 'bad key',
@@ -338,7 +353,7 @@ describe('executeRun', () => {
       model: 'mock',
       complete: (req) =>
         new Promise((_resolve, reject) => {
-          setTimeout(() => void cancelRun(db, run.id), 500);
+          setTimeout(() => void cancelRun(db, run.id, DEFAULT_TENANT_ID), 500);
           req.signal?.addEventListener('abort', () =>
             reject(new LLMError({ kind: 'aborted', provider: 'mock', message: 'aborted' })),
           );
@@ -348,7 +363,7 @@ describe('executeRun', () => {
     const started = performance.now();
     expect(await executeRun(deps(hanging), run.id)).toEqual({ kind: 'fenced' });
     expect(performance.now() - started).toBeLessThan(15_000);
-    expect((await getRun(db, run.id))?.status).toBe('cancelled');
+    expect((await getRunGlobal(db, run.id))?.status).toBe('cancelled');
     expect(await leftovers(run.id)).toBe(0);
   });
 
@@ -361,7 +376,8 @@ describe('executeRun', () => {
       provider: 'mock',
       model: 'mock',
       complete(req) {
-        if (inner.calls.length === 0) setTimeout(() => void cancelRun(db, run.id), 1500);
+        if (inner.calls.length === 0)
+          setTimeout(() => void cancelRun(db, run.id, DEFAULT_TENANT_ID), 1500);
         return inner.complete(req);
       },
     };
@@ -375,19 +391,30 @@ describe('executeRun', () => {
 
 describe('conversations', () => {
   const session = (testCommand?: string) =>
-    createSession(db, {
-      mode: 'auto',
-      repoUrl,
-      message: 'Fix the add function.',
-      ...(testCommand ? { testCommand } : {}),
-    });
+    createSession(
+      db,
+      {
+        mode: 'auto',
+        repoUrl,
+        message: 'Fix the add function.',
+        ...(testCommand ? { testCommand } : {}),
+      },
+      DEFAULT_TENANT_ID,
+    );
 
   it('continues from the previous turn, with its history', async () => {
     const { session: s, run: first } = await session('node --test');
     await executeRun(deps(createMockProvider(fixScript)), first.id);
-    expect((await getRun(db, first.id))?.status).toBe('succeeded');
+    expect((await getRunGlobal(db, first.id))?.status).toBe('succeeded');
 
-    const next = await addTurn(db, s.id, 'Now add a subtract helper in src/subtract.js.', 'auto');
+    const next = await addTurn(
+      db,
+      s.id,
+      'Now add a subtract helper in src/subtract.js.',
+      'auto',
+      undefined,
+      DEFAULT_TENANT_ID,
+    );
     if (!next.ok) throw new Error('turn 2 was refused');
 
     const turn2 = createMockProvider([
@@ -410,10 +437,10 @@ describe('conversations', () => {
       ['user', 'Now add a subtract helper in src/subtract.js.'],
     ]);
 
-    const viewed = (await listRunEvents(db, next.run.id, { attempt: 1 }))[1]!;
+    const viewed = (await listRunEvents(db, next.run.id, { attempt: 1 }, DEFAULT_TENANT_ID))[1]!;
     expect(viewed.data.output).toContain('return a + b;');
 
-    const diff = (await getRun(db, next.run.id))?.diff ?? '';
+    const diff = (await getRunGlobal(db, next.run.id))?.diff ?? '';
     expect(diff).toContain('+  return a + b;');
     expect(diff).toContain('+export const subtract = (a, b) => a - b;');
   });
@@ -421,9 +448,16 @@ describe('conversations', () => {
   it('keeps an Ask turn read-only and carries the earlier changes forward', async () => {
     const { session: s, run: first } = await session('node --test');
     await executeRun(deps(createMockProvider(fixScript)), first.id);
-    const fixed = (await getRun(db, first.id))!.diff;
+    const fixed = (await getRunGlobal(db, first.id))!.diff;
 
-    const next = await addTurn(db, s.id, 'Why did add fail before?', 'plan');
+    const next = await addTurn(
+      db,
+      s.id,
+      'Why did add fail before?',
+      'plan',
+      undefined,
+      DEFAULT_TENANT_ID,
+    );
     if (!next.ok) throw new Error('turn 2 was refused');
     const ask = createMockProvider([
       call('str_replace_edit', { path: 'src/math.js', old_str: 'a + b', new_str: 'a - b' }),
@@ -434,7 +468,7 @@ describe('conversations', () => {
     expect(outcome).toMatchObject({ kind: 'completed', status: 'succeeded' });
 
     expect(ask.calls[0]!.tools!.map((t) => t.name)).toEqual(['grep', 'glob', 'view_file']);
-    const done = (await getRun(db, next.run.id))!;
+    const done = (await getRunGlobal(db, next.run.id))!;
     expect(done).toMatchObject({ mode: 'plan', summary: 'It subtracted instead of adding.' });
     expect(done.diff).toBe(fixed);
     expect(done.timings?.map((t) => t.phase)).not.toContain('verify');
@@ -449,13 +483,17 @@ describe('conversations', () => {
     ]);
     const outcome = await executeRun(deps(llm), run.id);
     expect(outcome).toMatchObject({ kind: 'completed', status: 'succeeded' });
-    expect((await getRun(db, run.id))?.checks).toMatchObject([
+    expect((await getRunGlobal(db, run.id))?.checks).toMatchObject([
       { kind: 'secret', severity: 'block', file: '.env' },
     ]);
   });
 
   it('stops a run that fills the disk and says why', async () => {
-    const { run } = await createSession(db, { mode: 'auto', repoUrl, message: 'Make a big file.' });
+    const { run } = await createSession(
+      db,
+      { mode: 'auto', repoUrl, message: 'Make a big file.' },
+      DEFAULT_TENANT_ID,
+    );
     const llm = createMockProvider([
       call('run_command', {
         command: 'head -c 20000000 /dev/urandom > big.bin && sleep 30',
@@ -469,7 +507,7 @@ describe('conversations', () => {
       deps(llm, { diskLimitMb: 5, diskCheckMs: 200, log: (l) => lines.push(l) }),
       run.id,
     );
-    const done = await getRun(db, run.id);
+    const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ status: 'error', failureKind: 'disk_limit' });
     expect(done?.failureDetail).toMatch(
       /^the sandbox was stopped because it wrote \d+ MB, over its 5 MB disk limit$/,
@@ -479,24 +517,28 @@ describe('conversations', () => {
   });
 
   it('answers a question without rerunning a test command it found in the repo', async () => {
-    const { run } = await createSession(db, {
-      mode: 'auto',
-      repoUrl,
-      message: 'What does multiply do?',
-    });
+    const { run } = await createSession(
+      db,
+      {
+        mode: 'auto',
+        repoUrl,
+        message: 'What does multiply do?',
+      },
+      DEFAULT_TENANT_ID,
+    );
     const llm = createMockProvider([
       call('view_file', { path: 'src/math.js' }),
       say('It multiplies its two arguments.'),
     ]);
 
     expect(await executeRun(deps(llm), run.id)).toMatchObject({ status: 'succeeded' });
-    expect(await getRun(db, run.id)).toMatchObject({
+    expect(await getRunGlobal(db, run.id)).toMatchObject({
       status: 'succeeded',
       summary: 'It multiplies its two arguments.',
       diff: '',
       failureKind: null,
     });
-    const done = await getRun(db, run.id);
+    const done = await getRunGlobal(db, run.id);
     expect(done).toMatchObject({ testCommand: 'npm test', verify: null });
     expect(llm.calls[0]!.tools!.map((t) => t.name)).toContain('run_tests');
   });
@@ -509,11 +551,11 @@ describe('conversations', () => {
       summary: 'done',
       diff: 'diff --git a/src/math.js b/src/math.js\n--- a/src/math.js\n+++ b/src/math.js\n@@ -1,1 +1,1 @@\n-this line is not in the file\n+replacement\n',
     });
-    const next = await addTurn(db, s.id, 'continue', 'auto');
+    const next = await addTurn(db, s.id, 'continue', 'auto', undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('turn 2 was refused');
 
     await executeRun(deps(createMockProvider(fixScript)), next.run.id);
-    const done = await getRun(db, next.run.id);
+    const done = await getRunGlobal(db, next.run.id);
     expect(done).toMatchObject({ status: 'error', failureKind: 'apply_failed' });
     expect(done?.failureDetail).toMatch(/no longer apply to the branch.*Start a new chat/s);
     expect((done?.timings ?? []).map((t) => t.phase)).toEqual([
@@ -527,8 +569,8 @@ describe('conversations', () => {
 
   it('starts from the base branch when the previous turn recorded no changes', async () => {
     const { session: s, run: first } = await session();
-    await cancelRun(db, first.id);
-    const next = await addTurn(db, s.id, 'try again', 'auto');
+    await cancelRun(db, first.id, DEFAULT_TENANT_ID);
+    const next = await addTurn(db, s.id, 'try again', 'auto', undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('turn 2 was refused');
 
     const llm = createMockProvider([say('ok')]);
@@ -537,6 +579,6 @@ describe('conversations', () => {
       role: 'assistant',
       content: [{ type: 'text', text: '(this turn ended without a reply: cancelled)' }],
     });
-    expect((await getRun(db, next.run.id))?.status).toBe('succeeded');
+    expect((await getRunGlobal(db, next.run.id))?.status).toBe('succeeded');
   });
 });

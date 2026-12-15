@@ -107,11 +107,17 @@ export function githubApp(config: GitHubAppConfig) {
     }
   }
 
-  async function token(ref: RepoRef): Promise<string> {
-    const key = `${ref.owner}/${ref.repo}`.toLowerCase();
+  async function token(ref: RepoRef, allowed: readonly number[]): Promise<string> {
+    const id = await installationId(ref);
+    if (!allowed.includes(id)) {
+      throw new NotInstalledError(
+        'This repository has no GitHub installation bound to this tenant.',
+        404,
+      );
+    }
+    const key = `${id}:${ref.owner}/${ref.repo}`.toLowerCase();
     const cached = tokens.get(key);
     if (cached && cached.expiresAt - REFRESH_BEFORE_MS > now()) return cached.token;
-    const id = await installationId(ref);
     const res = await call<{ token: string; expires_at: string }>(
       'POST',
       `/app/installations/${id}/access_tokens`,
@@ -122,7 +128,8 @@ export function githubApp(config: GitHubAppConfig) {
     return res.token;
   }
 
-  const asRepo = async (ref: RepoRef) => `token ${await token(ref)}`;
+  const asRepo = async (ref: RepoRef, allowed: readonly number[]) =>
+    `token ${await token(ref, allowed)}`;
 
   async function installationToken(id: number): Promise<string> {
     const key = `installation:${id}`;
@@ -155,30 +162,38 @@ export function githubApp(config: GitHubAppConfig) {
     installationId,
     token,
 
-    async defaultBranch(ref: RepoRef): Promise<string> {
+    async defaultBranch(ref: RepoRef, allowed: readonly number[]): Promise<string> {
       const repo = await call<{ default_branch: string }>(
         'GET',
         `/repos/${ref.owner}/${ref.repo}`,
-        await asRepo(ref),
+        await asRepo(ref, allowed),
       );
       return repo.default_branch;
     },
 
-    async findPullRequest(ref: RepoRef, branch: string): Promise<PullRequest | null> {
+    async findPullRequest(
+      ref: RepoRef,
+      branch: string,
+      allowed: readonly number[],
+    ): Promise<PullRequest | null> {
       const head = encodeURIComponent(`${ref.owner}:${branch}`);
       const open = await call<{ number: number; html_url: string }[]>(
         'GET',
         `/repos/${ref.owner}/${ref.repo}/pulls?state=open&head=${head}`,
-        await asRepo(ref),
+        await asRepo(ref, allowed),
       );
       return open[0] ? { number: open[0].number, url: open[0].html_url } : null;
     },
 
-    async openPullRequest(ref: RepoRef, pr: NewPullRequest): Promise<PullRequest> {
+    async openPullRequest(
+      ref: RepoRef,
+      pr: NewPullRequest,
+      allowed: readonly number[],
+    ): Promise<PullRequest> {
       const res = await call<{ number: number; html_url: string }>(
         'POST',
         `/repos/${ref.owner}/${ref.repo}/pulls`,
-        await asRepo(ref),
+        await asRepo(ref, allowed),
         pr,
       );
       return { number: res.number, url: res.html_url };
@@ -189,14 +204,9 @@ export function githubApp(config: GitHubAppConfig) {
       return `${html_url}/installations/new`;
     },
 
-    async listRepos(): Promise<InstalledRepo[]> {
-      const installations = await pages(
-        (page) => `/app/installations?per_page=${PAGE}&page=${page}`,
-        () => Promise.resolve(asApp()),
-        (body) => body as { id: number }[],
-      );
+    async listRepos(allowed: readonly number[]): Promise<InstalledRepo[]> {
       const repos = await Promise.all(
-        installations.map(({ id }) =>
+        allowed.map((id) =>
           pages(
             (page) => `/installation/repositories?per_page=${PAGE}&page=${page}`,
             async () => `token ${await installationToken(id)}`,
@@ -218,10 +228,10 @@ export function githubApp(config: GitHubAppConfig) {
         .sort((a, b) => (b.pushedAt ?? '').localeCompare(a.pushedAt ?? ''));
     },
 
-    async listBranches(ref: RepoRef): Promise<string[]> {
+    async listBranches(ref: RepoRef, allowed: readonly number[]): Promise<string[]> {
       const branches = await pages(
         (page) => `/repos/${ref.owner}/${ref.repo}/branches?per_page=${PAGE}&page=${page}`,
-        () => asRepo(ref),
+        () => asRepo(ref, allowed),
         (body) => body as { name: string }[],
       );
       return branches.map((b) => b.name);

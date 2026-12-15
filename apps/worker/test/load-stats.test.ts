@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createDb, getRun } from '@pullo/db';
+import { createDb, getRunGlobal } from '@pullo/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runLoad } from '../scripts/load.ts';
 import {
@@ -24,7 +24,9 @@ const progressQuery = vi.hoisted(() => vi.fn());
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn() }));
 vi.mock('@pullo/db', () => ({
   createDb: vi.fn(() => ({ db: {}, pool: { query: progressQuery, end: vi.fn() } })),
-  getRun: vi.fn(() => ({ id: 'turn', status: 'succeeded', createdAt: new Date() })),
+  getRunGlobal: vi.fn(() => ({ id: 'turn', status: 'succeeded', createdAt: new Date() })),
+  createApiKey: vi.fn(() => Promise.resolve('pk_test')),
+  DEFAULT_TENANT_ID: 'default',
 }));
 vi.mock(import('../scripts/lib/harness.ts'), async (original) => ({
   ...(await original()),
@@ -129,7 +131,7 @@ describe('runLoad', () => {
       progressQuery.mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce({
         rows: [{ status: 'running', count: 2 }],
       });
-      vi.mocked(getRun).mockImplementationOnce(() => {
+      vi.mocked(getRunGlobal).mockImplementationOnce(() => {
         expect(vi.getTimerCount()).toBe(0);
         return Promise.resolve(undefined);
       });
@@ -187,7 +189,7 @@ describe('runLoad', () => {
     expect(spawnWorker).not.toHaveBeenCalled();
     expect(removeSandboxes).not.toHaveBeenCalled();
     expect(createDb).toHaveBeenCalledWith('postgres://external');
-    expect(getRun).toHaveBeenCalledWith({}, 'turn');
+    expect(getRunGlobal).toHaveBeenCalledWith({}, 'turn');
     expect(post).toHaveBeenCalledWith(
       'https://fleet.test/sessions',
       expect.objectContaining({

@@ -17,9 +17,25 @@ const idle: Input = {
   serviceTimeS: 15,
   queued: 0,
   running: 0,
+  tenants: [],
   hosts: [],
   params,
 };
+/** Single-tenant cases describe demand by its totals; the tenant list mirrors them uncapped. */
+const withTenants = (input: Input): Input =>
+  input.tenants.length > 0
+    ? input
+    : {
+        ...input,
+        tenants: [
+          {
+            arrivalRatePerS: input.arrivalRatePerS,
+            eligible: input.queued,
+            occupied: input.running,
+            maxRunning: null,
+          },
+        ],
+      };
 const host = (instanceId: string, overrides: Partial<Host> = {}): Host => ({
   instanceId,
   lifecycleState: 'InService',
@@ -105,9 +121,45 @@ describe('plan', () => {
     ],
     ['clamps scale-out at maxHosts', { queued: 100 }, { desiredHosts: 3 }],
     ['avoids duplicate launches during ASG lag', { desired: 3, queued: 3 }, { desiredHosts: 3 }],
+    [
+      "doesn't scale past a capped tenant's flood",
+      {
+        tenants: [
+          { arrivalRatePerS: 1, eligible: 100, occupied: 0, maxRunning: 2 },
+          { arrivalRatePerS: 0, eligible: 1, occupied: 0, maxRunning: null },
+        ],
+      },
+      { desiredHosts: 2 },
+    ],
+    [
+      'lets a capped flood go without pinning hosts it cannot fill',
+      {
+        hosts: [b, a, host('e')],
+        tenants: [{ arrivalRatePerS: 0, eligible: 50, occupied: 1, maxRunning: 2 }],
+      },
+      { desiredHosts: 3, drain: ['a', 'e'] },
+    ],
+    [
+      'keeps room for turns already running above a lowered cap',
+      { tenants: [{ arrivalRatePerS: 0, eligible: 3, occupied: 4, maxRunning: 1 }] },
+      { desiredHosts: 2 },
+    ],
+    [
+      'sums fractional tenant rates before rounding',
+      {
+        lastArrivalAt: now,
+        tenants: Array.from({ length: 4 }, () => ({
+          arrivalRatePerS: 0.01,
+          eligible: 0,
+          occupied: 0,
+          maxRunning: null,
+        })),
+      },
+      { desiredHosts: 1 },
+    ],
   ];
   it.each(cases)('%s', (_, input, expected) => {
-    expect(plan({ ...idle, ...input })).toEqual({
+    expect(plan(withTenants({ ...idle, ...input }))).toEqual({
       desiredHosts: 0,
       drain: [],
       undrain: [],

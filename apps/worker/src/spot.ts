@@ -1,11 +1,11 @@
-import type { Worker } from 'bullmq';
 import { z } from 'zod';
+import type { Pausable } from './fleet.ts';
 
 const IMDS = 'http://169.254.169.254/latest';
 const notice = z.object({ action: z.enum(['hibernate', 'stop', 'terminate']) });
 
 type SpotOptions = {
-  worker: Pick<Worker, 'pause'>;
+  worker: Pausable;
   evacuate: AbortController;
   fetch?: typeof fetch;
   log: (line: string) => void;
@@ -33,7 +33,7 @@ export function watchSpot({ worker, evacuate, fetch = globalThis.fetch, log }: S
       if (!response.ok) throw new Error(`IMDS instance-action HTTP ${response.status}`);
       const { action } = notice.parse(await response.json());
       if (stopped) return;
-      await worker.pause(true);
+      await worker.pause();
       stop();
       log(`spot interruption (${action}), evacuating runs`);
       evacuate.abort();

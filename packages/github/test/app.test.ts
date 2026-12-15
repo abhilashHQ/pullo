@@ -43,7 +43,7 @@ describe('githubApp', () => {
       now: () => Date.UTC(2026, 9, 27, 12),
     });
 
-    expect(await app.token(repo)).toBe('ghs_one');
+    expect(await app.token(repo, [77])).toBe('ghs_one');
     expect(gh.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       'GET /repos/acme/demo/installation',
       'POST /app/installations/77/access_tokens',
@@ -60,6 +60,7 @@ describe('githubApp', () => {
     let minted = 0;
     const gh = fakeGitHub({
       'GET /repos/acme/demo/installation': () => [200, { id: 77 }],
+      'GET /repos/Acme/Demo/installation': () => [200, { id: 77 }],
       'POST /app/installations/77/access_tokens': () => [
         201,
         { token: `ghs_${++minted}`, expires_at: new Date(clock + 60 * 60_000).toISOString() },
@@ -67,16 +68,19 @@ describe('githubApp', () => {
     });
     const app = githubApp({ appId: '1', privateKey: pem, fetch: gh.fetch, now: () => clock });
 
-    expect(await app.token(repo)).toBe('ghs_1');
+    expect(await app.token(repo, [77])).toBe('ghs_1');
+    await expect(app.token(repo, [88])).rejects.toBeInstanceOf(NotInstalledError);
+    await expect(app.listBranches(repo, [])).rejects.toBeInstanceOf(NotInstalledError);
+    expect(minted).toBe(1);
     clock += 50 * 60_000;
-    expect(await app.token({ owner: 'Acme', repo: 'Demo' })).toBe('ghs_1');
+    expect(await app.token({ owner: 'Acme', repo: 'Demo' }, [77])).toBe('ghs_1');
     clock += 6 * 60_000;
-    expect(await app.token(repo)).toBe('ghs_2');
+    expect(await app.token(repo, [77])).toBe('ghs_2');
   });
 
   it('says plainly when the app is not installed on the repository', async () => {
     const app = githubApp({ appId: '1', privateKey: pem, fetch: fakeGitHub({}).fetch });
-    const err = await app.token(repo).catch((e: unknown) => e);
+    const err = await app.token(repo, [77]).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(NotInstalledError);
     expect((err as Error).message).toBe(
       'the pullo GitHub App is not installed on acme/demo; install it on that repository first',
@@ -92,7 +96,7 @@ describe('githubApp', () => {
       ],
     });
     const app = githubApp({ appId: '1', privateKey: pem, fetch: gh.fetch });
-    await expect(app.token(repo)).rejects.toMatchObject({
+    await expect(app.token(repo, [77])).rejects.toMatchObject({
       status: 403,
       message:
         'POST /app/installations/77/access_tokens failed (403): Resource not accessible by integration',
@@ -136,14 +140,14 @@ describe('githubApp', () => {
     });
     const app = githubApp({ appId: '1', privateKey: pem, fetch: gh.fetch });
 
-    expect(await app.defaultBranch(repo)).toBe('main');
-    expect(await app.findPullRequest(repo, 'pullo/a-1')).toBeNull();
-    expect(await app.findPullRequest(repo, 'pullo/b-2')).toEqual({
+    expect(await app.defaultBranch(repo, [77])).toBe('main');
+    expect(await app.findPullRequest(repo, 'pullo/a-1', [77])).toBeNull();
+    expect(await app.findPullRequest(repo, 'pullo/b-2', [77])).toEqual({
       number: 7,
       url: 'https://github.com/acme/demo/pull/7',
     });
     const pr = { head: 'pullo/a-1', base: 'main', title: 'Fix a', body: 'Body' };
-    expect(await app.openPullRequest(repo, pr)).toEqual({
+    expect(await app.openPullRequest(repo, pr, [77])).toEqual({
       number: 8,
       url: 'https://github.com/acme/demo/pull/8',
     });
@@ -191,7 +195,10 @@ describe('githubApp', () => {
       now: () => Date.UTC(2026, 9, 27, 12),
     });
 
-    const repos = await app.listRepos();
+    expect(await app.listRepos([])).toEqual([]);
+    expect((await app.listRepos([1])).map((r) => r.fullName)).toEqual(['acme/old']);
+    expect(gh.calls.some((c) => c.url.includes('/installations/2/'))).toBe(false);
+    const repos = await app.listRepos([1, 2]);
     expect(repos.map((r) => r.fullName)).toEqual(['me/new', 'acme/old']);
     expect(repos[0]).toMatchObject({ owner: 'me', name: 'new', url: 'https://github.com/me/new' });
     expect(gh.calls.find((c) => c.url === '/app/installations/1/access_tokens')!.body).toEqual({

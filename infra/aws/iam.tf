@@ -65,7 +65,8 @@ resource "aws_iam_role_policy" "control" {
           StringEquals = { "autoscaling:ResourceTag/project" = "pullo" }
         }
       },
-      # The box builds the fleet image itself (it is arm64), so the laptop needs no Docker for it.
+      # The box builds the api and fleet images (arm64, native) and the worker image (amd64, under
+      # emulation) itself, so the laptop needs no Docker for them.
       {
         Effect = "Allow"
         Action = [
@@ -75,7 +76,7 @@ resource "aws_iam_role_policy" "control" {
           "ecr:CompleteLayerUpload",
           "ecr:PutImage",
         ]
-        Resource = aws_ecr_repository.images["pullo-fleet"].arn
+        Resource = [for k in ["pullo-api", "pullo-worker", "pullo-fleet"] : aws_ecr_repository.images[k].arn]
       },
     ]
   })

@@ -1,7 +1,7 @@
-import type { Worker } from 'bullmq';
+export type Pausable = { pause(): Promise<void>; resume(): Promise<void> };
 
 type DrainOptions = {
-  worker: Pick<Worker, 'pause' | 'resume'>;
+  worker: Pausable;
   drainRequested: () => Promise<boolean>;
   markDrained: () => Promise<void>;
   busy: () => number;
@@ -31,7 +31,7 @@ export function watchDrain(options: DrainOptions) {
         return;
       }
       if (!draining) {
-        await options.worker.pause(true);
+        await options.worker.pause();
         draining = true;
         options.log('draining, paused claiming runs');
       }

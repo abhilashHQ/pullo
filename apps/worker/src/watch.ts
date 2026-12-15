@@ -8,6 +8,7 @@ export function watchRun(
   attempt: number,
   intervalMs: number,
   onLost: () => void,
+  leaseMs?: number,
 ): () => void {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
@@ -15,7 +16,7 @@ export function watchRun(
   const tick = async () => {
     try {
       // renewing the lease doubles as the check: it fails once the run is cancelled or taken over
-      if (!(await heartbeat(db, runId, attempt))) {
+      if (!(await heartbeat(db, runId, attempt, leaseMs))) {
         onLost();
         return;
       }

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_TENANT_ID, bindInstallation, createTenant } from '@pullo/db';
+import { testDb, type TestDb } from '@pullo/db/testing';
 import { NotInstalledError } from '@pullo/github';
 import { CloneError, cloneRepo, remoteHead, repoToken } from '../src/clone.ts';
 
@@ -88,30 +90,58 @@ describe('remoteHead', () => {
 });
 
 describe('repoToken', () => {
+  let db: TestDb;
+  beforeAll(async () => {
+    db = await testDb();
+    await bindInstallation(db, DEFAULT_TENANT_ID, 77);
+  });
+  afterAll(async () => {
+    await db.$client.close();
+  });
   const url = 'https://github.com/acme/private-lib';
+
+  it('does not request a token for a tenant without a binding', async () => {
+    const tenant = await createTenant(db, { name: 'unbound' });
+    let minted = false;
+    const github = {
+      token: () => {
+        minted = true;
+        return Promise.resolve('token');
+      },
+    };
+    expect(await repoToken(db, tenant.id, github, url)).toBeNull();
+    expect(minted).toBe(false);
+  });
 
   it('asks the app for a token scoped to that repo', async () => {
     const asked: unknown[] = [];
     const github = { token: (ref: unknown) => (asked.push(ref), Promise.resolve('tok')) };
-    expect(await repoToken(github, url)).toBe('tok');
+    expect(await repoToken(db, DEFAULT_TENANT_ID, github, url)).toBe('tok');
     expect(asked).toEqual([{ owner: 'acme', repo: 'private-lib' }]);
   });
 
   it('clones anonymously without an app, off GitHub, or where the app is not installed', async () => {
     const notInstalled = { token: () => Promise.reject(new NotInstalledError('no', 404)) };
     const lines: string[] = [];
-    expect(await repoToken(undefined, url)).toBeNull();
+    expect(await repoToken(db, DEFAULT_TENANT_ID, undefined, url)).toBeNull();
     expect(
-      await repoToken({ token: () => Promise.resolve('tok') }, 'https://gitlab.com/a/b'),
+      await repoToken(
+        db,
+        DEFAULT_TENANT_ID,
+        { token: () => Promise.resolve('tok') },
+        'https://gitlab.com/a/b',
+      ),
     ).toBeNull();
-    expect(await repoToken(notInstalled, url, (l) => lines.push(l))).toBeNull();
+    expect(
+      await repoToken(db, DEFAULT_TENANT_ID, notInstalled, url, (l) => lines.push(l)),
+    ).toBeNull();
     expect(lines).toEqual([]);
   });
 
   it('logs and falls back when GitHub fails for another reason', async () => {
     const lines: string[] = [];
     const down = { token: () => Promise.reject(new Error('502 from GitHub')) };
-    expect(await repoToken(down, url, (l) => lines.push(l))).toBeNull();
+    expect(await repoToken(db, DEFAULT_TENANT_ID, down, url, (l) => lines.push(l))).toBeNull();
     expect(lines).toEqual(['clone: no app token, cloning anonymously: 502 from GitHub']);
   });
 });

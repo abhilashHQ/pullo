@@ -10,8 +10,13 @@
  * sees its jobs. Needs the pullo-sandbox image and Redis on REDIS_URL.
  */
 import { parseArgs } from 'node:util';
-import { createDb, createSession, getRun, readJournal, type Run } from '@pullo/db';
-import { createRedis, createRunsQueue, enqueueRun } from '@pullo/queue';
+import {
+  createDb,
+  createDefaultTenantSession,
+  getRunGlobal,
+  readJournal,
+  type Run,
+} from '@pullo/db';
 import {
   fixScript,
   logger,
@@ -46,8 +51,6 @@ async function main() {
   const { repoUrl } = bench;
   log(`work dir ${bench.work}`);
   const { db, pool } = createDb(bench.dbUrl);
-  const redis = createRedis(bench.redisUrl);
-  const queue = createRunsQueue(redis);
 
   let generation = 0;
   const spawn = (): Proc =>
@@ -60,13 +63,12 @@ async function main() {
   const started = Date.now();
   const runIds: string[] = [];
   for (let i = 0; i < RUNS; i++) {
-    const { run } = await createSession(db, {
+    const { run } = await createDefaultTenantSession(db, {
       mode: 'auto',
       repoUrl,
       message: `Make the tests pass (${i + 1}).`,
       testCommand: 'node --test',
     });
-    await enqueueRun(queue, run.id, 0);
     runIds.push(run.id);
   }
   log(`queued ${RUNS} turns; starting ${WORKERS} workers x ${args.concurrency}`);
@@ -80,7 +82,7 @@ async function main() {
 
   let lastKill = Date.now();
   while (Date.now() < deadline) {
-    const runs = await Promise.all(runIds.map((id) => getRun(db, id)));
+    const runs = await Promise.all(runIds.map((id) => getRunGlobal(db, id)));
     const open = runs.filter((r) => !terminal(r));
     if (open.length === 0) break;
 
@@ -109,7 +111,7 @@ async function main() {
   const takeovers: number[] = [];
   let attemptsOver1 = 0;
   for (const id of runIds) {
-    const run = await getRun(db, id);
+    const run = await getRunGlobal(db, id);
     const journal = await readJournal(db, id);
     const short = id.slice(0, 8);
     if (run?.status !== 'succeeded')
@@ -174,8 +176,6 @@ async function main() {
   };
   console.log(JSON.stringify(summary, null, 2));
 
-  await queue.close();
-  await redis.quit();
   await pool.end();
   process.exit(failures.length ? 1 : 0);
 }

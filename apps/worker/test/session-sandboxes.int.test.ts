@@ -3,7 +3,7 @@ import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { addTurn, createSession, getRun, listRunEvents } from '@pullo/db';
+import { DEFAULT_TENANT_ID, addTurn, createSession, getRunGlobal, listRunEvents } from '@pullo/db';
 import { reset, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider, type ContentBlock, type LLMProvider } from '@pullo/llm';
 import { listSandboxes } from '@pullo/sandbox';
@@ -54,14 +54,18 @@ const containers = async () =>
   (await listSandboxes(new Docker(), {})).filter((s) => s.owner === 'kept-test').length;
 
 async function twoTurns(dir: string, first: { content: ContentBlock[] }[], between?: () => void) {
-  const { session, run } = await createSession(db, {
-    mode: 'auto',
-    repoUrl: pathToFileURL(dir).href,
-    message: 'first',
-  });
+  const { session, run } = await createSession(
+    db,
+    {
+      mode: 'auto',
+      repoUrl: pathToFileURL(dir).href,
+      message: 'first',
+    },
+    DEFAULT_TENANT_ID,
+  );
   await executeRun(deps(createMockProvider(first)), run.id);
   between?.();
-  const next = await addTurn(db, session.id, 'second', 'auto');
+  const next = await addTurn(db, session.id, 'second', 'auto', undefined, DEFAULT_TENANT_ID);
   if (!next.ok) throw new Error('turn 2 was refused');
   const lines: string[] = [];
   const probe = 'test -e /home/node/marker && echo kept || echo fresh';
@@ -75,8 +79,8 @@ async function twoTurns(dir: string, first: { content: ContentBlock[] }[], betwe
     ),
     next.run.id,
   );
-  const [, out] = await listRunEvents(db, next.run.id, { attempt: 1 });
-  return { lines, output: String(out?.data.output), run: await getRun(db, next.run.id) };
+  const [, out] = await listRunEvents(db, next.run.id, { attempt: 1 }, DEFAULT_TENANT_ID);
+  return { lines, output: String(out?.data.output), run: await getRunGlobal(db, next.run.id) };
 }
 
 const leaveMarker = [
@@ -149,11 +153,15 @@ describe('session sandboxes', () => {
 
   it('leaves nothing staged, so the next turn can git restore its own changes', async () => {
     const dir = await origin();
-    const { session, run } = await createSession(db, {
-      mode: 'auto',
-      repoUrl: pathToFileURL(dir).href,
-      message: 'edit',
-    });
+    const { session, run } = await createSession(
+      db,
+      {
+        mode: 'auto',
+        repoUrl: pathToFileURL(dir).href,
+        message: 'edit',
+      },
+      DEFAULT_TENANT_ID,
+    );
     await executeRun(
       deps(
         createMockProvider([
@@ -163,9 +171,9 @@ describe('session sandboxes', () => {
       ),
       run.id,
     );
-    expect((await getRun(db, run.id))?.diff).toContain('+// edited');
+    expect((await getRunGlobal(db, run.id))?.diff).toContain('+// edited');
 
-    const next = await addTurn(db, session.id, 'undo it', 'auto');
+    const next = await addTurn(db, session.id, 'undo it', 'auto', undefined, DEFAULT_TENANT_ID);
     if (!next.ok) throw new Error('turn 2 was refused');
     await executeRun(
       deps(
@@ -179,23 +187,27 @@ describe('session sandboxes', () => {
       ),
       next.run.id,
     );
-    const undone = await getRun(db, next.run.id);
+    const undone = await getRunGlobal(db, next.run.id);
     expect(undone?.timings?.[0]?.phase).toBe('resume');
     expect(undone?.diff).toBe('');
   });
 
   it("doesn't keep a sandbox from a turn that ended in an error", async () => {
-    const { run } = await createSession(db, {
-      mode: 'auto',
-      repoUrl: pathToFileURL(await origin()).href,
-      message: 'first',
-    });
+    const { run } = await createSession(
+      db,
+      {
+        mode: 'auto',
+        repoUrl: pathToFileURL(await origin()).href,
+        message: 'first',
+      },
+      DEFAULT_TENANT_ID,
+    );
     const broken = createMockProvider(() => {
       throw new Error('provider exploded');
     });
     await executeRun(deps(broken), run.id);
 
-    expect((await getRun(db, run.id))?.status).toBe('error');
+    expect((await getRunGlobal(db, run.id))?.status).toBe('error');
     expect(sessions.size()).toBe(0);
   });
 });

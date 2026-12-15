@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { checkAdmission, lastHeartbeat, notifyRunsReady, settleAttempt } from './scheduling.ts';
 import { approvals, runs } from './schema.ts';
 import type {
   Approval,
@@ -17,33 +18,69 @@ export const DEFAULT_LEASE_MS = 30_000;
 /** Takeovers in a row without a new journal step before a turn is given up as a crash loop. */
 export const MAX_LOST_ATTEMPTS = 5;
 
-const leaseExpired = (leaseMs: number) =>
-  or(
-    isNull(runs.heartbeatAt),
-    lt(runs.heartbeatAt, sql`now() - make_interval(secs => ${leaseMs / 1000})`),
-  );
+const leaseExpired = () =>
+  or(isNull(runs.leaseExpiresAt), lte(runs.leaseExpiresAt, sql`clock_timestamp()`));
+
+export const leaseRenewal = (leaseMs: number) => ({
+  heartbeatAt: sql`clock_timestamp()`,
+  leaseExpiresAt: sql`clock_timestamp() + make_interval(secs => ${leaseMs / 1000})`,
+});
 
 const fenced = (id: string, attempt: number) =>
   and(eq(runs.id, id), eq(runs.attempt, attempt), eq(runs.status, 'running'));
 
-export async function createRun(db: Db, input: CreateRunInput): Promise<Run> {
-  const [run] = await db
-    .insert(runs)
-    .values({ ...input, mode: 'auto' })
-    .returning();
-  return run!;
+export const holdsLease = (id: string, attempt: number) =>
+  and(fenced(id, attempt), gt(runs.leaseExpiresAt, sql`clock_timestamp()`));
+
+export async function createRun(db: Db, input: CreateRunInput, tenantId: string): Promise<Run> {
+  return db.transaction(async (tx) => {
+    await checkAdmission(tx, tenantId);
+    const [run] = await tx
+      .insert(runs)
+      .values({
+        ...input,
+        tenantId,
+        mode: 'auto',
+        createdAt: sql`clock_timestamp()`,
+        queuedAt: sql`clock_timestamp()`,
+      })
+      .returning();
+    await notifyRunsReady(tx);
+    return run!;
+  });
 }
 
-export async function getRun(db: Db, id: string): Promise<Run | undefined> {
+export async function getRunGlobal(db: Db, id: string): Promise<Run | undefined> {
   const [run] = await db.select().from(runs).where(eq(runs.id, id));
   return run;
 }
 
-export async function listRuns(db: Db, opts: ListRunsOptions = {}): Promise<Run[]> {
+export async function getRun(db: Db, id: string, tenantId: string): Promise<Run | undefined> {
+  const [run] = await db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.id, id), eq(runs.tenantId, tenantId)));
+  return run;
+}
+
+export function listRunsGlobal(db: Db, opts: ListRunsOptions = {}) {
+  return selectRuns(db, opts, null);
+}
+
+export function listRuns(db: Db, opts: ListRunsOptions = {}, tenantId: string) {
+  return selectRuns(db, opts, tenantId);
+}
+
+async function selectRuns(db: Db, opts: ListRunsOptions, tenantId: string | null): Promise<Run[]> {
   return db
     .select()
     .from(runs)
-    .where(opts.status ? eq(runs.status, opts.status) : undefined)
+    .where(
+      and(
+        tenantId === null ? undefined : eq(runs.tenantId, tenantId),
+        opts.status ? eq(runs.status, opts.status) : undefined,
+      ),
+    )
     .orderBy(desc(runs.createdAt))
     .limit(Math.min(opts.limit ?? 50, 200));
 }
@@ -65,13 +102,13 @@ export async function claimRun(
       attempt: sql`${runs.attempt} + 1`,
       lostAttempts: sql`${runs.lostAttempts} + case when ${runs.status} = 'running' then 1 else 0 end`,
       workerId,
-      startedAt: sql`coalesce(${runs.startedAt}, now())`,
-      heartbeatAt: sql`now()`,
+      startedAt: sql`coalesce(${runs.startedAt}, clock_timestamp())`,
+      ...leaseRenewal(leaseMs),
     })
     .where(
       and(
         eq(runs.id, id),
-        or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired(leaseMs))),
+        or(eq(runs.status, 'queued'), and(eq(runs.status, 'running'), leaseExpired())),
       ),
     )
     .returning({ attempt: runs.attempt, lostAttempts: runs.lostAttempts });
@@ -79,25 +116,39 @@ export async function claimRun(
 }
 
 export async function abandonRun(db: Db, id: string, attempt: number): Promise<void> {
-  await db.update(runs).set({ heartbeatAt: null }).where(fenced(id, attempt));
+  await db.transaction(async (tx) => {
+    const [released] = await tx
+      .update(runs)
+      .set({ leaseExpiresAt: null })
+      .where(holdsLease(id, attempt))
+      .returning({ id: runs.id });
+    if (!released) return;
+    await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
+    await notifyRunsReady(tx);
+  });
 }
 
 /** Renews the current lease only. A heartbeat in flight must not revive an abandoned lease. */
-export async function heartbeat(db: Db, id: string, attempt: number): Promise<boolean> {
+export async function heartbeat(
+  db: Db,
+  id: string,
+  attempt: number,
+  leaseMs = DEFAULT_LEASE_MS,
+): Promise<boolean> {
   const rows = await db
     .update(runs)
-    .set({ heartbeatAt: sql`now()` })
-    .where(and(fenced(id, attempt), isNotNull(runs.heartbeatAt)))
+    .set(leaseRenewal(leaseMs))
+    .where(holdsLease(id, attempt))
     .returning({ id: runs.id });
   return rows.length === 1;
 }
 
 /** Running attempts whose lease ran out: their worker died or lost its connection. */
-export async function staleRuns(db: Db, leaseMs = DEFAULT_LEASE_MS, limit = 200): Promise<Run[]> {
+export async function staleRuns(db: Db, limit = 200): Promise<Run[]> {
   return db
     .select()
     .from(runs)
-    .where(and(eq(runs.status, 'running'), leaseExpired(leaseMs)))
+    .where(and(eq(runs.status, 'running'), leaseExpired()))
     .limit(limit);
 }
 
@@ -114,13 +165,15 @@ export async function suspendRun(
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(runs)
-      .set({ status: 'waiting', heartbeatAt: null })
-      .where(fenced(id, attempt))
+      .set({ status: 'waiting', heartbeatAt: null, leaseExpiresAt: null })
+      .where(holdsLease(id, attempt))
       .returning({ id: runs.id });
     if (!row) return undefined;
+    await settleAttempt(tx, id, attempt, sql`clock_timestamp()`);
+    await notifyRunsReady(tx);
     await tx
       .insert(approvals)
-      .values({ runId: id, attempt, ...call })
+      .values({ runId: id, attempt, ...call, createdAt: sql`clock_timestamp()` })
       .onConflictDoNothing();
     const [approval] = await tx
       .select()
@@ -137,13 +190,16 @@ export async function suspendRun(
 }
 
 /** Puts a waiting run back in the queue. False if it wasn't waiting. */
-export async function resumeRun(db: Db, id: string): Promise<Run | undefined> {
-  const [row] = await db
-    .update(runs)
-    .set({ status: 'queued', queuedAt: sql`now()` })
-    .where(and(eq(runs.id, id), eq(runs.status, 'waiting')))
-    .returning();
-  return row;
+export async function resumeRun(db: Db, id: string, tenantId: string): Promise<Run | undefined> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(runs)
+      .set({ status: 'queued', queuedAt: sql`clock_timestamp()` })
+      .where(and(eq(runs.id, id), eq(runs.tenantId, tenantId), eq(runs.status, 'waiting')))
+      .returning();
+    if (row) await notifyRunsReady(tx);
+    return row;
+  });
 }
 
 /** Waiting runs whose approval nobody answered in time. */
@@ -181,26 +237,52 @@ export async function completeRun(
   attempt: number,
   input: CompleteRunInput,
 ): Promise<boolean> {
-  const rows = await db
-    .update(runs)
-    .set({ ...input, finishedAt: sql`now()` })
-    .where(fenced(id, attempt))
-    .returning({ id: runs.id });
-  return rows.length === 1;
+  return db.transaction(async (tx) => {
+    const [done] = await tx
+      .update(runs)
+      .set({ ...input, finishedAt: sql`clock_timestamp()` })
+      .where(holdsLease(id, attempt))
+      .returning({ id: runs.id });
+    if (!done) return false;
+    await settleAttempt(tx, id, attempt, sql`finished_at`);
+    await notifyRunsReady(tx);
+    return true;
+  });
 }
 
-export async function cancelRun(db: Db, id: string): Promise<boolean> {
+export const approvalBelongsToTenant = (db: Db, tenantId: string) =>
+  inArray(
+    approvals.runId,
+    db.select({ id: runs.id }).from(runs).where(eq(runs.tenantId, tenantId)),
+  );
+
+export async function cancelRun(db: Db, id: string, tenantId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const rows = await tx
+    const [cancelled] = await tx
       .update(runs)
-      .set({ status: 'cancelled', finishedAt: sql`now()` })
-      .where(and(eq(runs.id, id), inArray(runs.status, ACTIVE)))
-      .returning({ id: runs.id });
-    if (rows.length === 0) return false;
+      .set({ status: 'cancelled', finishedAt: sql`clock_timestamp()` })
+      .where(and(eq(runs.id, id), eq(runs.tenantId, tenantId), inArray(runs.status, ACTIVE)))
+      .returning({ attempt: runs.attempt, chargeOpen: runs.chargeOpen });
+    if (!cancelled) return false;
+    if (cancelled.chargeOpen) {
+      await settleAttempt(
+        tx,
+        id,
+        cancelled.attempt,
+        sql`case when lease_expires_at > finished_at then finished_at else ${lastHeartbeat} end`,
+      );
+    }
+    await notifyRunsReady(tx);
     await tx
       .update(approvals)
-      .set({ status: 'expired', decidedAt: new Date() })
-      .where(and(eq(approvals.runId, id), eq(approvals.status, 'pending')));
+      .set({ status: 'expired', decidedAt: sql`clock_timestamp()` })
+      .where(
+        and(
+          eq(approvals.runId, id),
+          approvalBelongsToTenant(tx, tenantId),
+          eq(approvals.status, 'pending'),
+        ),
+      );
     return true;
   });
 }

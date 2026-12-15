@@ -10,7 +10,6 @@ export type LiveReader = {
 
 export type AppDeps = {
   db: Db;
-  enqueue: (runId: string, attempt?: number) => Promise<void>;
   enqueuePublish: (job: PublishJobData) => Promise<void>;
   createLLM?: (config: Record<string, unknown>) => LLMProvider;
   github?: Pick<GitHubApp, 'listRepos' | 'listBranches' | 'installUrl'>;

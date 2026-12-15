@@ -27,7 +27,7 @@ describe('fleet drain', () => {
   it('pauses once, acknowledges only when idle and resumes once on cancellation', async () => {
     const { worker, drainRequested, markDrained, busy, log, stop } = fleet();
     await vi.advanceTimersByTimeAsync(5000);
-    expect(worker.pause).toHaveBeenCalledWith(true);
+    expect(worker.pause).toHaveBeenCalledWith();
     expect(markDrained).not.toHaveBeenCalled();
     busy.mockReturnValue(0);
     await vi.advanceTimersByTimeAsync(10_000);

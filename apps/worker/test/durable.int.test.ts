@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  DEFAULT_TENANT_ID,
   createSession,
-  decideApproval,
-  getRun,
+  decideAndResumeGlobal,
+  getRunGlobal,
   listRunEvents,
   pendingApproval,
   readJournal,
-  resumeRun,
 } from '@pullo/db';
 import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import {
@@ -86,7 +86,11 @@ function deps(llm: LLMProvider, extra: Partial<WorkerDeps> = {}): WorkerDeps {
 }
 
 const newSession = (mode: 'auto' | 'confirm') =>
-  createSession(db, { mode, repoUrl, message: 'Make the tests pass.', testCommand: 'node --test' });
+  createSession(
+    db,
+    { mode, repoUrl, message: 'Make the tests pass.', testCommand: 'node --test' },
+    DEFAULT_TENANT_ID,
+  );
 
 const leftovers = async (runId: string) =>
   (await listSandboxes(new Docker(), { 'pullo.run': runId })).length;
@@ -111,14 +115,14 @@ describe('durable turns', () => {
         .poll(async () => (await readJournal(db, run.id)).length, { timeout: 60_000 })
         .toBe(4);
       await db.execute(
-        sql`update runs set heartbeat_at = now() - interval '1 minute' where id = ${run.id}`,
+        sql`update runs set lease_expires_at = clock_timestamp() where id = ${run.id}`,
       );
 
       const rescuer = model();
       const outcome = await executeRun(deps(rescuer, { workerId: 'rescuer' }), run.id);
       expect(outcome).toEqual({ kind: 'completed', status: 'succeeded', recorded: true });
 
-      const done = (await getRun(db, run.id))!;
+      const done = (await getRunGlobal(db, run.id))!;
       expect(done).toMatchObject({ status: 'succeeded', attempt: 2, workerId: 'rescuer' });
       expect(done.diff).toContain('-  return a - b;\n+  return a + b;');
       expect(done.verify).toMatchObject({ exitCode: 0, clean: true });
@@ -129,7 +133,7 @@ describe('durable turns', () => {
       expect(journal.map((r) => r.attempt)).toEqual([1, 1, 1, 1, 2, 2, 2]);
       expect(journal[3]?.diff).toContain('+  return a + b;');
 
-      const trace = await listRunEvents(db, run.id, { attempt: 2 });
+      const trace = await listRunEvents(db, run.id, { attempt: 2 }, DEFAULT_TENANT_ID);
       expect(trace.map((e) => Boolean(e.data.replayed))).toEqual([
         true,
         true,
@@ -144,7 +148,7 @@ describe('durable turns', () => {
       die(new Error('the process was killed'));
     }
     expect(await first).not.toMatchObject({ recorded: true });
-    expect(await getRun(db, run.id)).toMatchObject({ status: 'succeeded', attempt: 2 });
+    expect(await getRunGlobal(db, run.id)).toMatchObject({ status: 'succeeded', attempt: 2 });
     expect(await leftovers(run.id)).toBe(0);
   });
 
@@ -156,17 +160,16 @@ describe('durable turns', () => {
       const outcome = await executeRun(deps(model()), run.id);
       outcomes.push(outcome);
       if (outcome.kind !== 'suspended') break;
-      expect((await getRun(db, run.id))?.status).toBe('waiting');
+      expect((await getRunGlobal(db, run.id))?.status).toBe('waiting');
       expect(await leftovers(run.id)).toBe(0);
-      const pending = (await pendingApproval(db, run.id))!;
+      const pending = (await pendingApproval(db, run.id, DEFAULT_TENANT_ID))!;
       approved.push(pending.tool);
-      await decideApproval(db, pending.id, 'allowed');
-      expect(await resumeRun(db, run.id)).toBeTruthy();
+      expect((await decideAndResumeGlobal(db, pending.id, 'allowed'))?.run).toBeTruthy();
     }
 
     expect(outcomes.map((o) => o.kind)).toEqual(['suspended', 'suspended', 'completed']);
     expect(approved).toEqual(['str_replace_edit', 'run_tests']);
-    const done = (await getRun(db, run.id))!;
+    const done = (await getRunGlobal(db, run.id))!;
     expect(done).toMatchObject({ status: 'succeeded', attempt: 3 });
     expect(done.diff).toContain('+  return a + b;');
   });
@@ -180,9 +183,8 @@ describe('durable turns', () => {
       expect(await executeRun(withPool, run.id)).toEqual({ kind: 'suspended' });
       expect(await leftovers(run.id)).toBe(1);
 
-      const pending = (await pendingApproval(db, run.id))!;
-      await decideApproval(db, pending.id, 'allowed', true);
-      await resumeRun(db, run.id);
+      const pending = (await pendingApproval(db, run.id, DEFAULT_TENANT_ID))!;
+      await decideAndResumeGlobal(db, pending.id, 'allowed', true);
       lines.length = 0;
       const again = await executeRun({ ...withPool, createLLM: () => model() }, run.id);
       expect(again).toEqual({ kind: 'suspended' });

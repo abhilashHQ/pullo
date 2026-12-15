@@ -10,7 +10,8 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc",
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.int.test.ts'",
+    "test:integration": "vitest run .int.test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file=../../.env src/migrate.ts"
   },

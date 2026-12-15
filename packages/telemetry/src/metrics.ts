@@ -37,6 +37,8 @@ function create() {
     toolDuration: seconds('pullo.tool.duration', 'One tool call in the sandbox'),
     journalAppend: seconds('pullo.journal.append', 'Diffing the workspace and appending a step'),
     approvalWait: seconds('pullo.approval.wait', 'From asking for approval to the decision'),
+    claimDuration: seconds('pullo.claim.duration', 'One claimNext call. outcome: claimed, empty'),
+    claimLockWait: seconds('pullo.claim.lock_wait', 'Waiting for the global claim lock'),
     runsFinished: count('pullo.run.finished', 'Turns that reached a final status', '{run}'),
     evacuations: count('pullo.worker.evacuations', 'Runs released on Spot interruption', '{run}'),
     takeovers: count(
@@ -56,6 +58,20 @@ let instruments: ReturnType<typeof create> | undefined;
 
 /** The instruments, created on first use so they bind to the meter provider started by then. */
 export const meters = () => (instruments ??= create());
+
+export function observeTenantSlotSeconds(
+  read: () => Promise<{ tenant: string; seconds: number }[]>,
+) {
+  metrics
+    .getMeter('pullo')
+    .createObservableCounter('pullo.tenant.slot_seconds', {
+      description: 'Cumulative seconds of worker service by tenant',
+      unit: 's',
+    })
+    .addCallback(async (result) => {
+      for (const { tenant, seconds } of await read()) result.observe(seconds, { tenant });
+    });
+}
 
 /** For tests that swap the meter provider. */
 export const resetMeters = () => {

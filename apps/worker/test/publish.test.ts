@@ -11,6 +11,7 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
     .toString()
     .trim();
+const bareGit = (bare: string, ...args: string[]) => git(bare, '--git-dir=.', ...args);
 
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
@@ -52,8 +53,10 @@ async function setup() {
   return { bare, base, diffAfter };
 }
 
-const log = (bare: string, ref: string) => git(bare, 'log', '--format=%s|%an|%ae', ref).split('\n');
-const changed = (bare: string, ref: string) => git(bare, 'show', '--name-only', '--format=', ref);
+const log = (bare: string, ref: string) =>
+  bareGit(bare, 'log', '--format=%s|%an|%ae', ref).split('\n');
+const changed = (bare: string, ref: string) =>
+  bareGit(bare, 'show', '--name-only', '--format=', ref);
 
 describe('publishCommits', () => {
   it('pushes a new branch with one git commit per saved commit, each holding only its own changes', async () => {
@@ -73,11 +76,11 @@ describe('publishCommits', () => {
       ],
     });
 
-    const head = git(bare, 'rev-parse', base.branch);
+    const head = bareGit(bare, 'rev-parse', base.branch);
     expect(result).toEqual({
       sha: head,
       commits: [
-        { id: 'c1', sha: git(bare, 'rev-parse', `${base.branch}~1`) },
+        { id: 'c1', sha: bareGit(bare, 'rev-parse', `${base.branch}~1`) },
         { id: 'c2', sha: head },
       ],
     });
@@ -88,7 +91,7 @@ describe('publishCommits', () => {
     ]);
     expect(changed(bare, base.branch)).toBe('b.js');
     expect(changed(bare, `${base.branch}~1`)).toBe('a.js');
-    expect(git(bare, 'rev-parse', `${base.branch}~2`)).toBe(git(bare, 'rev-parse', 'main'));
+    expect(bareGit(bare, 'rev-parse', `${base.branch}~2`)).toBe(bareGit(bare, 'rev-parse', 'main'));
   });
 
   it('adds later commits on top of what was pushed, without rewriting history', async () => {
@@ -108,8 +111,8 @@ describe('publishCommits', () => {
     });
 
     expect(second?.commits.map((c) => c.id)).toEqual(['c2']);
-    expect(git(bare, 'rev-parse', `${base.branch}~1`)).toBe(first!.sha);
-    expect(git(bare, 'show', `${base.branch}:a.js`)).toBe('export const a = 3;');
+    expect(bareGit(bare, 'rev-parse', `${base.branch}~1`)).toBe(first!.sha);
+    expect(bareGit(bare, 'show', `${base.branch}:a.js`)).toBe('export const a = 3;');
   });
 
   it('makes no empty git commit for a commit that changed nothing, and pushes nothing without changes', async () => {
@@ -128,13 +131,13 @@ describe('publishCommits', () => {
     expect(log(bare, base.branch)).toHaveLength(2);
 
     expect(await publishCommits({ ...base, pushedDiff: one, commits: [] })).toBeNull();
-    const before = git(bare, 'rev-parse', base.branch);
+    const before = bareGit(bare, 'rev-parse', base.branch);
     await publishCommits({
       ...base,
       pushedDiff: one,
       commits: [{ id: 'c3', diff: one, message: 'x' }],
     });
-    expect(git(bare, 'rev-parse', base.branch)).toBe(before);
+    expect(bareGit(bare, 'rev-parse', base.branch)).toBe(before);
   });
 
   it('builds on top of commits someone else pushed to the branch, never over them', async () => {
@@ -153,7 +156,7 @@ describe('publishCommits', () => {
     git(other, 'add', '-A');
     git(other, 'commit', '-qm', 'someone else');
     git(other, 'push', '-q', 'origin', base.branch);
-    const theirs = git(bare, 'rev-parse', base.branch);
+    const theirs = bareGit(bare, 'rev-parse', base.branch);
 
     await publishCommits({
       ...base,
@@ -161,9 +164,9 @@ describe('publishCommits', () => {
       commits: [{ id: 'c2', diff: two, message: 'two' }],
     });
 
-    expect(git(bare, 'rev-parse', `${base.branch}~1`)).toBe(theirs);
-    expect(git(bare, 'show', `${base.branch}:c.js`)).toBe('export const c = 1;');
-    expect(git(bare, 'show', `${base.branch}:a.js`)).toBe('export const a = 3;');
+    expect(bareGit(bare, 'rev-parse', `${base.branch}~1`)).toBe(theirs);
+    expect(bareGit(bare, 'show', `${base.branch}:c.js`)).toBe('export const c = 1;');
+    expect(bareGit(bare, 'show', `${base.branch}:a.js`)).toBe('export const a = 3;');
   });
 
   it('fails clearly when the pushed changes were edited by someone else', async () => {
@@ -181,7 +184,7 @@ describe('publishCommits', () => {
     await writeFile(join(other, 'a.js'), 'export const a = 99;\n');
     git(other, 'commit', '-qam', 'someone else edits a');
     git(other, 'push', '-q', 'origin', base.branch);
-    const theirs = git(bare, 'rev-parse', base.branch);
+    const theirs = bareGit(bare, 'rev-parse', base.branch);
 
     await expect(
       publishCommits({
@@ -190,7 +193,7 @@ describe('publishCommits', () => {
         commits: [{ id: 'c2', diff: two, message: 'two' }],
       }),
     ).rejects.toThrow(/^git apply failed/);
-    expect(git(bare, 'rev-parse', base.branch)).toBe(theirs);
+    expect(bareGit(bare, 'rev-parse', base.branch)).toBe(theirs);
   });
 });
 

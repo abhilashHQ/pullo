@@ -4,6 +4,10 @@ A coding agent that lives in the cloud. Point it at a GitHub repo, ask for a fix
 review or just an explanation, watch it work in its own locked-down sandbox, and get the result
 back as a pull request.
 
+**Live site:** [pullo-agent.vercel.app](https://pullo-agent.vercel.app)
+
+![pullo working through a chat and opening a pull request](docs/media/pullo-demo.gif)
+
 ```mermaid
 flowchart LR
   web["web<br/>Next.js chat UI"] -- HTTP --> api["api<br/>Express"]
@@ -79,6 +83,7 @@ sandboxes, Vitest for tests.
 ```
 apps/
   api/           http api: sessions, messages, runs, cancel, live sse stream
+  site/          static landing page (next.js export), deployed to vercel
   web/           chat ui: conversations, live work log, changes panel (next.js)
   worker/        runs turns: clone → sandbox → install → agent → verify → diff
 docs/

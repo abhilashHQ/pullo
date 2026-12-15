@@ -1,4 +1,11 @@
-import { claimRun, completeRun, createSession, getSession, recordPush } from '@pullo/db';
+import {
+  DEFAULT_TENANT_ID,
+  claimRun,
+  completeRun,
+  createSession,
+  getSession,
+  recordPush,
+} from '@pullo/db';
 import { reset, testDb, type TestDb } from '@pullo/db/testing';
 import type { NewPullRequest } from '@pullo/github';
 import { createMockProvider } from '@pullo/llm';
@@ -16,12 +23,16 @@ beforeEach(async () => {
 });
 
 async function chat(diff = 'diff --git a/a b/a\n', status: 'succeeded' | 'failed' = 'succeeded') {
-  const { session, run } = await createSession(db, {
-    mode: 'auto',
-    repoUrl,
-    message: 'Fix the cache',
-    testCommand: 'npm test',
-  });
+  const { session, run } = await createSession(
+    db,
+    {
+      mode: 'auto',
+      repoUrl,
+      message: 'Fix the cache',
+      testCommand: 'npm test',
+    },
+    DEFAULT_TENANT_ID,
+  );
   const { attempt } = (await claimRun(db, run.id, 'w'))!;
   await completeRun(db, run.id, attempt, { status, diff, summary: 'Fixed the cache.' });
   return { session, run };
@@ -56,7 +67,7 @@ const pushes =
     asked.push(opts.branch);
     const branch = opts.branch ?? fallback;
     await recordPush(db, sessionId, { branch, pushedTurn: 1, pushedSha: 'abc' });
-    statesAfterPush.push((await getSession(db, sessionId))?.publishState);
+    statesAfterPush.push((await getSession(db, sessionId, DEFAULT_TENANT_ID))?.publishState);
     return { sha: 'abc', commits: [] };
   };
 
@@ -80,7 +91,7 @@ describe('handlePublish', () => {
     ]);
     expect(llm.calls).toHaveLength(1);
     expect(statesAfterPush.at(-1)).toBe('pushing');
-    expect(await getSession(db, session.id)).toMatchObject({
+    expect(await getSession(db, session.id, DEFAULT_TENANT_ID)).toMatchObject({
       publishState: 'pushed',
       prNumber: 12,
       prUrl: 'https://github.com/abhilashHQ/pullo-playground/pull/12',
@@ -95,7 +106,7 @@ describe('handlePublish', () => {
       { sessionId: session.id, turn: 1, openPullRequest: true },
     );
     expect(opened).toEqual([]);
-    expect((await getSession(db, session.id))?.prNumber).toBe(5);
+    expect((await getSession(db, session.id, DEFAULT_TENANT_ID))?.prNumber).toBe(5);
   });
 
   it('records why it failed instead of throwing', async () => {
@@ -108,7 +119,7 @@ describe('handlePublish', () => {
       },
       { sessionId: session.id, turn: 1, openPullRequest: true },
     );
-    expect(await getSession(db, session.id)).toMatchObject({
+    expect(await getSession(db, session.id, DEFAULT_TENANT_ID)).toMatchObject({
       publishState: 'failed',
       publishError: 'git push failed: rejected',
       prNumber: null,

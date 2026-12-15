@@ -5,6 +5,9 @@ import { z } from 'zod';
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
+  DATABASE_URL_UNPOOLED: z.string().min(1).optional(),
+  LISTEN_DATABASE_URL: z.string().min(1).optional(),
+  SCHED_POLICY: z.enum(['fifo', 'sfq']).default('sfq'),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   SANDBOX_IMAGE: z.string().min(1).default('pullo-sandbox:dev'),
   SANDBOX_RUNTIME: z.enum(['runc', 'runsc']).optional(),
@@ -26,7 +29,6 @@ const envSchema = z.object({
     .min(1000)
     .default(10 * 60_000),
   LEASE_MS: z.coerce.number().int().min(1000).default(30_000),
-  RECONCILE_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
   APPROVAL_TIMEOUT_MS: z.coerce
     .number()
     .int()

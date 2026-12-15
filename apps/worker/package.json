@@ -21,6 +21,7 @@
     "@pullo/sandbox": "workspace:*",
     "@pullo/telemetry": "workspace:*",
     "bullmq": "^6.3.17",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -30,6 +31,7 @@
     "@pullo/tsconfig": "workspace:*",
     "@types/dockerode": "^4.0.2",
     "@types/node": "^22.20.5",
+    "@types/pg": "^8.23.1",
     "dockerode": "^5.0.1",
     "eslint": "^10.13.0",
     "typescript": "~6.0.3",
