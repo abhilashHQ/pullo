@@ -157,10 +157,14 @@ arrived. `withRetry` is not applied on top of the gateway provider: retries live
 - Reserve at dispatch: `UPDATE tenant_usage SET reserved = reserved + $est WHERE ... AND
 spent + reserved + $est <= budget` (insert the day row first if missing); no row updated means
   `budget_exhausted`. Settle in one transaction: release the reservation, add the actual cost to
-  `spent`, insert the `llm_calls` row. A sweep releases reservations past `expires_at` (10 min).
+  `spent`, insert the `llm_calls` row. A sweep releases reservations past `expires_at` (10 min); each replica renews
+  its live calls' reservations every 200 s, so only a dead replica's reservations expire.
 - Prices: `packages/llm/prices.json`, `{ version, models: { "provider/model": { input, output,
 cacheRead, cacheWrite } } }` in USD per million tokens. Each ledger row stores the version.
-- Unbudgeted tenants still write ledger rows; they skip the reservation.
+- Every call reserves, unbudgeted tenants included: the reservation reads the budget in the same
+  statement, so a budget set while the tenant sits in the 10 s cache as unlimited applies at once.
+  The cost lands on the reservation's UTC day, so a call that settles after midnight is charged to
+  the day that admitted it.
 
 ### Telemetry
 

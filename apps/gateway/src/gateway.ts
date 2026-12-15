@@ -71,7 +71,6 @@ export type Lane = {
 type Call = {
   req: GatewayRequest;
   weight: number;
-  budgeted: boolean;
   requested: string;
   model: string;
   lane: Lane;
@@ -143,6 +142,9 @@ export class Gateway {
   readonly #backoff: (n: number) => number;
   readonly #log: (line: string) => void;
   #pending = new Set<Promise<unknown>>();
+  /** Reservations of calls still alive on this replica, renewed so the sweep leaves them be. */
+  readonly #held = new Set<string>();
+  readonly #renewer: NodeJS.Timeout | undefined;
 
   constructor(deps: GatewayDeps) {
     this.#deps = deps;
@@ -165,6 +167,20 @@ export class Gateway {
       output: new OutputEwma(INITIAL_OUTPUT_TOKENS),
       inflight: 0,
     }));
+    const ledger = deps.ledger;
+    if (ledger.renew && ledger.renewEveryMs) {
+      this.#renewer = setInterval(() => {
+        if (this.#held.size === 0) return;
+        ledger
+          .renew?.([...this.#held])
+          .catch((err: unknown) =>
+            this.#log(
+              `reservation renew failed: ${err instanceof Error ? err.message : String(err)}`,
+            ),
+          );
+      }, ledger.renewEveryMs);
+      this.#renewer.unref();
+    }
   }
 
   #lane(modelKey: string): Lane | undefined {
@@ -187,7 +203,6 @@ export class Gateway {
       const call: Call = {
         req,
         weight: 1,
-        budgeted: false,
         requested,
         model: requested,
         lane: undefined as unknown as Lane,
@@ -229,7 +244,6 @@ export class Gateway {
       );
     }
     call.weight = info.weight;
-    call.budgeted = info.budgetMicroUsd !== null;
     if (call.signal.aborted) return this.#track(this.#settle(call, undefined, 'aborted'));
     call.signal.addEventListener('abort', () => this.#abort(call), { once: true });
 
@@ -371,14 +385,14 @@ export class Gateway {
   async #dispatch(call: Call, lane: Lane) {
     if (!call.reserved) {
       call.reserved = true;
-      if (call.budgeted) {
-        const refused = await this.#reserve(call, lane);
-        if (refused) {
-          // a half-open probe handed out here goes unanswered; the breaker replaces it after openMs
-          lane.inflight--;
-          this.#pump(lane);
-          return this.#fail(call, refused);
-        }
+      // every call reserves, even one whose tenant was unlimited when cached: the ledger reads the
+      // budget in the same statement, so a budget set since is enforced at once
+      const refused = await this.#reserve(call, lane);
+      if (refused) {
+        // a half-open probe handed out here goes unanswered; the breaker replaces it after openMs
+        lane.inflight--;
+        this.#pump(lane);
+        return this.#fail(call, refused);
       }
       if (call.signal.aborted) {
         lane.inflight--;
@@ -445,6 +459,7 @@ export class Gateway {
       const held = await this.#deps.ledger.reserve(call.req.tenantId, estimate.microUsd);
       if (held.ok) {
         call.reservationId = held.reservationId;
+        this.#held.add(held.reservationId);
         return undefined;
       }
       return new LLMError({
@@ -537,6 +552,7 @@ export class Gateway {
   ) {
     if (call.done) return;
     call.done = true;
+    if (call.reservationId) this.#held.delete(call.reservationId);
     const spent = usage ? promptTokens(usage) + usage.outputTokens : 0;
     if (call.charge) {
       call.charge.lane.queue.settle(call.req.tenantId, call.weight, spent - call.charge.tokens);
@@ -613,6 +629,7 @@ export class Gateway {
   }
 
   close() {
+    clearInterval(this.#renewer);
     for (const lane of this.lanes) if (lane.wake) clearTimeout(lane.wake);
   }
 }

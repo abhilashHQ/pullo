@@ -78,9 +78,10 @@ function setup(
   scripts: Record<string, Script>,
   tenants: Record<string, Partial<TenantInfo>> = {},
   ceilings = LANES,
+  ledgerOpts: { renewEveryMs?: number } = {},
 ) {
   const ups = upstreams(scripts);
-  const mem = memoryLedger(tenants);
+  const mem = memoryLedger(tenants, ledgerOpts);
   const gateway = new Gateway({
     lanes: parseLanes(ceilings, 1),
     chains: { 'openai/m': ['gemini/g'] },
@@ -249,6 +250,45 @@ describe('gateway dispatch', () => {
     expect(spent('t1')).toBe(200);
     expect(reserved('t1')).toBe(0);
     expect(rows[0]).toMatchObject({ costMicroUsd: 200, priceVersion: 'test', tries: 1 });
+  });
+
+  it('enforces a budget set while the tenant is cached as unlimited', async () => {
+    const tenants: Record<string, Partial<TenantInfo>> = { t1: {} };
+    const { gateway, tries } = setup(
+      { oa: () => Promise.resolve(ok()), gm: () => Promise.resolve(ok()) },
+      tenants,
+    );
+    expect(await run(gateway).done).toMatchObject({ status: 'ok' });
+    tenants.t1!.budgetMicroUsd = 0;
+    const { events, done } = run(gateway);
+    await done;
+    expect(events.at(-1)).toMatchObject({ type: 'error', kind: 'budget_exhausted' });
+    expect(tries.oa).toBe(1);
+  });
+
+  it('keeps renewing the reservation of a live call, and stops once it settles', async () => {
+    let release!: () => void;
+    const { gateway, renewed, reserved } = setup(
+      {
+        oa: () => new Promise((resolve) => (release = () => resolve(ok()))),
+        gm: () => Promise.resolve(ok()),
+      },
+      { t1: { budgetMicroUsd: 1_000_000 } },
+      LANES,
+      { renewEveryMs: 5 },
+    );
+    const { done } = run(gateway);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(reserved('t1')).toBeGreaterThan(0);
+    const held = renewed.flat();
+    expect(held.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(held).size).toBe(1);
+    release();
+    await done;
+    const after = renewed.length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(renewed.slice(after).flat()).toEqual([]);
+    gateway.close();
   });
 
   it('counts settled tokens per tenant by direction', async () => {

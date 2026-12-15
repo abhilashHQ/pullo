@@ -54,6 +54,27 @@ describe('priceCall', () => {
     expect(priceCall(cheap, 'p/c', usage({ inputTokens: 7 })).microUsd).toBe(1);
   });
 
+  it('rounds the exact cost, without float error, half up', () => {
+    const t = parsePriceTable({
+      version: 'v',
+      models: { 'p/m': { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 } },
+    });
+    // 857 x 0.3 + 10 x 2.5 + 1280 x 0.03 = 320.5 exactly; float sums give 320.49999...
+    expect(
+      priceCall(t, 'p/m', usage({ inputTokens: 857, outputTokens: 10, cacheReadTokens: 1280 }))
+        .microUsd,
+    ).toBe(321);
+  });
+
+  it('rejects rates finer than a thousandth of a dollar per million tokens', () => {
+    expect(() =>
+      parsePriceTable({
+        version: 'v',
+        models: { 'p/m': { input: 0.0001, output: 0, cacheRead: 0, cacheWrite: 0 } },
+      }),
+    ).toThrow();
+  });
+
   it('throws for an unpriced model instead of pricing it at zero', () => {
     expect(() => priceCall(table, 'p/other', usage({ inputTokens: 1 }))).toThrow(
       UnpricedModelError,

@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   budgetsRemaining,
   createTenant,
+  renewReservations,
   reserveBudget,
   setDailyBudget,
   settleCall,
@@ -222,6 +223,14 @@ describe('sweepReservations', () => {
     // the crashed call's late settle adds its cost but releases nothing twice
     await settleCall(db, old, call({ costMicroUsd: 40 }), { at: NOON });
     expect(await usage()).toEqual({ spentMicroUsd: 40, reservedMicroUsd: 200 });
+  });
+
+  it('does not release a reservation its live call renewed', async () => {
+    const id = await reserveBudget(db, t, 300, { at: NOON, ttlMs: 60_000 });
+    await renewReservations(db, [id!], { at: new Date(NOON.getTime() + 50_000), ttlMs: 60_000 });
+    expect(await sweepReservations(db, { at: new Date(NOON.getTime() + 60_000) })).toBe(0);
+    expect(await sweepReservations(db, { at: new Date(NOON.getTime() + 110_000) })).toBe(1);
+    await renewReservations(db, [], { at: NOON });
   });
 
   it('frees the budget a crashed call held', async () => {

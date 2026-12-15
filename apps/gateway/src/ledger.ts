@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   budgetsRemaining,
+  renewReservations,
   RESERVATION_TTL_MS,
   reserveBudget,
   settleCall,
@@ -43,6 +44,9 @@ export interface Ledger {
   /** Releases the reservation (if any), adds the actual cost and writes the call's row. */
   settle(reservationId: string | undefined, call: LedgerRow): Promise<void>;
   tenant(tenantId: string): Promise<TenantInfo>;
+  /** Extends live calls' reservations; the gateway calls it every `renewEveryMs`. */
+  renew?(reservationIds: string[]): Promise<void>;
+  renewEveryMs?: number;
 }
 
 const UNKNOWN_TENANT: TenantInfo = { weight: 1, budgetMicroUsd: null };
@@ -62,6 +66,11 @@ export function postgresLedger(db: Db, { ttlMs = RESERVATION_TTL_MS } = {}) {
     async settle(reservationId, call) {
       await settleCall(db, reservationId, call);
     },
+    async renew(ids) {
+      await renewReservations(db, ids, { ttlMs });
+    },
+    // three chances to renew before a live call's reservation could expire
+    renewEveryMs: Math.floor(ttlMs / 3),
     async tenant(tenantId) {
       const row = UUID.test(tenantId) ? await tenantById(db, tenantId) : undefined;
       if (!row) {
@@ -82,7 +91,11 @@ export function postgresLedger(db: Db, { ttlMs = RESERVATION_TTL_MS } = {}) {
 }
 
 /** An in-process ledger with exact budgets, for tests and single-replica local runs. */
-export function memoryLedger(tenants: Record<string, Partial<TenantInfo>> = {}) {
+export function memoryLedger(
+  tenants: Record<string, Partial<TenantInfo>> = {},
+  { renewEveryMs }: { renewEveryMs?: number } = {},
+) {
+  const renewed: string[][] = [];
   const spent = new Map<string, number>();
   const reserved = new Map<string, { tenantId: string; amount: number }>();
   const rows: LedgerRow[] = [];
@@ -107,10 +120,20 @@ export function memoryLedger(tenants: Record<string, Partial<TenantInfo>> = {}) 
       return Promise.resolve();
     },
     tenant: (tenantId) => Promise.resolve(info(tenantId)),
+    ...(renewEveryMs
+      ? {
+          renewEveryMs,
+          renew: (ids: string[]) => {
+            renewed.push(ids);
+            return Promise.resolve();
+          },
+        }
+      : {}),
   };
   return {
     ledger,
     rows,
+    renewed,
     spent: (tenantId: string) => spent.get(tenantId) ?? 0,
     reserved: (tenantId: string) => held(tenantId),
   };

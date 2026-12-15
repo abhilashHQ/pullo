@@ -125,6 +125,23 @@ export async function settleCall(
   });
 }
 
+/**
+ * Pushes the expiry of live calls' reservations out by `ttlMs`, so the sweep only ever takes the
+ * reservations of calls whose replica stopped renewing them. Touches only reservation rows, so it
+ * can't deadlock with settle or the sweep (which skips rows another transaction holds).
+ */
+export async function renewReservations(
+  db: Db,
+  ids: readonly string[],
+  { at, ttlMs = RESERVATION_TTL_MS }: Clock & { ttlMs?: number } = {},
+): Promise<void> {
+  if (ids.length === 0) return;
+  await db.execute(sql`
+    update llm_reservations
+    set expires_at = ${ts(at)} + make_interval(secs => ${ttlMs / 1000}::float8)
+    where id = any(${`{${ids.join(',')}}`}::uuid[])`);
+}
+
 const SWEEP_LOCK = sql`8840173520413::bigint`;
 
 /**

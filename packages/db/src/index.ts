@@ -76,6 +76,7 @@ export {
 
 export {
   budgetsRemaining,
+  renewReservations,
   RESERVATION_TTL_MS,
   reserveBudget,
   setDailyBudget,

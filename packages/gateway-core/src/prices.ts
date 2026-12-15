@@ -1,11 +1,19 @@
 import type { Usage } from '@pullo/llm';
 import { z } from 'zod';
 
+/** USD per million tokens, to a thousandth, so a call is priced in exact integer arithmetic. */
+const rate = z
+  .number()
+  .min(0)
+  .refine((r) => Math.abs(r * 1000 - Math.round(r * 1000)) < 1e-6, {
+    message: 'rates are USD per million tokens to at most 3 decimals',
+  });
+
 const rates = z.object({
-  input: z.number().min(0),
-  output: z.number().min(0),
-  cacheRead: z.number().min(0),
-  cacheWrite: z.number().min(0),
+  input: rate,
+  output: rate,
+  cacheRead: rate,
+  cacheWrite: rate,
 });
 
 const priceTableSchema = z.object({
@@ -54,11 +62,12 @@ export function priceCall(
   const price = prices.models[modelKey]!;
   const prompt = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
   const r = price.over && prompt > price.over.promptTokens ? price.over : price;
-  // tokens x USD per Mtok is micro-USD.
-  const microUsd =
-    usage.inputTokens * r.input +
-    usage.outputTokens * r.output +
-    usage.cacheReadTokens * r.cacheRead +
-    usage.cacheWriteTokens * r.cacheWrite;
-  return { microUsd: Math.round(microUsd), version: prices.version };
+  // tokens x USD per Mtok is micro-USD; with rates in thousandths the sum is exact nano-USD
+  const milli = (x: number) => Math.round(x * 1000);
+  const nanoUsd =
+    usage.inputTokens * milli(r.input) +
+    usage.outputTokens * milli(r.output) +
+    usage.cacheReadTokens * milli(r.cacheRead) +
+    usage.cacheWriteTokens * milli(r.cacheWrite);
+  return { microUsd: Math.floor((nanoUsd + 500) / 1000), version: prices.version };
 }
