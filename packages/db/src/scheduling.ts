@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { attemptService, runs, tenants, tenantSched } from './schema.ts';
 import type { Db } from './types.ts';
 
@@ -8,10 +9,22 @@ export async function notifyRunsReady(tx: Db): Promise<void> {
   await tx.execute(sql`select pg_notify(${RUNS_CHANNEL}, '')`);
 }
 
-/** Running on a live lease at `at`. Every other queued or running row is backlog. */
+/**
+ * Running on a live lease at `at`. Every other queued or running row is backlog. The claim,
+ * admission, fleet demand and the queue depth gauge all split rows with these two, each at one
+ * instant for both sides.
+ */
 export const occupiedAt = (at: SQL) =>
   sql`(${runs.status} = 'running' and ${runs.leaseExpiresAt} > ${at})`;
 export const backlogAt = (at: SQL) => sql`(${occupiedAt(at)}) is not true`;
+
+const dialect = new PgDialect();
+
+/** The same split as plain SQL text over `runs`, for raw queries outside this package. */
+export function leaseSplitSql(at: string) {
+  const text = (expr: SQL) => dialect.sqlToQuery(expr).sql;
+  return { occupied: text(occupiedAt(sql.raw(at))), backlog: text(backlogAt(sql.raw(at))) };
+}
 
 export async function estimateSeconds(tx: Db): Promise<number> {
   const recent = tx

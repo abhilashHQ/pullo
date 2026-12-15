@@ -1,3 +1,5 @@
+import { leaseSplitSql } from '@pullo/db';
+
 export type TenantDemand = {
   arrivalRatePerS: number;
   /** Claimable now: queued, or running on a lease that ran out. */
@@ -17,6 +19,8 @@ export type Demand = {
   tenants: TenantDemand[];
 };
 
+const { occupied, backlog } = leaseSplitSql('now()');
+
 // A single statement keeps the queue totals, tenant caps and worker counts on the same snapshot.
 // Service time is the settled work per finished turn, so approval waits don't inflate it.
 export const demandSql = `
@@ -29,9 +33,8 @@ export const demandSql = `
     limit 50
   ), work as (
     select tenant_id, worker_id,
-      status = 'running' and lease_expires_at > now() as occupied,
-      status = 'queued' or (status = 'running' and (lease_expires_at is null or lease_expires_at <= now()))
-        as eligible
+      ${occupied} as occupied,
+      ${backlog} as eligible
     from runs where status in ('queued', 'running')
   ), arrivals as (
     select tenant_id, count(*) as n from runs
