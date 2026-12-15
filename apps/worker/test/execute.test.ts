@@ -1,6 +1,6 @@
 import { DEFAULT_TENANT_ID, claimRun, createSession, getRunGlobal, readJournal } from '@pullo/db';
 import * as runs from '@pullo/db';
-import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
+import { expireLease, reset, sql, testDb, type TestDb } from '@pullo/db/testing';
 import { createMockProvider } from '@pullo/llm';
 import { memoryTelemetry } from '@pullo/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,6 +59,25 @@ it('keeps a lease shorter than the default heartbeat alive through a slow step',
     status: 'succeeded',
     recorded: true,
   });
+});
+
+it('does not end the live stream when its completion is refused', async () => {
+  const { run, deps } = await chat();
+  const claimed = (await runs.claimNext(db, deps.workerId))!;
+  const complete = runs.completeRun;
+  vi.spyOn(runs, 'completeRun').mockImplementationOnce(async (...args) => {
+    await expireLease(db, run.id);
+    return complete(...args);
+  });
+  const live = vi.fn(() => Promise.resolve());
+  expect(await executeClaimed({ ...deps, live }, claimed)).toEqual({
+    kind: 'completed',
+    status: 'succeeded',
+    recorded: false,
+  });
+  expect(live).toHaveBeenCalled();
+  expect(live).not.toHaveBeenCalledWith(run.id, expect.objectContaining({ kind: 'end' }));
+  expect(await getRunGlobal(db, run.id)).toMatchObject({ status: 'running' });
 });
 
 describe('executeRun', () => {

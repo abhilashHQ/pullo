@@ -261,7 +261,8 @@ async function attemptRun(deps: WorkerDeps, run: Run, attempt: number): Promise<
       timings,
       ...outcome,
     });
-    live({ kind: 'end', attempt });
+    // A refused completion leaves the run to whoever takes it over, so the stream stays open.
+    if (recorded) live({ kind: 'end', attempt });
     return { kind: 'completed', status: outcome.status, recorded };
   };
 
