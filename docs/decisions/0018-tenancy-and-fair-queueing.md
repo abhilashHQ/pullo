@@ -69,20 +69,31 @@ worker, and a slot stops trying after an empty claim.
   a live lease that hasn't been abandoned. Before this ADR, an expired lease could renew and an
   abandoned attempt could revive itself by writing a journal step. That was harmless with one
   queue, but with quotas it means two runs could hold leases at once.
-- **A renewal checks its lease only once it holds the row.** Heartbeats and journal writes lock the
-  run row, then renew with a lease-guarded update in the same transaction. A single-statement
-  renewal isn't enough: Postgres evaluates an UPDATE's WHERE before it waits for the row and
-  doesn't look again after a wait on a lock alone, so a heartbeat held up behind a claim could
-  revive a lease that expired while it waited.
-- **Renewals don't take the claim lock.** A heartbeat that renews before the claim's snapshot but
-  commits after it would look expired to the eligibility count. So for each capped tenant the
-  claim reads its running rows `FOR SHARE NOWAIT` in a savepoint and recounts live leases. Once
-  they're held, a renewal blocks until the claim commits and then finds its lease expired or taken
-  over. If one of the rows is held by an in-flight heartbeat or journal write, the recount fails at
-  once and the tenant is passed over for this attempt. Waiting would hold the global claim lock, so
-  one stalled journal transaction would stop every claim in the fleet; `SKIP LOCKED` would
-  undercount. Uncapped tenants and renewals pay nothing; a shared advisory lock on every heartbeat
-  and journal write would have queued the whole fleet's renewals behind each claim.
+- **Lease invariants.** Two rules keep quotas and leases consistent without a lock that every
+  renewal has to share with the claim:
+  1. _Every write that depends on a lease holds the run row before it checks the lease._
+     Heartbeats, journal writes, completion, suspension and abandonment all go through one path
+     (`lockLease`): lock the row, then check the lease in a later statement, against the clock at
+     that point. Postgres evaluates an UPDATE's WHERE before it waits for the row and doesn't look
+     again after a wait on a lock alone, so a single-statement check can pass, wait out the expiry
+     and land anyway. With the row held first, an attempt that passes owns the row until it
+     commits, and one that fails changes nothing. So a lease that a claim reads as expired, under
+     its share lock, can never be renewed, finished or parked afterwards.
+  2. _A claim never waits while it holds a run row._ It takes every lock it can wait for first
+     (the advisory lock, then every `tenant_sched` row), and only then touches run rows, always
+     with `NOWAIT` or `SKIP LOCKED`. Settlements lock a run and then its tenant's scheduler row,
+     so the reverse order would let one stalled settlement hold a claim that holds other tenants'
+     run rows, and their healthy heartbeats would wait behind it until their leases ran out. With
+     this order the run rows a claim holds are held only for a tail that can't block, and a
+     heartbeat waits behind a claim for milliseconds at most.
+- **Renewals don't take the claim lock.** A renewal that's in flight when the claim reads would
+  otherwise be missed. So the claim reads each tenant's queued and running rows in one statement
+  `FOR SHARE NOWAIT` in a savepoint: backlog and live leases come from the same read, and once the
+  rows are held nothing can change them until the claim commits. If a row is held by an in-flight
+  heartbeat, journal write or settlement, the read fails at once and the tenant's state at this
+  attempt is unknown. Waiting would hold the global claim lock; `SKIP LOCKED` would undercount. A
+  shared advisory lock on every heartbeat and journal write would have queued the whole fleet's
+  renewals behind each claim.
 - **Takeover semantics don't change:** attempt + 1, `lost_attempts` + 1 only on a takeover, and
   `started_at` kept.
 - `claimNext` returns the row as it was before the claim plus the new attempt, and
@@ -98,11 +109,14 @@ worker, and a slot stops trying after an empty claim.
 ### Fairness: start-time fair queueing over slot-seconds
 
 `tenant_sched` keeps a virtual time per tenant and a global floor. `claimNext` runs one short
-transaction: `pg_advisory_xact_lock` in its own statement, then one `clock_timestamp()` reading,
-the attempt's instant T, which every lease comparison in the attempt uses.
+transaction: `pg_advisory_xact_lock` in its own statement, every `tenant_sched` row locked, then
+one `clock_timestamp()` reading, the attempt's instant T, which every lease comparison in the
+attempt uses, including the readiness check in the final ownership update.
 
-1. Record eligibility (below) for every tenant with backlog.
-2. Among tenants with room confirmed by the locked recount, pick the one with the lowest vtime.
+1. Read each tenant with queued or running rows under locks, settle any attempt whose lease ran
+   out with its charge still open, and record eligibility (below).
+2. Among tenants with room confirmed by the locked read (and uncapped tenants whose read was
+   unknown), pick the one with the lowest vtime.
 3. Within that tenant: continuations (attempt > 0) first, then the oldest `queued_at`, taken
    `FOR UPDATE SKIP LOCKED`. A tenant whose ready rows are all locked is passed over for the next
    one in vtime order.
@@ -114,23 +128,29 @@ the attempt's instant T, which every lease comparison in the attempt uses.
    settling a crashed attempt, the charge) happens first, and the final update sets the attempt's
    start, its first heartbeat and its lease expiry from one clock reading. Otherwise a settlement
    holding another tenant's `tenant_sched` row could leave the worker holding a claim whose lease
-   had already run out.
+   had already run out. If that update matches no row the claim throws and rolls back, so a
+   settlement or charge never commits without the claim it belongs to.
 
 Each attempt stores its start, its estimate and the weight it was charged at, and settles exactly
 once in the transaction that ends ownership: finish, suspend for an approval, abandon or evacuate,
 or cancel. Settlement corrects vtime by (actual - estimate) / weight. A crash with no release gets
-settled by the next takeover, with the last heartbeat standing in for the end time, so crashes are
-slightly undercharged. Time spent waiting for a takeover is never charged.
+settled at the first claim attempt that reads its lease as expired, with the last heartbeat
+standing in for the end time, so crashes are slightly undercharged. Time spent waiting for a
+takeover is never charged. Settling a dead attempt before eligibility is recorded matters: a
+tenant re-entering is clamped from its settled vtime, so a correction it earned before it left
+can't be spent after the clamp.
 
 The floor only moves forward, and only tenants that can actually run move it. Eligibility is
 decided by one function in the claim, under the claim lock, on every claim attempt, empty ones
 included:
 
-- A tenant is **eligible at T** when it has backlog at T (the shared split, read from the
-  attempt's snapshot) and, if it's capped, fewer than `max_running` live leases at T, counted
-  under the share locks above. If the locked count can't be taken without waiting, its eligibility
-  at T is unknown and its flag keeps its previous value: eligibility only changes on a definite
-  observation.
+- A tenant is **eligible at T** when, in the one locked read of its queued and running rows, at
+  least one row is backlog at T (the shared split) and, if it's capped, fewer than `max_running`
+  are live at T. Backlog and room come from the same statement, so a renewal can't land between
+  them. If the read can't be taken without waiting, its eligibility at T is unknown and its flag
+  keeps its previous value: eligibility only changes on a definite observation. An unknown
+  uncapped tenant can still be claimed from (its cap can't be exceeded); an unknown capped one
+  can't.
 - Transitions are recorded before a run is picked. A tenant that becomes eligible is clamped to
   `max(vtime, floor)`, so time spent idle or blocked at its cap can't be banked and then spent in a
   burst. A tenant that stops being eligible has its flag cleared. Then the floor becomes
