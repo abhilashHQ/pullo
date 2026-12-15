@@ -2,16 +2,17 @@
 
 Production stack for one VM ([ADR 0012](../../docs/decisions/0012-single-vm-deployment.md)), on AWS
 EC2 ([ADR 0013](../../docs/decisions/0013-hosting-on-aws-ec2.md)):
-Caddy in front, web, api, worker and Redis behind it, Postgres on Neon.
+Caddy in front, web, api, the LLM gateway, worker and Redis behind it, Postgres on Neon.
 
-| Service   | Image                                | Exposed    | Gets                                                            |
-| --------- | ------------------------------------ | ---------- | --------------------------------------------------------------- |
-| `caddy`   | `caddy:2.10-alpine`                  | 80, 443    | `PULLO_DOMAIN`; certificates in the `caddy-data` volume         |
-| `web`     | `${PULLO_IMAGE}-web:${PULLO_TAG}`    | no         | `API_URL`, `PULLO_PASSWORD_HASH`, `SESSION_SECRET`              |
-| `api`     | `${PULLO_IMAGE}-api:${PULLO_TAG}`    | no         | `DATABASE_URL`, LLM settings and keys                           |
-| `worker`  | `${PULLO_IMAGE}-worker:${PULLO_TAG}` | no         | the above, `DATABASE_URL_UNPOOLED`, sandbox, Docker, GitHub App |
-| `redis`   | `redis:7.4-alpine`                   | no         | append-only file in the `redis-data` volume                     |
-| `sandbox` | `${SANDBOX_IMAGE}`                   | never runs | listed so `docker compose --profile image pull` fetches it      |
+| Service   | Image                                 | Exposed    | Gets                                                            |
+| --------- | ------------------------------------- | ---------- | --------------------------------------------------------------- |
+| `caddy`   | `caddy:2.10-alpine`                   | 80, 443    | `PULLO_DOMAIN`; certificates in the `caddy-data` volume         |
+| `web`     | `${PULLO_IMAGE}-web:${PULLO_TAG}`     | no         | `API_URL`, `PULLO_PASSWORD_HASH`, `SESSION_SECRET`              |
+| `api`     | `${PULLO_IMAGE}-api:${PULLO_TAG}`     | no         | `DATABASE_URL`, LLM model settings, the gateway and token       |
+| `gateway` | `${PULLO_IMAGE}-gateway:${PULLO_TAG}` | no         | lanes, failover chains, provider keys, `DATABASE_URL`           |
+| `worker`  | `${PULLO_IMAGE}-worker:${PULLO_TAG}`  | no         | the api's, `DATABASE_URL_UNPOOLED`, sandbox, Docker, GitHub App |
+| `redis`   | `redis:7.4-alpine`                    | no         | append-only file in the `redis-data` volume                     |
+| `sandbox` | `${SANDBOX_IMAGE}`                    | never runs | listed so `docker compose --profile image pull` fetches it      |
 
 - `Caddyfile`: TLS for `PULLO_DOMAIN`, HSTS and other security headers, compression, and
   `flush_interval -1` so the live stream isn't buffered. Caddy sets `X-Forwarded-For` from the
@@ -44,7 +45,7 @@ development Redis in `infra/compose.yml`.
 
 ## Images
 
-Built from the repository root: `apps/api/Dockerfile`, `apps/worker/Dockerfile`,
+Built from the repository root: `apps/api/Dockerfile`, `apps/gateway/Dockerfile`, `apps/worker/Dockerfile`,
 `apps/web/Dockerfile`, and `infra/sandbox` for the sandbox.
 
 - `turbo prune <app> --docker` copies only the app's workspace packages; dependencies install

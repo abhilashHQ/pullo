@@ -312,7 +312,7 @@ export function createApp(deps: AppDeps): Express {
       res.status(409).json({ error: 'nothing_to_commit', message: why });
       return;
     }
-    const llm = deps.createLLM ? deps.createLLM(session.config) : null;
+    const llm = deps.createLLM ? deps.createLLM(session.config, { tenantId: req.tenant.id }) : null;
     res.json({ message: await draftCommitMessage(session, llm) });
   });
 

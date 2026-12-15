@@ -5,7 +5,13 @@ import type { Db, Tenant } from './types.ts';
 
 export async function createTenant(
   db: Db,
-  input: { name: string; weight?: number; maxRunning?: number; maxQueued?: number },
+  input: {
+    name: string;
+    weight?: number;
+    maxRunning?: number;
+    maxQueued?: number;
+    dailyBudgetMicroUsd?: number | null;
+  },
 ): Promise<Tenant> {
   return db.transaction(async (tx) => {
     const [tenant] = await tx.insert(tenants).values(input).returning();
@@ -20,6 +26,11 @@ export function listTenants(db: Db) {
 
 export async function tenantByName(db: Db, name: string) {
   const [tenant] = await db.select().from(tenants).where(eq(tenants.name, name));
+  return tenant;
+}
+
+export async function tenantById(db: Db, id: string): Promise<Tenant | undefined> {
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, id));
   return tenant;
 }
 

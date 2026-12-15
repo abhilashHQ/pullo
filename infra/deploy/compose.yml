@@ -6,13 +6,12 @@ x-logging: &logging
     max-size: 10m
     max-file: '3'
 
+# api and worker name a model and call the gateway; only the gateway holds provider keys (ADR 0019)
 x-llm: &llm
   LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
   LLM_MODEL: ${LLM_MODEL:-}
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  GATEWAY_URLS: http://gateway:3002
+  GATEWAY_TOKEN: ${GATEWAY_TOKEN:?set GATEWAY_TOKEN}
 
 services:
   caddy:
@@ -68,6 +67,27 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      gateway:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *logging
+
+  gateway:
+    image: ${PULLO_IMAGE:-ghcr.io/abhilash2429/pullo}-gateway:${PULLO_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: apps/gateway/Dockerfile
+    environment:
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:?set GATEWAY_TOKEN}
+      GATEWAY_LANES: ${GATEWAY_LANES:?set GATEWAY_LANES}
+      GATEWAY_REPLICAS: ${GATEWAY_REPLICAS:-1}
+      FAILOVER_CHAINS: ${FAILOVER_CHAINS:-}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     mem_limit: 256m
     restart: unless-stopped
     logging: *logging
@@ -99,6 +119,8 @@ services:
       - github-app
     depends_on:
       redis:
+        condition: service_healthy
+      gateway:
         condition: service_healthy
     mem_limit: 768m
     stop_grace_period: 10m

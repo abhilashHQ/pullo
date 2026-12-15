@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProvider, loadLLMConfig } from '../src/config.ts';
+import { createLLM, createProvider, loadGatewayConfig, loadLLMConfig } from '../src/config.ts';
 
 describe('loadLLMConfig', () => {
   it('defaults to the mock provider', () => {
@@ -37,5 +37,42 @@ describe('loadLLMConfig', () => {
       loadLLMConfig({ LLM_PROVIDER: 'gemini', LLM_MODEL: 'gemini-x', GEMINI_API_KEY: 'k' }),
     );
     expect(provider).toMatchObject({ provider: 'gemini', model: 'gemini-x' });
+  });
+});
+
+describe('loadGatewayConfig', () => {
+  it('is off without GATEWAY_URLS', () => {
+    expect(loadGatewayConfig({})).toBeUndefined();
+  });
+
+  it('splits the replica list and needs the token', () => {
+    expect(
+      loadGatewayConfig({ GATEWAY_URLS: 'http://a:3002, http://b:3002', GATEWAY_TOKEN: 't' }),
+    ).toEqual({ urls: ['http://a:3002', 'http://b:3002'], token: 't' });
+    expect(() => loadGatewayConfig({ GATEWAY_URLS: 'http://a' })).toThrow();
+  });
+
+  it('lets a gateway caller name a provider without holding its key', () => {
+    expect(() => loadLLMConfig({ LLM_PROVIDER: 'openai', LLM_MODEL: 'm' })).toThrow();
+    expect(
+      loadLLMConfig({ LLM_PROVIDER: 'openai', LLM_MODEL: 'm' }, { requireKey: false }),
+    ).toMatchObject({ provider: 'openai', model: 'm', apiKey: undefined });
+  });
+});
+
+describe('createLLM', () => {
+  it('goes straight to the provider without GATEWAY_URLS', () => {
+    const llm = createLLM({ LLM_PROVIDER: 'mock' }, { model: 'm2' }, { tenantId: 't' });
+    expect(llm).toMatchObject({ provider: 'mock', model: 'm2' });
+    expect(llm.retriesInside).toBeUndefined();
+  });
+
+  it('goes through the gateway with GATEWAY_URLS, holding no provider key', () => {
+    const llm = createLLM(
+      { LLM_PROVIDER: 'gemini', GATEWAY_URLS: 'http://gw:3002', GATEWAY_TOKEN: 't' },
+      { model: 'g' },
+      { tenantId: 't' },
+    );
+    expect(llm).toMatchObject({ provider: 'gemini', model: 'g', retriesInside: true });
   });
 });

@@ -13,6 +13,11 @@ export class LLMError extends Error {
   readonly provider: string;
   readonly status: number | undefined;
   readonly retryAfterMs: number | undefined;
+  /**
+   * The failure is in our own hop to the gateway (no replica reachable, or the stream died before
+   * its final event), not an answer from the provider. The caller can treat it as lost infra.
+   */
+  readonly infra: boolean;
   retries?: FailedTry[];
 
   constructor(opts: {
@@ -21,6 +26,7 @@ export class LLMError extends Error {
     message: string;
     status?: number | undefined;
     retryAfterMs?: number | undefined;
+    infra?: boolean;
     cause?: unknown;
   }) {
     super(opts.message, { cause: opts.cause });
@@ -29,6 +35,7 @@ export class LLMError extends Error {
     this.provider = opts.provider;
     this.status = opts.status;
     this.retryAfterMs = opts.retryAfterMs;
+    this.infra = opts.infra ?? false;
   }
 
   get retryable(): boolean {

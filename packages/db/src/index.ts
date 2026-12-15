@@ -17,6 +17,7 @@ export {
   ensureDefaultKey,
   installationIds,
   listTenants,
+  tenantById,
   tenantByName,
   tenantForKey,
 } from './tenants.ts';
@@ -72,5 +73,17 @@ export {
   suspendRun,
 } from './runs.ts';
 
+export {
+  budgetsRemaining,
+  renewReservations,
+  RESERVATION_TTL_MS,
+  reserveBudget,
+  setDailyBudget,
+  settleCall,
+  sweepReservations,
+  tenantUsageOn,
+  type DayUsage,
+  type LlmCall,
+} from './ledger.ts';
 export { claimNext, notifyRunsReady, RUNS_CHANNEL, type ClaimTiming } from './claim.ts';
 export { leaseSplitSql, QuotaExceededError, tenantServiceGlobal } from './scheduling.ts';

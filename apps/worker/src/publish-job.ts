@@ -8,7 +8,7 @@ import {
   type Db,
 } from '@pullo/db';
 import { parseRepo, type NewPullRequest, type PullRequest, type RepoRef } from '@pullo/github';
-import type { LLMProvider } from '@pullo/llm';
+import type { LLMProvider, LLMScope } from '@pullo/llm';
 import type { PublishJobData } from '@pullo/queue';
 import { branchName } from './publish.ts';
 import { publishSession, type Publisher } from './publish-session.ts';
@@ -32,7 +32,7 @@ export type GitHub = Publisher & {
 export type PublishJobDeps = {
   db: Db;
   github?: GitHub;
-  createLLM?: (config: RunConfig) => LLMProvider;
+  createLLM?: (config: RunConfig, scope: LLMScope) => LLMProvider;
   allowFileRepos?: boolean;
   log?: (line: string) => void;
   publish?: typeof publishSession;
@@ -49,7 +49,10 @@ export async function handlePublish(deps: PublishJobDeps, job: PublishJobData): 
     const ref = before.repoUrl ? parseRepo(before.repoUrl) : null;
     const opening = job.openPullRequest && !before.prNumber && ref && deps.github;
     const text = opening
-      ? await describePullRequest(before, deps.createLLM ? deps.createLLM(before.config) : null)
+      ? await describePullRequest(
+          before,
+          deps.createLLM ? deps.createLLM(before.config, { tenantId: before.tenantId }) : null,
+        )
       : null;
 
     const pushed = await (deps.publish ?? publishSession)(

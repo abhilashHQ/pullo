@@ -1,5 +1,5 @@
 import type { Db } from '@pullo/db';
-import type { LLMProvider, RetryOptions } from '@pullo/llm';
+import type { LLMProvider, LLMScope, RetryOptions } from '@pullo/llm';
 import type { LiveMessage } from '@pullo/queue';
 import type { SandboxOptions } from '@pullo/sandbox';
 import type { CodexAuth } from './codex.ts';
@@ -21,7 +21,8 @@ export type WorkerDeps = {
   sandboxImage: string;
   sandboxRuntime?: SandboxOptions['runtime'];
   evacuate?: AbortSignal;
-  createLLM: (config: RunConfig) => LLMProvider;
+  /** Through the gateway when configured (retries inside), or a direct provider. */
+  createLLM: (config: RunConfig, scope: LLMScope) => LLMProvider;
   allowFileRepos?: boolean;
   tokenBudget?: number;
   approvalTimeoutMs?: number;

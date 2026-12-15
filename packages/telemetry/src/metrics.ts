@@ -51,6 +51,30 @@ function create() {
       'Attempts that parked their run on an approval',
       '{attempt}',
     ),
+    gatewayQueueWait: seconds(
+      'pullo.gateway.queue_wait',
+      'A model call waiting in its lane for a dispatch slot, by lane and tenant',
+    ),
+    gatewayUpstreamErrors: count(
+      'pullo.gateway.upstream_errors',
+      'Failed upstream tries by lane and error kind',
+      '{error}',
+    ),
+    gatewayFailovers: count(
+      'pullo.gateway.failovers',
+      'Calls moved to the next model in their chain',
+      '{call}',
+    ),
+    gatewayCost: count(
+      'pullo.gateway.cost_micro_usd',
+      'Priced model spend by tenant, in micro-USD',
+      '{micro_usd}',
+    ),
+    gatewayTokens: count(
+      'pullo.gateway.tokens',
+      'Settled tokens by tenant and direction: in, out, cached',
+      '{token}',
+    ),
   };
 }
 

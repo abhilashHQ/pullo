@@ -49,6 +49,17 @@ describe('isTransientInfra', () => {
     expect(isTransientInfra(err)).toBe(false);
   });
 
+  it('treats a lost hop to the gateway as infra', () => {
+    const lost = new LLMError({
+      provider: 'gateway',
+      kind: 'network',
+      message: 'the gateway stream ended without a response',
+      infra: true,
+    });
+    expect(isTransientInfra(lost)).toBe(true);
+    expect(isTransientInfra(new Error('wrapped', { cause: lost }))).toBe(true);
+  });
+
   it('stops on a circular cause', () => {
     const err = new Error('cycle');
     err.cause = err;
