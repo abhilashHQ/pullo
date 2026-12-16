@@ -7,7 +7,7 @@ import { Prop } from '@/components/pixel/pixel';
 import { Scene } from '@/components/pixel/scene';
 import { ThemeToggle } from '@/components/theme-toggle';
 
-const REPO = 'https://github.com/abhilashHQ/pullo';
+const REPO = 'https://github.com/abhilashHQ/vouch';
 const BRANCH = `${REPO}/tree/phase-4/tenancy`;
 const ADR_0018 = `${REPO}/blob/phase-4/tenancy/docs/decisions/0018-tenancy-and-fair-queueing.md`;
 
@@ -253,7 +253,7 @@ export default function Landing() {
         <div className="mt-8 flex flex-wrap justify-center gap-2.5">
           <Pill href="#demo">watch it work</Pill>
           <Pill href={REPO} kind="mono">
-            $ <b className="font-medium text-fg">git clone</b> abhilashHQ/pullo
+            $ <b className="font-medium text-fg">git clone</b> abhilashHQ/vouch
           </Pill>
         </div>
         <p className="mt-3.5 text-[13px] text-faint">
