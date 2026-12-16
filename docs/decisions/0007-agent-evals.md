@@ -18,7 +18,7 @@ models allow only 20 requests a day.
 
 ## Decision
 
-- **A small suite of pullo's own tasks, not a public benchmark.** 17 cases in
+- **A small suite of vouch's own tasks, not a public benchmark.** 17 cases in
   `packages/agent/eval/cases.ts` over two JavaScript fixtures: a small shop module, and a snapshot
   of the playground repository used for live tests. Categories: questions, bug fixes, features,
   follow-ups that carry earlier turns, and traps where the right answer is to change nothing or

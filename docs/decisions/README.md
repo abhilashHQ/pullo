@@ -2,7 +2,7 @@
 
 Each file records one significant design decision: the problem and the numbers behind it,
 what was chosen, the alternatives that were considered, and what the choice costs. They are
-written for an engineer new to pullo who wants to know why something is the way it is before
+written for an engineer new to vouch who wants to know why something is the way it is before
 changing it.
 
 A decision is never edited to say something else. If it is revisited, a new record supersedes

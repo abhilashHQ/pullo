@@ -5,7 +5,7 @@
 
 ## Context
 
-0017 gave pullo a fleet that grows with the queue, but the queue has one line. Every turn goes
+0017 gave vouch a fleet that grows with the queue, but the queue has one line. Every turn goes
 through one BullMQ queue, FIFO for new turns and LIFO for continuations, and every claim takes the
 run the job names. Nothing on `sessions` or `runs` says whose it is, and the API trusts whoever
 calls it (only the web app has a sign-in, 0011). So if one caller submits 500 turns, the next
@@ -192,7 +192,7 @@ where it stops being fine.
   `Retry-After` from the tenant's entitled share of capacity, with a positive fallback when it has
   none yet. A resume after an approval is not an admission and skips the cap.
 - Actual slot-seconds per tenant are stored separately from vtime (which can be corrected
-  downward) and exported as `pullo.tenant.slot_seconds{tenant}`. Measured, not enforced.
+  downward) and exported as `vouch.tenant.slot_seconds{tenant}`. Measured, not enforced.
 
 ### Fleet sizing
 

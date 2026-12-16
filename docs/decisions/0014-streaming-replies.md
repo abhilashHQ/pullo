@@ -21,7 +21,7 @@ through its OpenAI-compatible API, sends each function call whole, so with the r
   the model to reply without calling a tool, and a response without a tool call ends the turn.
   This is how Claude Code and the Anthropic agent SDK end a turn, and text streams on every
   provider.
-- **Opt-in streaming in `@pullo/llm`.** A request with `onText` streams (Anthropic's
+- **Opt-in streaming in `@vouch/llm`.** A request with `onText` streams (Anthropic's
   `messages.stream`, OpenAI-compatible `stream: true` with usage) and still returns the same
   `CompletionResponse`, so callers that don't stream are unchanged. `withRetry` sends a `reset`
   when it retries after text was streamed.

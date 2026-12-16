@@ -1,6 +1,6 @@
 # Architecture
 
-pullo runs a coding agent against a GitHub repository in a locked-down sandbox. A chat is a
+vouch runs a coding agent against a GitHub repository in a locked-down sandbox. A chat is a
 sequence of turns; each turn is a job that a worker picks up, runs to completion and records.
 This page is the map; the package READMEs have the detail, and
 [`decisions/`](decisions) records why each piece works the way it does.
@@ -66,7 +66,7 @@ flowchart LR
 
 The user commits when work is ready, with a message drafted by the model and edited in a
 dialog. Create PR queues a publish job: the worker pushes one git commit per saved commit to a
-`pullo/<title>-<id>` branch, as the app's bot, and opens the pull request with a generated title
+`vouch/<title>-<id>` branch, as the app's bot, and opens the pull request with a generated title
 and description. Pushes only move the branch forward. The installation token is scoped to one
 repository, lives about an hour, reaches git only as an environment-provided header, and never
 enters a sandbox.

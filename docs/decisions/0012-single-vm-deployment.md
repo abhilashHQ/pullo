@@ -5,7 +5,7 @@
 
 ## Context
 
-pullo's reference deployment serves a single operator. Its worker is unusual among web services:
+vouch's reference deployment serves a single operator. Its worker is unusual among web services:
 every turn creates sandbox containers and dependency images, so it needs a Docker daemon it
 controls. Managed container platforms (AWS Fargate and App Runner, Azure Container Apps, Google
 Cloud Run) don't offer privileged containers or a Docker socket, so the worker needs a VM or
@@ -13,7 +13,7 @@ Kubernetes nodes in any case. The question is how much orchestration to put arou
 
 ## Decision
 
-- **One VM dedicated to pullo**, running Docker Compose (`infra/deploy/compose.yml`): Caddy, web,
+- **One VM dedicated to vouch**, running Docker Compose (`infra/deploy/compose.yml`): Caddy, web,
   api, worker and Redis. Postgres is a managed service (Neon), so the VM holds no data that must be
   backed up. Where the VM runs is recorded in [0013](0013-hosting-on-aws-ec2.md).
 - **Only Caddy is published**, on 80 and 443, with automatic Let's Encrypt certificates and HTTP
@@ -52,6 +52,6 @@ them.
 
 - One machine to operate; no high availability, which a single-operator deployment doesn't need.
 - A compromised worker or a sandbox escape compromises the VM, not other systems; the secrets on it
-  are limited to pullo's own.
+  are limited to vouch's own.
 - Moving to managed containers or Kubernetes later keeps the same images and environment
   variables; only the orchestration changes.

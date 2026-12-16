@@ -16,7 +16,7 @@ The fleet should cost nothing when idle.
 
 ## Decision
 
-**Workers live on the sandbox hosts.** Each host runs one pullo worker beside Docker, exactly like
+**Workers live on the sandbox hosts.** Each host runs one vouch worker beside Docker, exactly like
 the laptop does now, so every exec, file copy and diff stays local. Hosts are interchangeable and
 hold no state that matters: the turn's state is the journal in Postgres (0015), so losing a host
 mid-turn costs a takeover, not the turn.

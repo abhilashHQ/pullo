@@ -141,7 +141,7 @@ arrived. `withRetry` is not applied on top of the gateway provider: retries live
   entry it fails with the last error. Anthropic was checked before building: only manual
   thinking (`type: "enabled"`) requires the last assistant turn to start with a thinking block;
   adaptive thinking (the default from Claude 4.7 on, which rejects `enabled`) has no such rule, and
-  pullo sends no `thinking` param. So no special case for failing over into Anthropic
+  vouch sends no `thinking` param. So no special case for failing over into Anthropic
   (platform.claude.com/docs/en/build-with-claude/thinking).
 - **Streaming.** The upstream call streams through `onText`; text and resets are forwarded as they
   arrive.
@@ -168,12 +168,12 @@ cacheRead, cacheWrite } } }` in USD per million tokens. Each ledger row stores t
 
 ### Telemetry
 
-OTel metrics: `pullo.gateway.queue_wait{lane,tenant}`, `pullo.gateway.lane_limit{lane}`,
-`pullo.gateway.inflight{lane}`, `pullo.gateway.upstream_errors{lane,kind}`,
-`pullo.gateway.failovers{from,to}`, `pullo.gateway.cost_micro_usd{tenant}`,
-`pullo.gateway.breaker_state{lane}` (0 closed, 1 half-open, 2 open). One span per call under the
-turn's trace. The ledger adds `pullo.gateway.tokens{tenant,direction}` (a counter, at settle) and
-`pullo.gateway.budget_remaining_micro_usd{tenant}` (a gauge over today's `tenant_usage`, budgeted
+OTel metrics: `vouch.gateway.queue_wait{lane,tenant}`, `vouch.gateway.lane_limit{lane}`,
+`vouch.gateway.inflight{lane}`, `vouch.gateway.upstream_errors{lane,kind}`,
+`vouch.gateway.failovers{from,to}`, `vouch.gateway.cost_micro_usd{tenant}`,
+`vouch.gateway.breaker_state{lane}` (0 closed, 1 half-open, 2 open). One span per call under the
+turn's trace. The ledger adds `vouch.gateway.tokens{tenant,direction}` (a counter, at settle) and
+`vouch.gateway.budget_remaining_micro_usd{tenant}` (a gauge over today's `tenant_usage`, budgeted
 tenants only); the Grafana dashboard already has their panels.
 
 ### Deployment
@@ -200,8 +200,8 @@ tenants only); the Grafana dashboard already has their panels.
   first (a different key and upstream), then the other small model. Every model a lane or chain
   names must be in `prices.json` or the gateway refuses to start; the OpenRouter routes are priced
   from OpenRouter's models API, at the direct providers' rates.
-- **Image.** `pullo-gateway` in ECR, built arm64 on the control box by `build-fleet.sh` like the
-  API and controller. The image health check polls `/healthz`; compose restarts it unless stopped
+- **Image.** `pullo-gateway` in ECR (AWS identifiers keep the original name), built arm64 on the
+  control box by `build-fleet.sh` like the API and controller. The image health check polls `/healthz`; compose restarts it unless stopped
   and gives in-flight streams 2 minutes on shutdown.
 
 ## Plan

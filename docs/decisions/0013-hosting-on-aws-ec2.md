@@ -5,7 +5,7 @@
 
 ## Context
 
-[0012](0012-single-vm-deployment.md) runs pullo on one VM with Docker Compose. That needs a
+[0012](0012-single-vm-deployment.md) runs vouch on one VM with Docker Compose. That needs a
 machine with enough memory for the services plus the sandboxes they create, a stable address for
 DNS and TLS, and a way for the operator to reach a shell without exposing it to the internet.
 

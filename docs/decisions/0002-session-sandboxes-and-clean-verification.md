@@ -19,7 +19,7 @@ the diff doesn't carry, could make tests pass that fail on the real change.
 Claude Code on the web treats a session differently: one VM per session, kept across messages,
 paused with its files saved when idle and restored on the next message, with a fresh VM only
 when the paused one has been reclaimed. The agent's environment is a workspace that is allowed
-to change; the branch it pushes is the output. pullo's roadmap also has a live preview mode,
+to change; the branch it pushes is the output. vouch's roadmap also has a live preview mode,
 which needs a dev server that keeps running across turns, which a clean room per turn can't
 offer.
 

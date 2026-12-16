@@ -20,7 +20,7 @@ People commit when a piece of work is ready and write the message themselves, of
 ## Decision
 
 - **The user makes commits** with a Commit button. A commit records the latest turn's changes and
-  a message; it stays in pullo until the chat is published.
+  a message; it stays in vouch until the chat is published.
 - **The message is drafted, then edited.** `POST /sessions/:id/commits/draft` asks the chat's model
   for a commit message, given only what changed since the last commit (per file: newly changed,
   changed again with its earlier and current version, or reverted) and the messages sent since.

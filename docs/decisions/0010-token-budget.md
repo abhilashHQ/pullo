@@ -41,7 +41,7 @@ is what grows.
 
 **No warning.** Simpler, but every budget stop would land mid-work.
 
-**Rate limits on the API.** pullo has no authentication and no public deployment, so a limit per
+**Rate limits on the API.** vouch has no authentication and no public deployment, so a limit per
 IP would protect nothing real; limits per user on turns and sandboxes belong with authentication.
 
 ## Consequences

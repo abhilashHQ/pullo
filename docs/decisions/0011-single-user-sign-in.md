@@ -5,7 +5,7 @@
 
 ## Context
 
-pullo's reference deployment runs on a public URL for a single operator. Without sign-in, anyone
+vouch's reference deployment runs on a public URL for a single operator. Without sign-in, anyone
 who finds it could start turns on the operator's LLM keys, run code in the worker's sandboxes and
 push to the operator's repositories through the GitHub App. The API has no authentication of its own; it is
 reachable only from the web app's server, so the web app is the one place to guard.
@@ -13,7 +13,7 @@ reachable only from the web app's server, so the web app is the one place to gua
 ## Decision
 
 - **One password, no username and no user table.** The password is stored as a scrypt hash in
-  `PULLO_PASSWORD_HASH`, generated with `pnpm --filter @pullo/web auth:hash`. The hash format uses
+  `VOUCH_PASSWORD_HASH`, generated with `pnpm --filter @vouch/web auth:hash`. The hash format uses
   `:` separators so it can sit unquoted in a `.env` file or Docker Compose environment.
 - **A stateless session cookie:** an HS256 JWT signed with `SESSION_SECRET` (at least 32
   characters), subject `owner`, valid 7 days, `HttpOnly`, `SameSite=Lax`, `Secure` in
@@ -27,7 +27,7 @@ reachable only from the web app's server, so the web app is the one place to gua
 ## Alternatives considered
 
 **An identity provider** (Entra ID or GitHub through the platform's built-in auth, or OAuth in
-the app). No password to manage and MFA for free, but it ties pullo to a platform feature or adds
+the app). No password to manage and MFA for free, but it ties vouch to a platform feature or adds
 an OAuth app and callback handling; for a single operator a strong password is enough.
 
 **Encrypted sessions** (iron-session). The session carries no data worth hiding, so a signature is

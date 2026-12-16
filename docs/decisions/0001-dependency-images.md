@@ -40,7 +40,7 @@ runtime shares the files copy-on-write instead of copying them.
   there is no restore step. If only the tar exists (the image is still being built, or its build
   failed), the tar is restored as before. Otherwise it is a fresh install.
 - **The key is unchanged**: repo URL, base image id, install command and every dependency file.
-  The image is built from the base image by id, not by tag, so a rebuilt `pullo-sandbox:dev`
+  The image is built from the base image by id, not by tag, so a rebuilt `vouch-sandbox:dev`
   can never be mixed with dependencies keyed to the old one.
 - **Eviction.** Tars and images share the `INSTALL_CACHE_MAX_MB` budget and are ranked together
   by last use (a tar's mtime, an image's `<key>.used` marker). Docker refuses to remove an image a
@@ -76,10 +76,10 @@ that patch for every later turn, while the diff (and so the pull request) would 
 so "the tests pass" would stop meaning anything. Two chats would also write the same files at
 once, and a prompt-injected change would persist across chats.
 
-**Host overlayfs or btrfs/ZFS snapshots.** The same copy-on-write idea done by pullo instead of
+**Host overlayfs or btrfs/ZFS snapshots.** The same copy-on-write idea done by vouch instead of
 Docker: a cached directory as the lower layer and an empty directory per turn as the upper one.
 Flexible and fast, but mounting needs root on the host (the rootless `fuse-overlayfs` is
-slower), snapshots need a btrfs or ZFS disk, and pullo would have to clean up mounts left by a
+slower), snapshots need a btrfs or ZFS disk, and vouch would have to clean up mounts left by a
 crashed worker.
 
 **Keep the sandbox alive between turns.** Removes the setup cost entirely for quick follow-ups
@@ -121,7 +121,7 @@ worker, and needs a cold path to fall back on. This decision is that cold path.
   world-writable directories (`/tmp`, `/var/tmp`, `/run/lock`) each get a size-capped tmpfs.
   The lost layer of defence is planned to be replaced by running sandboxes under gVisor.
 - **Workspace writes go to disk, uncapped by Docker.** Docker can only cap a writable layer on
-  xfs with project quotas; on ext4 it cannot. A watchdog in `@pullo/sandbox` now polls the
+  xfs with project quotas; on ext4 it cannot. A watchdog in `@vouch/sandbox` now polls the
   layer's size every 10 s and kills a sandbox over `workspaceMb` (the run fails as
   `disk_limit`). It is a soft limit: a fast writer can overshoot by what it writes between
   checks. On the other hand, `node_modules` no longer counts against the sandbox's memory limit,
