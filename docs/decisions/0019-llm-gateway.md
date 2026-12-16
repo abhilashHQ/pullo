@@ -1,6 +1,6 @@
 # 0019. LLM gateway: fair queueing on tokens, adaptive upstream limits, failover and budgets
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context
@@ -242,7 +242,57 @@ no overshoot, across 2 replicas racing.
 
 ## Results
 
-Pending.
+Run on GitHub Actions against the fake upstream, full scale, seeds 1-3, 2026-12-16
+(run 49726395665, the merged gateway on main). 15 of 21 checks passed. Every missed check is listed
+with what it means; the bars are kept as registered.
+
+**1. Noisy neighbour.** Gateway SFQ passes, the direct-call control misses its bar.
+
+| Seed | Service time | B wait p95, SFQ | B wait p95, direct |
+| ---- | ------------ | --------------- | ------------------ |
+| 1    | 2.04 s       | 0.99 s (0.49x)  | 3.09 s (1.50x)     |
+| 2    | 2.09 s       | 1.01 s (0.48x)  | 3.09 s (1.50x)     |
+| 3    | 2.07 s       | 0.79 s (0.38x)  | 3.09 s (1.51x)     |
+
+Under SFQ, B's calls wait under half a service time while A floods. The ">= 5x without the gateway"
+bar fails at 1.5x on every seed: with no queue in front of the provider, B's calls are not held
+behind A's, they are refused alongside them and retried. The cost shows up as 429s and retries
+instead of queue wait, and the direct arm's wait p95 sits at about one refused attempt plus the upstream's 1 s
+Retry-After (3.09 s on every seed). The bar measured the wrong symptom for an arm with no queue.
+
+**2. Outage. Pass.**
+
+| Seed | Turn success: direct / gateway, no failover / gateway, failover | Upstream requests per call in the storm |
+| ---- | --------------------------------------------------------------- | --------------------------------------- |
+| 1    | 32.2% / 27.2% / 100%                                            | 2.82 / 0.47 / 1.07                      |
+| 2    | 29.8% / 25.1% / 100%                                            | 3.05 / 0.43 / 1.02                      |
+| 3    | 29.1% / 25.1% / 100%                                            | 3.24 / 0.28 / 1.04                      |
+
+Failover kept every turn alive through 120 s of 503s and 120 s fully down. Retry amplification
+fell from about 3 upstream requests per call with `withRetry` to about 1 with failover. Without
+failover the breaker sheds load (under 0.5 requests per call), so the dead provider is not hammered,
+but turns fail.
+
+**3. AIMD tracking.** Passes at a limit of 16, misses the 429 bar at a limit of 6.
+
+| Window, true limit | Mean in flight (share of limit) | 429 rate       |
+| ------------------ | ------------------------------- | -------------- |
+| 60-120 s, 16       | 14.6-14.7 (90.4-92.0%)          | 1.6-1.9%, pass |
+| 180-240 s, 6       | 5.55-5.65 (92.5-94.1%)          | 9.5-9.7%, fail |
+| 300-360 s, 16      | 14.5-14.7 (90.4-91.6%)          | 1.6-1.9%, pass |
+
+Throughput holds above 90% of the true limit in every window, including after both steps. The 429
+rate at a limit of 6 is the additive step: each probe asks for one call more than the limit, which
+is a 17% overshoot at 6 against 6% at 16, so a sawtooth with the same period spends a larger share
+of its calls over the line. A fractional increase (a step proportional to the limit) would bring
+the small-limit 429 rate down; it is left as a follow-up, not tuned to this run.
+
+**4. Replicas. Pass.** Shares moved at most 0.06 percentage points between 1 and 2 replicas
+(A 25%, B 25%, C 50% in both).
+
+Budgets were covered by correctness tests on real Postgres instead of an experiment: 64 concurrent
+reservations against a budget for exactly 10 admit exactly 10, and spend equals the sum of
+`llm_calls`.
 
 ## Alternatives considered
 
