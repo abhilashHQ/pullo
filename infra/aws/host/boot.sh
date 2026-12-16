@@ -17,7 +17,7 @@ umask 077
   echo "DATABASE_URL=$(param database_url)"
   echo "REDIS_URL=$(param redis_url)"
   echo "OTEL_EXPORTER_OTLP_ENDPOINT=$(param otlp_endpoint)"
-  echo "OTEL_SERVICE_NAME=pullo-worker"
+  echo "OTEL_SERVICE_NAME=vouch-worker"
   echo "SANDBOX_IMAGE=$(cat /etc/pullo/sandbox-image)"
   echo "SANDBOX_RUNTIME=$(param sandbox_runtime)"
   echo "WORKER_CONCURRENCY=$(param worker_concurrency)"
