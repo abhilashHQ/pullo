@@ -5,8 +5,10 @@ import { logoutAction } from '@/app/login/actions';
 import { listSessions } from '@/lib/api';
 import { ago, dayGroup, repoName, type DayGroup } from '@/lib/format';
 import type { SessionSummary } from '@/lib/types';
+import { tool } from '@/lib/ui';
 import { SidebarFrame } from './sidebar-frame';
 import { SidebarLink } from './sidebar-link';
+import { ThemeToggle } from './theme-toggle';
 
 const GROUPS: DayGroup[] = ['Today', 'Yesterday', 'Previous 7 days', 'Older'];
 
@@ -14,13 +16,13 @@ async function SessionList() {
   const res = await listSessions();
   if (!res.ok) {
     return (
-      <p className="mx-1 rounded-lg border border-bad/20 bg-bad-soft px-3 py-2 text-xs text-bad">
+      <p className="mx-1 rounded-lg border border-bad/20 bg-bad-soft px-2.5 py-2 text-xs text-bad">
         Can&apos;t reach the API
       </p>
     );
   }
   if (res.data.sessions.length === 0) {
-    return <p className="px-3 text-xs leading-5 text-faint">Your chats will appear here.</p>;
+    return <p className="px-2.5 py-2 text-xs text-faint">No chats yet.</p>;
   }
   const now = new Date();
   const grouped = new Map<DayGroup, SessionSummary[]>();
@@ -29,10 +31,10 @@ async function SessionList() {
     grouped.set(g, [...(grouped.get(g) ?? []), s]);
   }
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-5">
+    <div className="grid min-w-0 grid-cols-1 gap-2">
       {GROUPS.filter((g) => grouped.has(g)).map((g) => (
-        <section key={g} className="grid min-w-0 grid-cols-1 gap-0.5">
-          <h2 className="px-3 pb-1 text-[11px] font-medium text-faint">{g}</h2>
+        <section key={g} className="grid min-w-0 grid-cols-1 gap-px">
+          <h2 className="flex h-6 items-center px-2.5 text-[11px] font-medium text-faint">{g}</h2>
           {grouped.get(g)!.map((s) => (
             <SidebarLink
               key={s.id}
@@ -51,9 +53,9 @@ async function SessionList() {
 
 function ListSkeleton() {
   return (
-    <div className="grid gap-2 px-1">
+    <div className="grid gap-1.5 px-1 pt-6">
       {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="skeleton h-11 rounded-xl" />
+        <div key={i} className="skeleton h-7 rounded-lg" />
       ))}
     </div>
   );
@@ -61,32 +63,25 @@ function ListSkeleton() {
 
 function Account() {
   return (
-    <form action={logoutAction} className="border-t border-line p-3">
-      <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
-        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-3 text-muted">
-          <UserRound className="size-3.5" />
+    <div className="absolute inset-x-0 bottom-0 z-20 bg-chrome p-2.5 pt-1.5">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-full h-10 bg-gradient-to-t from-chrome to-transparent"
+      />
+      <form action={logoutAction} className="flex items-center gap-1 rounded-xl px-1.5 py-1">
+        <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-surface-3 text-muted">
+          <UserRound className="size-4" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] leading-4 font-medium">Owner</span>
-          <span className="block text-[11px] text-faint">Signed in</span>
-        </span>
-        <Link
-          href="/settings"
-          title="Settings"
-          aria-label="Settings"
-          className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
-        >
+        <span className="min-w-0 flex-1 truncate pl-1.5 text-[13.5px] font-semibold">Owner</span>
+        <ThemeToggle />
+        <Link href="/settings" title="Settings" aria-label="Settings" className={tool}>
           <Settings className="size-4" />
         </Link>
-        <button
-          title="Sign out"
-          aria-label="Sign out"
-          className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
-        >
+        <button title="Sign out" aria-label="Sign out" className={tool}>
           <LogOut className="size-4" />
         </button>
-      </div>
-    </form>
+      </form>
+    </div>
   );
 }
 

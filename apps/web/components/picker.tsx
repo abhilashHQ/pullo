@@ -76,14 +76,14 @@ export function Picker({
           setCursor(0);
         }}
         aria-expanded={open}
-        className="flex max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-fg disabled:opacity-50 aria-expanded:bg-surface-2 aria-expanded:text-fg"
+        className="flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-[13px] text-fg/85 transition-colors hover:bg-hover hover:text-fg disabled:opacity-50 aria-expanded:bg-active aria-expanded:text-fg"
       >
-        <span className="shrink-0">{icon}</span>
+        <span className="shrink-0 text-muted">{icon}</span>
         <span className={`min-w-0 truncate ${mono ? 'font-mono text-[12px]' : ''}`}>{label}</span>
-        <ChevronDown className="size-3 shrink-0" />
+        <ChevronDown className="size-3.5 shrink-0 opacity-60" />
       </button>
       {open && (
-        <div className="absolute bottom-full left-0 z-30 mb-2 grid w-80 max-w-[calc(100vw-3rem)] grid-cols-1 overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-card">
+        <div className="absolute bottom-full left-0 z-30 mb-2 grid w-80 max-w-[calc(100vw-3rem)] grid-cols-1 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
           {searchable && (
             <input
               autoFocus
@@ -104,7 +104,7 @@ export function Picker({
                 } else return;
                 e.preventDefault();
               }}
-              className="border-b border-line bg-transparent px-3.5 py-2.5 text-sm outline-none placeholder:text-faint"
+              className="mx-1.5 mt-1.5 rounded-lg border border-line bg-transparent px-2.5 py-1.5 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
             />
           )}
           <ul role="listbox" className="max-h-72 overflow-y-auto p-1.5">
@@ -118,7 +118,7 @@ export function Picker({
                   onMouseEnter={() => setCursor(i)}
                   disabled={item.disabled}
                   onClick={() => choose(item.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition disabled:opacity-45 ${i === cursor && !item.disabled ? 'bg-surface-2' : ''}`}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors disabled:opacity-45 ${i === cursor && !item.disabled ? 'bg-hover' : ''}`}
                 >
                   {item.icon && <span className="shrink-0">{item.icon}</span>}
                   <span className="grid min-w-0 flex-1 grid-cols-1">
@@ -134,7 +134,7 @@ export function Picker({
               </li>
             ))}
           </ul>
-          {footer && <div className="border-t border-line px-3.5 py-2.5 text-xs">{footer}</div>}
+          {footer && <div className="border-t border-line px-4 py-2.5 text-xs">{footer}</div>}
         </div>
       )}
     </div>

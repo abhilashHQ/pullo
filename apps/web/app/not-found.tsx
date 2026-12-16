@@ -1,25 +1,16 @@
 import Link from 'next/link';
-import { Prop } from '@/components/pixel/pixel';
-import { Scene } from '@/components/pixel/scene';
+import { Mascot } from '@/components/mascot';
+import { button } from '@/lib/ui';
 
 export default function NotFound() {
   return (
-    <main className="relative isolate grid flex-1 place-items-center overflow-hidden px-6">
-      <Scene
-        light="meadow-day"
-        dark="meadow-night"
-        position="bottom"
-        className="absolute inset-x-0 bottom-0 -z-10 h-[36vh] min-h-52"
-      />
-      <div className="grid justify-items-center gap-3 pb-[20vh] text-center">
-        <Prop name="shell" size={120} title="an empty eggshell" />
-        <div className="font-pixel text-5xl font-bold text-accent">404</div>
-        <p className="text-muted">this one didn&apos;t hatch.</p>
-        <Link
-          href="/"
-          className="mt-2 rounded-full bg-fg px-[18px] py-2.5 text-sm font-medium text-bg transition hover:opacity-90"
-        >
-          back to the coop
+    <main className="grid flex-1 place-items-center bg-bg px-6">
+      <div className="grid justify-items-center gap-1 pb-[12vh] text-center">
+        <Mascot pose="failed" size={128} />
+        <h1 className="text-[28px] font-normal tracking-tight">nothing here.</h1>
+        <p className="text-sm text-muted">this page doesn&apos;t exist, or it moved.</p>
+        <Link href="/" className={`${button('primary')} mt-4`}>
+          back home
         </Link>
       </div>
     </main>

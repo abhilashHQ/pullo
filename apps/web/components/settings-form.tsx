@@ -3,9 +3,7 @@
 import { useActionState } from 'react';
 import { saveSettingsAction } from '@/app/actions';
 import { PROVIDERS, type FormState, type Settings } from '@/lib/types';
-
-const field =
-  'w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm outline-none transition placeholder:text-faint focus:border-fg/30';
+import { button, field } from '@/lib/ui';
 
 export function SettingsForm({ settings }: { settings: Settings }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveSettingsAction, {});
@@ -18,7 +16,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid grid-cols-1 gap-1.5">
-          <span className="text-xs text-faint">Provider</span>
+          <span className="text-xs font-medium text-muted">Provider</span>
           <select
             name="provider"
             defaultValue={f.provider ?? settings.provider ?? ''}
@@ -33,7 +31,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
           </select>
         </label>
         <label className="grid grid-cols-1 gap-1.5">
-          <span className="text-xs text-faint">Model</span>
+          <span className="text-xs font-medium text-muted">Model</span>
           <input
             name="model"
             placeholder="provider default"
@@ -43,10 +41,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </label>
       </div>
       <div className="flex items-center gap-3">
-        <button
-          disabled={pending}
-          className="rounded-full bg-fg px-4 py-1.5 text-[13px] font-medium text-bg transition hover:opacity-85 disabled:opacity-40"
-        >
+        <button disabled={pending} className={button('primary')}>
           Save
         </button>
         {state.error ? (

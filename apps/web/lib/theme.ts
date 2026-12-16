@@ -24,17 +24,3 @@ export function setTheme(t: Theme) {
     localStorage.setItem(THEME_KEY, t);
   } catch {}
 }
-
-function subscribeMotion(cb: () => void) {
-  const mq = matchMedia('(prefers-reduced-motion: reduce)');
-  mq.addEventListener('change', cb);
-  return () => mq.removeEventListener('change', cb);
-}
-
-export function useReducedMotion(): boolean {
-  return useSyncExternalStore(
-    subscribeMotion,
-    () => matchMedia('(prefers-reduced-motion: reduce)').matches,
-    () => false,
-  );
-}

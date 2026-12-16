@@ -6,9 +6,11 @@ import {
   FileText,
   FlaskConical,
   FolderSearch,
+  Hand,
   Pencil,
   Search,
   Terminal,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -16,7 +18,6 @@ import { describeRetry, describeRunning, describeStep, type StepLabel } from '@/
 import { elapsed } from '@/lib/format';
 import type { LivePhase, LiveRetry, RunEvent, RunningTool, ToolEventData } from '@/lib/types';
 import { MarkdownText } from './markdown';
-import { Sprite } from './pixel/pixel';
 
 const PHASES: Record<LivePhase['phase'], string> = {
   clone: 'Cloning the repository',
@@ -95,13 +96,13 @@ function Step({ data }: { data: ToolEventData }) {
   const Icon = ICONS[data.name] ?? Terminal;
   return (
     <details className="group/step">
-      <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-md px-2 py-1 text-[13px] text-muted transition hover:bg-surface-2 hover:text-fg">
-        <Icon className={`size-3.5 shrink-0 ${data.isError ? 'text-bad' : 'text-faint'}`} />
-        <span className="min-w-0 flex-1 truncate">
+      <summary className="flex w-fit max-w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted transition-colors outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-strong">
+        <Icon className={`size-4 shrink-0 ${data.isError ? 'text-bad' : ''}`} />
+        <span className="min-w-0 truncate">
           <span className={data.isError ? 'text-bad' : ''}>{verb}</span>
-          {target && <span className="ml-1.5 font-mono text-[12px] text-fg/80">{target}</span>}
+          {target && <span className="ml-1.5 font-mono text-[12.5px] text-fg/80">{target}</span>}
           {extra && (
-            <span className="ml-1 font-mono text-[11.5px]">
+            <span className="ml-1 font-mono text-[11.5px] tabular-nums">
               {extra.split(' ').map((part, i) =>
                 part.startsWith('+') ? (
                   <span key={i} className="ml-1 text-ok">
@@ -118,9 +119,9 @@ function Step({ data }: { data: ToolEventData }) {
             </span>
           )}
         </span>
-        <ChevronRight className="size-3.5 shrink-0 text-faint opacity-0 transition group-hover/step:opacity-100 group-open/step:rotate-90 group-open/step:opacity-100" />
+        <ChevronRight className="-ml-1 size-4 shrink-0 opacity-0 transition group-hover/step:opacity-100 group-open/step:rotate-90 group-open/step:opacity-100" />
       </summary>
-      <div className="mt-1.5 mb-2 ml-6 grid grid-cols-1 gap-2">
+      <div className="mt-2 mb-1 ml-[7px] grid min-w-0 grid-cols-1 gap-2 pl-4">
         {data.name === 'str_replace_edit' && data.args && !data.isError && (
           <EditPreview args={data.args} />
         )}
@@ -173,33 +174,23 @@ export function WorkLog({
   if (!active && items.length === 0) return null;
 
   return (
-    <details open={active} className="group/log">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-[13px] text-muted shadow-card transition hover:border-line-strong hover:text-fg">
-        {active ? (
-          <Sprite
-            name={
-              waiting
-                ? 'wait'
-                : !phase || phase.phase === 'agent' || phase.phase === 'verify'
-                  ? 'work'
-                  : 'egg'
-            }
-            size={16}
-            className="-ml-0.5 shrink-0"
-          />
+    <details open={active} className="group/log text-muted">
+      <summary className="flex w-fit max-w-full min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-md py-1 text-[13px] transition-colors outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-strong">
+        {active && waiting ? (
+          <Hand className="size-3.5 shrink-0 text-warn" />
         ) : (
-          <ChevronRight className="size-3.5 transition group-open/log:rotate-90" />
+          <Wrench className="size-3.5 shrink-0" />
         )}
         {active ? (
           <span className="flex min-w-0 items-center gap-2">
-            <span className="shimmer-text truncate font-medium">
+            <span className={`truncate ${waiting ? 'text-fg' : 'shimmer-text'}`}>
               {now.verb}
               {now.target && <span className="ml-1.5 font-mono text-[12px]">{now.target}</span>}
             </span>
             {tickFrom && <Ticker since={tickFrom} />}
           </span>
         ) : (
-          <span>
+          <span className="min-w-0 truncate">
             Worked for {elapsed(startedAt, finishedAt)}
             <span className="text-faint">
               {' '}
@@ -207,18 +198,21 @@ export function WorkLog({
             </span>
           </span>
         )}
+        <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/log:rotate-90" />
       </summary>
-      <div className="mt-3 ml-3 grid grid-cols-1 gap-0.5 border-l border-line pl-3">
-        {items.map((e) =>
-          e.type === 'tool' ? (
-            <Step key={e.seq} data={e.data} />
-          ) : (
-            <div key={e.seq} className="px-2 py-1.5">
-              <MarkdownText size="sm">{e.data.text!.trim()}</MarkdownText>
-            </div>
-          ),
-        )}
-      </div>
+      {items.length > 0 && (
+        <div className="mt-2 ml-[6px] grid min-w-0 grid-cols-1 gap-2 border-l border-line pl-4">
+          {items.map((e) =>
+            e.type === 'tool' ? (
+              <Step key={e.seq} data={e.data} />
+            ) : (
+              <div key={e.seq} className="py-0.5">
+                <MarkdownText size="sm">{e.data.text!.trim()}</MarkdownText>
+              </div>
+            ),
+          )}
+        </div>
+      )}
     </details>
   );
 }

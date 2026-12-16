@@ -27,7 +27,7 @@ export function Timings({ timings }: { timings: { phase: string; ms: number }[] 
           <span className="text-muted">{LABELS[phase] ?? phase}</span>
           <div className="h-2 rounded-full bg-surface-2">
             <div
-              className="h-2 rounded-full bg-accent/70"
+              className="h-2 rounded-full bg-fg/55"
               style={{ width: `${(ms / longest) * 100}%` }}
             />
           </div>

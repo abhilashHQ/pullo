@@ -1,10 +1,11 @@
 'use client';
 
-import { ArrowUp, Square } from 'lucide-react';
+import { ArrowUp } from 'lucide-react';
 import { useActionState, useEffect, useRef, useState } from 'react';
 import { cancelRunAction, sendMessageAction } from '@/app/actions';
 import { useShowPendingTurn } from '@/components/pending-turn';
 import type { FormState, RunMode } from '@/lib/types';
+import { prompt } from '@/lib/ui';
 import { ModePicker } from './mode-picker';
 
 export function grow(el: HTMLTextAreaElement | null) {
@@ -58,57 +59,55 @@ export function Composer({
   }, [state.error, state.fields]);
 
   return (
-    <div className="sticky bottom-0 bg-gradient-to-t from-bg from-60% to-transparent pt-8 pb-5">
-      <form
-        ref={form}
-        action={action}
-        className="rounded-[22px] border border-line-strong bg-surface shadow-card transition focus-within:border-fg/25"
-      >
-        <textarea
-          ref={input}
-          className="block max-h-60 w-full resize-none bg-transparent px-4 pt-4 pb-1 text-[15px] leading-6 outline-none placeholder:text-faint disabled:opacity-60"
-          name="message"
-          rows={1}
-          placeholder={busy ? 'pullo is working…' : 'Reply to pullo…'}
-          defaultValue={state.error ? state.fields?.message : undefined}
-          disabled={busy || pending}
-          onInput={(e) => grow(e.currentTarget)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        <div className="flex items-center justify-between gap-3 px-3 pb-2.5">
-          {repo && (
-            <ModePicker
-              mode={mode}
-              onChange={setMode}
-              approvals={approvals}
-              disabled={busy || pending}
-            />
-          )}
-          <span className="mr-auto min-w-0 truncate text-xs text-bad">{state.error}</span>
-          {busy ? (
-            <button
-              formAction={cancelRunAction.bind(null, activeRunId)}
-              className="grid size-9 place-items-center rounded-full bg-fg text-bg transition hover:opacity-80"
-              aria-label="Stop"
-              title="Stop"
-            >
-              <Square className="size-3 fill-current" />
-            </button>
-          ) : (
-            <button
-              className="grid size-9 place-items-center rounded-full bg-fg text-bg transition hover:opacity-85 disabled:opacity-40"
-              disabled={pending}
-              aria-label="Send"
-              title="Send (Enter)"
-            >
-              <ArrowUp className="size-4" strokeWidth={2.5} />
-            </button>
-          )}
+    <div className="sticky bottom-0 bg-gradient-to-t from-bg from-60% to-transparent pt-8 pb-4">
+      <form ref={form} action={action} className={prompt.shell}>
+        <div className={prompt.inner}>
+          <textarea
+            ref={input}
+            className={prompt.textarea}
+            name="message"
+            rows={1}
+            placeholder={busy ? 'pullo is working…' : 'Reply to pullo…'}
+            defaultValue={state.error ? state.fields?.message : undefined}
+            disabled={busy || pending}
+            onInput={(e) => grow(e.currentTarget)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <div className="flex items-center gap-2 pt-1">
+            {repo && (
+              <ModePicker
+                mode={mode}
+                onChange={setMode}
+                approvals={approvals}
+                disabled={busy || pending}
+              />
+            )}
+            <span className="mr-auto min-w-0 truncate text-xs text-bad">{state.error}</span>
+            {busy ? (
+              <button
+                formAction={cancelRunAction.bind(null, activeRunId)}
+                className={prompt.send}
+                aria-label="Stop"
+                title="Stop"
+              >
+                <span className="size-2.5 rounded-[2px] bg-current" />
+              </button>
+            ) : (
+              <button
+                className={prompt.send}
+                disabled={pending}
+                aria-label="Send"
+                title="Send (Enter)"
+              >
+                <ArrowUp className="size-4" strokeWidth={2.25} />
+              </button>
+            )}
+          </div>
         </div>
       </form>
       <p className="mt-2 text-center text-[11px] text-faint">

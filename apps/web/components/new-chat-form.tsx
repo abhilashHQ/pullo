@@ -1,24 +1,41 @@
 'use client';
 
-import { ArrowUp, GitBranch, MessageCircle } from 'lucide-react';
+import {
+  ArrowUp,
+  Bug,
+  FlaskConical,
+  FolderGit2,
+  GitBranch,
+  Map as MapIcon,
+  MessageCircle,
+  ScanSearch,
+  type LucideIcon,
+} from 'lucide-react';
 import { Suspense, use, useActionState, useEffect, useRef, useState } from 'react';
 import { branchesAction, createSessionAction } from '@/app/actions';
 import { ago } from '@/lib/format';
-import type { PropName } from '@/lib/pixel/sprites';
 import type { FormState, InstalledRepo, RunMode, Settings } from '@/lib/types';
+import { prompt } from '@/lib/ui';
 import { DEFAULT_MODE, ModePicker, useRememberedMode } from './mode-picker';
 import { grow } from './composer';
 import { Picker } from './picker';
-import { Prop } from './pixel/pixel';
 
 export type RepoList = { repos: InstalledRepo[]; installUrl: string } | { error: string };
 
-const SUGGESTIONS: { prop: PropName; title: string; prompt: string }[] = [
-  { prop: 'nest', title: 'Map the codebase', prompt: 'Explain how this codebase is structured' },
-  { prop: 'worm', title: 'Fix a failing test', prompt: 'Find and fix the failing test' },
-  { prop: 'worm', title: 'Review for bugs', prompt: 'Review the code for bugs and edge cases' },
-  { prop: 'carton', title: 'Add missing tests', prompt: 'Add tests for the least tested module' },
+const SUGGESTIONS: { Icon: LucideIcon; title: string; prompt: string }[] = [
+  { Icon: MapIcon, title: 'Map the codebase', prompt: 'Explain how this codebase is structured' },
+  { Icon: Bug, title: 'Fix a failing test', prompt: 'Find and fix the failing test' },
+  { Icon: ScanSearch, title: 'Review for bugs', prompt: 'Review the code for bugs and edge cases' },
+  {
+    Icon: FlaskConical,
+    title: 'Add missing tests',
+    prompt: 'Add tests for the least tested module',
+  },
 ];
+
+const RepoIcon = ({ className = 'size-3.5' }: { className?: string }) => (
+  <FolderGit2 className={className} />
+);
 
 const LAST_REPO = 'pullo-repo';
 const BY_URL = 'url:';
@@ -65,7 +82,7 @@ function RepoField({
   return (
     <Picker
       label={repo?.fullName ?? 'no repo'}
-      icon={repo ? <Prop name="nest" size={16} /> : <MessageCircle className="size-3.5" />}
+      icon={repo ? <RepoIcon /> : <MessageCircle className="size-3.5" />}
       placeholder="Search, or paste a public repo URL"
       selected={repo?.fullName ?? NONE}
       disabled={disabled}
@@ -82,7 +99,7 @@ function RepoField({
           detail: [r.private ? 'private' : 'public', r.pushedAt && `pushed ${ago(r.pushedAt)}`]
             .filter(Boolean)
             .join(' · '),
-          icon: <Prop name="nest" size={16} />,
+          icon: <RepoIcon className="size-4 text-muted" />,
         })),
       ]}
       extra={(query) => {
@@ -92,7 +109,7 @@ function RepoField({
               id: `${BY_URL}${query}`,
               label: typed.fullName,
               detail: 'public repo by URL, the GitHub App is not on it',
-              icon: <Prop name="nest" size={16} />,
+              icon: <RepoIcon className="size-4 text-muted" />,
             }
           : null;
       }}
@@ -221,71 +238,69 @@ export function NewChatForm({
     <form action={action} className="grid grid-cols-1 gap-4">
       <input type="hidden" name="repoUrl" value={repo?.url ?? ''} />
       <input type="hidden" name="baseRef" value={repo ? branch : ''} />
-      <div className="rounded-3xl border border-line-strong bg-surface shadow-card transition focus-within:border-fg/25">
-        <textarea
-          ref={message}
-          name="message"
-          rows={3}
-          placeholder={repo ? 'Ask about the code, or describe a change…' : 'Ask pullo anything…'}
-          defaultValue={state.fields?.message}
-          required
-          onInput={(e) => grow(e.currentTarget)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-          className="block max-h-60 w-full resize-none bg-transparent px-4 pt-4 text-[15px] leading-6 outline-none placeholder:text-faint"
-        />
-        <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-2.5">
-          <Suspense
-            fallback={
-              <span className="px-2.5 py-1.5 font-mono text-[12px] text-faint">loading repos…</span>
-            }
-          >
-            <RepoField list={repos} repo={repo} onRepo={pickRepo} disabled={pending} />
-          </Suspense>
-          {repo && (
-            <BranchField repo={repo} branch={branch} onBranch={setBranch} disabled={pending} />
-          )}
-          {repo && (
-            <Suspense>
-              <ModeField settings={settings} mode={mode} onMode={setMode} disabled={pending} />
-            </Suspense>
-          )}
-          <span className="ml-auto flex items-center gap-3 pl-2">
-            {state.error && <span className="text-xs text-bad">{state.error}</span>}
-            <button
-              disabled={pending}
-              className="grid size-9 place-items-center rounded-full bg-fg text-bg transition hover:opacity-85 disabled:opacity-40"
-              aria-label="Start chat"
+      <div className={prompt.shell}>
+        <div className={prompt.inner}>
+          <textarea
+            ref={message}
+            name="message"
+            rows={2}
+            placeholder={repo ? 'Ask about the code, or describe a change…' : 'Ask pullo anything…'}
+            defaultValue={state.fields?.message}
+            required
+            onInput={(e) => grow(e.currentTarget)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+            className={prompt.textarea}
+          />
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <Suspense
+              fallback={
+                <span className="flex h-8 items-center px-2.5 font-mono text-[12px] text-faint">
+                  loading repos…
+                </span>
+              }
             >
-              <ArrowUp className="size-4" strokeWidth={2.5} />
-            </button>
-          </span>
+              <RepoField list={repos} repo={repo} onRepo={pickRepo} disabled={pending} />
+            </Suspense>
+            {repo && (
+              <BranchField repo={repo} branch={branch} onBranch={setBranch} disabled={pending} />
+            )}
+            {repo && (
+              <Suspense>
+                <ModeField settings={settings} mode={mode} onMode={setMode} disabled={pending} />
+              </Suspense>
+            )}
+            <span className="ml-auto flex items-center gap-3 pl-2">
+              {state.error && <span className="text-xs text-bad">{state.error}</span>}
+              <button disabled={pending} className={prompt.send} aria-label="Start chat">
+                <ArrowUp className="size-4" strokeWidth={2.25} />
+              </button>
+            </span>
+          </div>
         </div>
       </div>
       {repo && (
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {SUGGESTIONS.map(({ prop, title, prompt }) => (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {SUGGESTIONS.map(({ Icon, title, prompt: text }) => (
             <button
               key={title}
               type="button"
               onClick={() => {
                 if (!message.current) return;
-                message.current.value = prompt;
+                message.current.value = text;
                 message.current.focus();
                 grow(message.current);
               }}
-              className="group flex items-start gap-3 rounded-2xl border border-line bg-surface p-3.5 text-left transition hover:border-line-strong hover:bg-surface-2"
+              className="group flex items-start gap-3 rounded-xl border border-line bg-bg p-3 text-left transition-colors hover:bg-hover"
             >
-              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-3">
-                <Prop name={prop} size={20} />
-              </span>
+              <Icon className="mt-0.5 size-4 shrink-0 text-muted transition-colors group-hover:text-fg" />
               <span className="grid grid-cols-1 gap-0.5">
                 <span className="text-[13px] font-medium">{title}</span>
-                <span className="text-xs text-muted">{prompt}</span>
+                <span className="text-xs text-muted">{text}</span>
               </span>
             </button>
           ))}
