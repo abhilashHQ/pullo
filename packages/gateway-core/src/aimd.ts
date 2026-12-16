@@ -1,12 +1,14 @@
 import { systemClock, type Clock } from './clock.ts';
 
 /**
- * Concurrency limit for one lane: additive increase on clean responses while the lane is near
- * its limit, multiplicative decrease on 429/503, never above the ceiling or below 1.
+ * Concurrency limit for one lane: on clean responses while the lane is near its limit it grows by
+ * min(1, alpha * limit) per window of calls, multiplicative decrease on 429/503, never above the
+ * ceiling or below 1.
  */
 export class Aimd {
   readonly #clock: Clock;
   readonly ceiling: number;
+  readonly alpha: number;
   readonly beta: number;
   #limit: number;
   #latencyMs: number;
@@ -18,6 +20,13 @@ export class Aimd {
     ceiling: number;
     initial?: number;
     windowMs?: number;
+    /**
+     * Largest probe per window as a share of the limit. Every probe overshoots by one call, so
+     * below 1 / alpha a +1 probe would come round every (1 - beta) * limit windows and the 429
+     * share would grow as the limit shrinks; capping it keeps a cycle at least (1 - beta) / alpha
+     * windows long at any limit.
+     */
+    alpha?: number;
     /** Multiplicative decrease factor; 0.8 keeps the sawtooth's mean near 90% of the limit. */
     beta?: number;
     clock?: Clock;
@@ -27,6 +36,9 @@ export class Aimd {
     this.ceiling = opts.ceiling;
     this.#limit = Math.min(Math.max(1, opts.initial ?? 4), opts.ceiling);
     this.#latencyMs = opts.windowMs ?? 1000;
+    this.alpha = opts.alpha ?? 0.05;
+    if (!(this.alpha > 0 && this.alpha <= 1))
+      throw new RangeError(`alpha must be in (0, 1], got ${this.alpha}`);
     this.beta = opts.beta ?? 0.8;
     if (!(this.beta > 0 && this.beta < 1))
       throw new RangeError(`beta must be in (0, 1), got ${this.beta}`);
@@ -49,7 +61,7 @@ export class Aimd {
   onSuccess(inflight: number, latencyMs: number): void {
     this.#latencyMs = latencyMs;
     if (inflight >= this.#limit - 1) {
-      this.#limit = Math.min(this.ceiling, this.#limit + 1 / this.#limit);
+      this.#limit = Math.min(this.ceiling, this.#limit + Math.min(1 / this.#limit, this.alpha));
     }
   }
 
