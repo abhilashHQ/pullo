@@ -1,37 +1,32 @@
 import type { Metadata } from 'next';
-import { Geist_Mono, Pixelify_Sans } from 'next/font/google';
-import { THEME_SCRIPT } from '@/lib/theme-script';
+import { Geist_Mono, Instrument_Serif } from 'next/font/google';
 import './globals.css';
 
 const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] });
-const pixelify = Pixelify_Sans({
-  variable: '--font-pixelify',
+const instrumentSerif = Instrument_Serif({
+  variable: '--font-instrument-serif',
   subsets: ['latin'],
-  weight: ['500', '700'],
+  weight: '400',
+  style: 'italic',
 });
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pullo-agent.vercel.app'),
-  title: 'vouch · point it at a repo, get a PR back',
+  title: 'vouch: the coding agent that checks its own homework',
   description:
-    'a cloud coding agent. point it at a GitHub repo, ask in chat, watch it work in a sandbox, get a pull request. with permission modes, a Codex runtime and multi-tenant fair scheduling.',
+    'Point vouch at a GitHub repo. It works in a sealed gVisor sandbox, reruns your own tests with only its diff applied, and opens the PR.',
   openGraph: { type: 'website', siteName: 'vouch', url: '/' },
+  twitter: { card: 'summary_large_image' },
 };
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html
-      lang="en"
-      data-theme="light"
-      suppressHydrationWarning
-      className={`${geistMono.variable} ${pixelify.variable} antialiased`}
-    >
+    <html lang="en" className={`${geistMono.variable} ${instrumentSerif.variable}`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://api.fontshare.com" crossOrigin="" />
         <link
           rel="stylesheet"
-          href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap"
+          href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&display=swap"
         />
       </head>
       <body>{children}</body>
