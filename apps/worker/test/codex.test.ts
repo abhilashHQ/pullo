@@ -1,4 +1,4 @@
-import type { AgentEvent } from '@pullo/agent';
+import type { AgentEvent } from '@vouch/agent';
 import { describe, expect, it } from 'vitest';
 import { codexEvents, codexPrompt, shellCommand } from '../src/codex.ts';
 

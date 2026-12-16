@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { loadLLMConfig, type Usage } from '@pullo/llm';
-import prices from '@pullo/llm/prices.json' with { type: 'json' };
+import { loadLLMConfig, type Usage } from '@vouch/llm';
+import prices from '@vouch/llm/prices.json' with { type: 'json' };
 import { parsePriceTable, priceCall, UnpricedModelError } from '../src/prices.ts';
 
 const usage = (u: Partial<Usage>): Usage => ({

@@ -5,8 +5,8 @@ import { createSandbox } from '../src/docker.ts';
 import { listSandboxes, reapSandboxes } from '../src/janitor.ts';
 
 const docker = new Docker();
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
-const scope = { 'pullo.test': `janitor-${randomUUID()}` };
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
+const scope = { 'vouch.test': `janitor-${randomUUID()}` };
 
 async function waitUntilListedStopped(id: string) {
   for (let i = 0; i < 50; i++) {

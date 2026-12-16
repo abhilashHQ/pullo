@@ -15,19 +15,19 @@ function What({ approval }: { approval: Approval }) {
     case 'run_command':
       return (
         <>
-          <p className="font-medium">pullo wants to run a command</p>
+          <p className="font-medium">vouch wants to run a command</p>
           <pre className="overflow-x-auto rounded-lg border border-line bg-bg p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap">
             {str(args.command)}
           </pre>
         </>
       );
     case 'run_tests':
-      return <p className="font-medium">pullo wants to run the tests</p>;
+      return <p className="font-medium">vouch wants to run the tests</p>;
     case 'str_replace_edit':
       return (
         <>
           <p className="font-medium">
-            pullo wants to edit <span className="font-mono text-[13px]">{str(args.path)}</span>
+            vouch wants to edit <span className="font-mono text-[13px]">{str(args.path)}</span>
           </p>
           <EditPreview args={args} />
         </>
@@ -36,7 +36,7 @@ function What({ approval }: { approval: Approval }) {
       return (
         <>
           <p className="font-medium">
-            pullo wants to create <span className="font-mono text-[13px]">{str(args.path)}</span>
+            vouch wants to create <span className="font-mono text-[13px]">{str(args.path)}</span>
           </p>
           <pre className="max-h-60 overflow-auto rounded-lg border border-line bg-bg p-3 font-mono text-[12px] leading-5">
             {str(args.content)}
@@ -46,7 +46,7 @@ function What({ approval }: { approval: Approval }) {
     default:
       return (
         <p className="font-medium">
-          pullo wants to use <span className="font-mono text-[13px]">{approval.tool}</span>
+          vouch wants to use <span className="font-mono text-[13px]">{approval.tool}</span>
         </p>
       );
   }

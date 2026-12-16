@@ -99,7 +99,7 @@ export function githubApp(config: GitHubAppConfig) {
     } catch (err) {
       if (err instanceof GitHubError && err.status === 404) {
         throw new NotInstalledError(
-          `the pullo GitHub App is not installed on ${owner}/${repo}; install it on that repository first`,
+          `the vouch GitHub App is not installed on ${owner}/${repo}; install it on that repository first`,
           404,
         );
       }

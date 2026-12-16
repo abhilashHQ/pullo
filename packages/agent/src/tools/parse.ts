@@ -1,4 +1,4 @@
-import type { ToolCallBlock } from '@pullo/llm';
+import type { ToolCallBlock } from '@vouch/llm';
 import { z } from 'zod';
 import type { ToolCallParse, ToolName } from '../types.ts';
 import { TOOLS } from './definitions.ts';

@@ -1,5 +1,5 @@
 {
-  "name": "@pullo/sandbox",
+  "name": "@vouch/sandbox",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -20,8 +20,8 @@
     "@types/dockerode": "^4.0.2",
     "@types/node": "^22.20.5",
     "@types/tar-fs": "^2.0.4",
-    "@pullo/eslint-config": "workspace:*",
-    "@pullo/tsconfig": "workspace:*",
+    "@vouch/eslint-config": "workspace:*",
+    "@vouch/tsconfig": "workspace:*",
     "eslint": "^10.12.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"

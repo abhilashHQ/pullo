@@ -6,8 +6,8 @@ import {
   type LLMProvider,
   type Message,
   type ToolSpec,
-} from '@pullo/llm';
-import { seededRandom, seedOf } from '@pullo/stats';
+} from '@vouch/llm';
+import { seededRandom, seedOf } from '@vouch/stats';
 
 export type ModelRequest = {
   tenantId: string;

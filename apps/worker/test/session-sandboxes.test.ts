@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Sandbox } from '@pullo/sandbox';
+import type { Sandbox } from '@vouch/sandbox';
 import { describe, expect, it } from 'vitest';
 import {
   diffHash,
@@ -87,7 +87,7 @@ describe('stillUsable', () => {
   });
 
   it('accepts a live sandbox on an unmoved branch, and rejects one that was killed', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'pullo-usable-'));
+    const dir = await mkdtemp(join(tmpdir(), 'vouch-usable-'));
     try {
       execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
       execFileSync(

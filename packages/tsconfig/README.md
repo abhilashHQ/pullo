@@ -1,9 +1,9 @@
-# @pullo/tsconfig
+# @vouch/tsconfig
 
 Shared TypeScript settings for every package.
 
 ```json
-{ "extends": "@pullo/tsconfig/node.json", "include": ["src", "test"] }
+{ "extends": "@vouch/tsconfig/node.json", "include": ["src", "test"] }
 ```
 
 | File        | For                                      |

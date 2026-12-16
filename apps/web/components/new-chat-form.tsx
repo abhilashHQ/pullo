@@ -37,7 +37,7 @@ const RepoIcon = ({ className = 'size-3.5' }: { className?: string }) => (
   <FolderGit2 className={className} />
 );
 
-const LAST_REPO = 'pullo-repo';
+const LAST_REPO = 'vouch-repo';
 const BY_URL = 'url:';
 const GITHUB = /^(?:https:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
 
@@ -244,7 +244,7 @@ export function NewChatForm({
             ref={message}
             name="message"
             rows={2}
-            placeholder={repo ? 'Ask about the code, or describe a change…' : 'Ask pullo anything…'}
+            placeholder={repo ? 'Ask about the code, or describe a change…' : 'Ask vouch anything…'}
             defaultValue={state.fields?.message}
             required
             onInput={(e) => grow(e.currentTarget)}

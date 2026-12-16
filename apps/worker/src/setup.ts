@@ -1,12 +1,12 @@
 import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ExecResult, Sandbox } from '@pullo/sandbox';
+import type { ExecResult, Sandbox } from '@vouch/sandbox';
 
 export type Manager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 export type SetupPlan = { manager: Manager; command: string };
 
 export const SETUP_TIMEOUT_MS = 300_000;
-export const SETUP_CACHE = '/workspace/.pullo-cache';
+export const SETUP_CACHE = '/workspace/.vouch-cache';
 
 export class SetupError extends Error {
   override name = 'SetupError';

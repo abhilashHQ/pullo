@@ -31,7 +31,7 @@ const envSchema = z.object({
   LISTEN_DATABASE_URL: optionalUrl,
   SCHED_POLICY: z.enum(['fifo', 'sfq']).default('sfq'),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
-  SANDBOX_IMAGE: z.string().min(1).default('pullo-sandbox:dev'),
+  SANDBOX_IMAGE: z.string().min(1).default('vouch-sandbox:dev'),
   SANDBOX_RUNTIME: z.enum(['runc', 'runsc']).optional(),
   SPOT_INTERRUPTION_POLL: z.enum(['0', '1']).default('0'),
   WORKER_ID: z
@@ -42,7 +42,7 @@ const envSchema = z.object({
   ALLOW_FILE_REPOS: z.stringbool().default(false),
   TOKEN_BUDGET: z.coerce.number().int().min(10_000).default(500_000),
   JANITOR_INTERVAL_MS: z.coerce.number().int().min(5000).default(60_000),
-  INSTALL_CACHE_DIR: z.string().default(join(homedir(), '.cache', 'pullo', 'installs')),
+  INSTALL_CACHE_DIR: z.string().default(join(homedir(), '.cache', 'vouch', 'installs')),
   INSTALL_CACHE_MAX_MB: z.coerce.number().int().min(0).default(10_240),
   SESSION_SANDBOXES_MAX: z.coerce.number().int().min(0).default(2),
   SESSION_SANDBOX_IDLE_MS: z.coerce

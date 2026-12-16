@@ -8,7 +8,7 @@
  *     [--workers 2] [--concurrency 2] [--latency-ms 1500] [--reads 2] [--out file.json]
  *
  * Set OTEL_EXPORTER_OTLP_ENDPOINT (see infra/observability) to get the traces and metrics too.
- * Local runs use database pullo_load in the bench Postgres (5433) and Redis db 6.
+ * Local runs use database vouch_load in the bench Postgres (5433) and Redis db 6.
  * For an existing fleet pass --api-url URL --db-url URL --slots N [--repo-url URL].
  * The hosts set the model. External reports default to ./load.json.
  *
@@ -28,7 +28,7 @@ import {
   tenantByName,
   type Db,
   type Run,
-} from '@pullo/db';
+} from '@vouch/db';
 import {
   fixScript,
   logger,
@@ -58,7 +58,7 @@ const log = logger('load');
 async function startLocal(args: Extract<ReturnType<typeof parseLoadOptions>, { mode: 'local' }>) {
   const { workers, concurrency, latencyMs } = args;
   const script = fixScript(args.reads);
-  const bench = await prepareBench({ name: 'pullo_load', redisDb: 6, script });
+  const bench = await prepareBench({ name: 'vouch_load', redisDb: 6, script });
   log(`work dir ${bench.work}`);
   const api = await spawnApi(bench, args.port);
   const procs: Proc[] = [api];

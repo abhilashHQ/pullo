@@ -1,3 +1,3 @@
-import config from '@pullo/eslint-config';
+import config from '@vouch/eslint-config';
 
 export default config;

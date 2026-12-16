@@ -1,4 +1,4 @@
-import { DEFAULT_LEASE_MS, heartbeat, type Db } from '@pullo/db';
+import { DEFAULT_LEASE_MS, heartbeat, type Db } from '@vouch/db';
 
 /** Beats at least three times per lease, so one slow or failed renewal doesn't cost the run. */
 export const heartbeatInterval = (leaseMs = DEFAULT_LEASE_MS) =>

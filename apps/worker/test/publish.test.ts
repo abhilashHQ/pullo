@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 async function temp() {
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-publish-test-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-publish-test-'));
   dirs.push(dir);
   return dir;
 }
@@ -46,9 +46,9 @@ async function setup() {
   const base: Omit<PublishInput, 'commits' | 'pushedDiff'> = {
     repoUrl: pathToFileURL(bare).href,
     baseRef: 'main',
-    branch: 'pullo/fix-a-1a2b3c4d',
+    branch: 'vouch/fix-a-1a2b3c4d',
     token: null,
-    author: { name: 'pullo-test[bot]', email: '1+pullo-test[bot]@users.noreply.github.com' },
+    author: { name: 'vouch-test[bot]', email: '1+vouch-test[bot]@users.noreply.github.com' },
   };
   return { bare, base, diffAfter };
 }
@@ -85,8 +85,8 @@ describe('publishCommits', () => {
       ],
     });
     expect(log(bare, base.branch)).toEqual([
-      'Add b|pullo-test[bot]|1+pullo-test[bot]@users.noreply.github.com',
-      'Set a to 2|pullo-test[bot]|1+pullo-test[bot]@users.noreply.github.com',
+      'Add b|vouch-test[bot]|1+vouch-test[bot]@users.noreply.github.com',
+      'Set a to 2|vouch-test[bot]|1+vouch-test[bot]@users.noreply.github.com',
       'base|t|t@t',
     ]);
     expect(changed(bare, base.branch)).toBe('b.js');
@@ -212,18 +212,18 @@ describe('authEnv', () => {
 describe('branchName', () => {
   it('makes a readable, git-safe branch per chat', () => {
     expect(branchName('Fix the LRU cache: evicts recent reads!', '1a2b3c4d-0000')).toBe(
-      'pullo/fix-the-lru-cache-evicts-recent-reads-1a2b3c4d',
+      'vouch/fix-the-lru-cache-evicts-recent-reads-1a2b3c4d',
     );
-    expect(branchName('???', 'abcdef12-0000')).toBe('pullo/abcdef12');
-    expect(branchName('a'.repeat(80), '1a2b3c4d-0000')).toBe(`pullo/${'a'.repeat(40)}-1a2b3c4d`);
+    expect(branchName('???', 'abcdef12-0000')).toBe('vouch/abcdef12');
+    expect(branchName('a'.repeat(80), '1a2b3c4d-0000')).toBe(`vouch/${'a'.repeat(40)}-1a2b3c4d`);
     expect(
       branchName(
         'Add a new function capitalize(text) to src/strings.js that upper-cases',
         '2510dee0-0',
       ),
-    ).toBe('pullo/add-a-new-function-capitalize-text-to-2510dee0');
+    ).toBe('vouch/add-a-new-function-capitalize-text-to-2510dee0');
     expect(branchName('Add capitalize string utility function', '2510dee0-0')).toBe(
-      'pullo/add-capitalize-string-utility-function-2510dee0',
+      'vouch/add-capitalize-string-utility-function-2510dee0',
     );
   });
 });

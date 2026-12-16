@@ -16,8 +16,8 @@ it('defaults to SFQ and rejects unknown scheduling policies', () => {
 });
 
 it('refuses a pooled Neon URL with no unpooled one for LISTEN', () => {
-  const pooled = 'postgresql://u:p@ep-cool-1-pooler.eu-central-1.aws.neon.tech/pullo';
-  const direct = 'postgresql://u:p@ep-cool-1.eu-central-1.aws.neon.tech/pullo';
+  const pooled = 'postgresql://u:p@ep-cool-1-pooler.eu-central-1.aws.neon.tech/vouch';
+  const direct = 'postgresql://u:p@ep-cool-1.eu-central-1.aws.neon.tech/vouch';
   expect(() => loadEnv({ DATABASE_URL: pooled })).toThrow('DATABASE_URL_UNPOOLED');
   // compose forwards an unset variable as an empty string
   expect(() =>

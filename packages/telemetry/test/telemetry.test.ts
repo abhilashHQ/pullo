@@ -71,7 +71,7 @@ describe('metrics', () => {
   it('observes the persisted service total without adding it again on collection', async () => {
     let seconds = 5;
     observeTenantSlotSeconds(() => Promise.resolve([{ tenant: 'acme', seconds }]));
-    const read = async () => (await otel.points('pullo.tenant.slot_seconds'))[0];
+    const read = async () => (await otel.points('vouch.tenant.slot_seconds'))[0];
     expect(await read()).toMatchObject({ value: 5, attributes: { tenant: 'acme' } });
     expect((await read())?.value).toBe(5);
     seconds = 8;
@@ -81,7 +81,7 @@ describe('metrics', () => {
   it('buckets durations in seconds', async () => {
     meters().queueWait.record(0.3, { reason: 'new' });
     meters().queueWait.record(45, { reason: 'takeover' });
-    const points = await otel.points('pullo.queue.wait');
+    const points = await otel.points('vouch.queue.wait');
     const byReason = Object.fromEntries(
       points.map((p) => [String(p.attributes.reason), p.value as { count: number; sum: number }]),
     );
@@ -91,10 +91,10 @@ describe('metrics', () => {
 
   it('reads gauges when metrics are collected', async () => {
     let busy = 2;
-    gauge('pullo.test.busy', 'test', (observe) => observe(busy));
-    expect((await otel.points('pullo.test.busy'))[0]?.value).toBe(2);
+    gauge('vouch.test.busy', 'test', (observe) => observe(busy));
+    expect((await otel.points('vouch.test.busy'))[0]?.value).toBe(2);
     busy = 5;
-    expect((await otel.points('pullo.test.busy')).at(-1)?.value).toBe(5);
+    expect((await otel.points('vouch.test.busy')).at(-1)?.value).toBe(5);
   });
 });
 

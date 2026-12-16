@@ -1,4 +1,4 @@
-import type { Finding } from '@pullo/checks';
+import type { Finding } from '@vouch/checks';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import type {
   approvals,

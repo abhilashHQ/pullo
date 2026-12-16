@@ -1,5 +1,5 @@
-import { lastCommittedDiff, latestWork, type SessionWithTurns } from '@pullo/db';
-import type { LLMProvider } from '@pullo/llm';
+import { lastCommittedDiff, latestWork, type SessionWithTurns } from '@vouch/db';
+import type { LLMProvider } from '@vouch/llm';
 
 export type FileChange = { path: string; status: 'added' | 'changed' | 'reverted' };
 

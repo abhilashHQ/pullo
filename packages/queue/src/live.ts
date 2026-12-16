@@ -41,6 +41,7 @@ export const LIVE_MAXLEN = 10_000;
 export const LIVE_TTL_SECONDS = 24 * 3600;
 export const LIVE_ENDED_TTL_SECONDS = 3600;
 
+// Pre-rename prefix on purpose: workers and the api deploy separately and must share the key.
 export const liveKey = (runId: string) => `pullo:live:${runId}`;
 
 export async function publishLive(

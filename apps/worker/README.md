@@ -1,10 +1,10 @@
-# @pullo/worker
+# @vouch/worker
 
 Takes runs off the `runs` queue and executes them: clone, sandbox, agent, verification, diff.
 Run as many workers as you like; each handles `WORKER_CONCURRENCY` runs at a time.
 
 ```bash
-pnpm --filter @pullo/worker dev
+pnpm --filter @vouch/worker dev
 ```
 
 ## What happens to a run
@@ -41,7 +41,7 @@ pnpm --filter @pullo/worker dev
 
    Without a lockfile, the `packageManager` field in `package.json` picks the tool, since npm
    can't install a Bun or pnpm workspace (`workspace:*` dependencies). Package caches live in
-   `/workspace/.pullo-cache`, on the same disk as `node_modules`, so pnpm and Bun hardlink files
+   `/workspace/.vouch-cache`, on the same disk as `node_modules`, so pnpm and Bun hardlink files
    instead of copying them; the npm, pnpm and Bun caches are deleted after the install (Yarn's
    stays, Plug'n'Play reads packages from it).
 
@@ -72,7 +72,7 @@ pnpm --filter @pullo/worker dev
    to the clone, never part of a diff). An earlier version excluded it with a `':!node_modules'`
    pathspec instead, which makes `git add` fail when the repo already ignores `node_modules` and
    the folder exists; the failure went unchecked and turns on most real repos recorded an empty
-   diff. A failed diff now fails the turn. The diff is then checked with `@pullo/checks` (secrets,
+   diff. A failed diff now fails the turn. The diff is then checked with `@vouch/checks` (secrets,
    workflow files, rewritten tests, large files) and the findings are stored on the run as
    `checks` and logged; they never fail the turn, but a blocking one stops commits and publishing
    ([ADR 0009](../../docs/decisions/0009-diff-checks.md)).
@@ -189,11 +189,11 @@ On the 639 MB repo, a follow-up that resumes reaches the agent in 1.6 s, most of
 
 `publishSession(deps, sessionId)` pushes a chat to a branch on GitHub
 ([ADR 0005](../../docs/decisions/0005-publishing-chats-as-branches.md)). It runs on the host,
-never in a sandbox, with an installation token from `@pullo/github`.
+never in a sandbox, with an installation token from `@vouch/github`.
 
 - **One branch per chat**, created from the base branch on the first push and named after the
-  pull request's title, `pullo/<title slug>-<session id>`, e.g.
-  `pullo/add-capitalize-string-utility-function-2510dee0`: the title is written before the first
+  pull request's title, `vouch/<title slug>-<session id>`, e.g.
+  `vouch/add-capitalize-string-utility-function-2510dee0`: the title is written before the first
   push, so the branch and the pull request say the same thing. The slug is cut at the last whole
   word within 40 characters; a chat pushed without a pull request is named after its first
   message.
@@ -217,7 +217,7 @@ never in a sandbox, with an installation token from `@pullo/github`.
 - **Title and description** come from the chat's own model: the turns and the changed files go
   in, a title line and a markdown body come out. A failed call or an unusable reply falls back to
   the chat title and the turns' summaries. The description reads like one a person wrote: it
-  never mentions pullo, the chat or sandboxes. When the repo has a test command, pullo adds a
+  never mentions vouch, the chat or sandboxes. When the repo has a test command, vouch adds a
   `## Testing` section saying it passes; without one there is no testing section.
 - **After the pull request exists**, a new commit is pushed as soon as it is saved. Turns are
   never pushed on their own.
@@ -247,7 +247,7 @@ every sandbox speed change is measured against.
 With `deps.live` set (`main.ts` wires it to `publishLive`), the worker also streams each phase
 and every agent event to Redis the moment it happens, then `end` once the result is recorded.
 Publishing is fire-and-forget: a slow or failed Redis write is logged and never holds up the
-agent or fails the run. A worker that lost its run publishes nothing more. See `@pullo/queue`.
+agent or fails the run. A worker that lost its run publishes nothing more. See `@vouch/queue`.
 
 The model's text streams too: the worker passes `onText` to the agent (only when there is a
 live stream), and `textStream` batches each step's text into `text` messages at most every
@@ -311,18 +311,18 @@ the worker stops taking jobs, lets active runs finish, then closes Redis and Pos
 | ---------------------------------------------- | ------------------------------------------------------------------- |
 | `DATABASE_URL`                                 | required (Neon, pooled)                                             |
 | `REDIS_URL`                                    | `redis://localhost:6379`                                            |
-| `SANDBOX_IMAGE`                                | `pullo-sandbox:dev`                                                 |
+| `SANDBOX_IMAGE`                                | `vouch-sandbox:dev`                                                 |
 | `WORKER_ID`                                    | `<hostname>-<random>`                                               |
 | `WORKER_CONCURRENCY`                           | `1`                                                                 |
 | `ALLOW_FILE_REPOS`                             | `false`                                                             |
 | `TOKEN_BUDGET`                                 | `500000` tokens per turn, unless the chat sets `config.tokenBudget` |
 | `JANITOR_INTERVAL_MS`                          | `60000`                                                             |
-| `INSTALL_CACHE_DIR`                            | `~/.cache/pullo/installs`; empty disables the cache                 |
+| `INSTALL_CACHE_DIR`                            | `~/.cache/vouch/installs`; empty disables the cache                 |
 | `INSTALL_CACHE_MAX_MB`                         | `10240`                                                             |
 | `SESSION_SANDBOXES_MAX`                        | `2`; sandboxes kept between turns, `0` disables                     |
 | `SESSION_SANDBOX_IDLE_MS`                      | `600000` (10 min)                                                   |
-| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH` | unset: publishing to GitHub is off. See `@pullo/github`             |
-| `LLM_*`, API keys                              | see `@pullo/llm`                                                    |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH` | unset: publishing to GitHub is off. See `@vouch/github`             |
+| `LLM_*`, API keys                              | see `@vouch/llm`                                                    |
 
 ## Known limits (M2)
 
@@ -339,8 +339,8 @@ the worker stops taking jobs, lets active runs finish, then closes Redis and Pos
 ## Testing
 
 ```bash
-pnpm --filter @pullo/worker test               # clone safety, no docker
-pnpm --filter @pullo/worker test:integration   # whole pipeline: PGlite, scripted LLM, real sandboxes
+pnpm --filter @vouch/worker test               # clone safety, no docker
+pnpm --filter @vouch/worker test:integration   # whole pipeline: PGlite, scripted LLM, real sandboxes
 ```
 
 The integration tests drive real sandboxes against a local git copy of

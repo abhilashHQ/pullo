@@ -17,9 +17,9 @@ export async function loginAction(
   form: FormData,
 ): Promise<{ error?: string }> {
   const key = authKey();
-  const stored = process.env.PULLO_PASSWORD_HASH;
+  const stored = process.env.VOUCH_PASSWORD_HASH;
   if (!key || !stored) {
-    return { error: 'Sign-in is not configured: set PULLO_PASSWORD_HASH and SESSION_SECRET.' };
+    return { error: 'Sign-in is not configured: set VOUCH_PASSWORD_HASH and SESSION_SECRET.' };
   }
   if (!allow(await clientIp())) return { error: 'Too many attempts. Try again in a minute.' };
 

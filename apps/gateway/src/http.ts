@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
-import { PROVIDERS, type GatewayEvent, type GatewayRequest } from '@pullo/llm';
-import { contextFrom, withSpan } from '@pullo/telemetry';
+import { PROVIDERS, type GatewayEvent, type GatewayRequest } from '@vouch/llm';
+import { contextFrom, withSpan } from '@vouch/telemetry';
 import { z } from 'zod';
 import type { Gateway } from './gateway.ts';
 

@@ -1,10 +1,10 @@
-# @pullo/db
+# @vouch/db
 
-Postgres schema and client for pullo, with [Drizzle](https://orm.drizzle.team). The database is
+Postgres schema and client for vouch, with [Drizzle](https://orm.drizzle.team). The database is
 hosted on Neon; tests run against an in-process Postgres (PGlite) instead.
 
 ```ts
-import { claimRun, completeRun, createDb, createRun } from '@pullo/db';
+import { claimRun, completeRun, createDb, createRun } from '@vouch/db';
 
 const { db, pool } = createDb(); // DATABASE_URL
 const run = await createRun(db, {
@@ -78,7 +78,7 @@ as the turn before it, and commits, pull requests and the publish rules judge `l
 the latest Code turn, so a question asked after a change neither blocks nor hides it. Only a turn
 still running blocks publishing whatever its mode.
 
-`runs.checks` holds the findings of `@pullo/checks` for the turn's diff. Because diffs are
+`runs.checks` holds the findings of `@vouch/checks` for the turn's diff. Because diffs are
 cumulative, the latest Code turn's findings cover the whole chat: `publishRefusal` refuses with
 their messages while any of them is blocking
 ([ADR 0009](../../docs/decisions/0009-diff-checks.md)); warnings don't block.
@@ -136,7 +136,7 @@ again is a no-op.
 ## Testing
 
 ```bash
-pnpm --filter @pullo/db test
+pnpm --filter @vouch/db test
 ```
 
 Tests apply the real migration files to [PGlite](https://pglite.dev), Postgres compiled to

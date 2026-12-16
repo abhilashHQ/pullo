@@ -1,13 +1,13 @@
-# @pullo/sandbox
+# @vouch/sandbox
 
 Runs untrusted code in a locked-down Docker container. Every agent run gets its own sandbox,
 and every tool call the agent makes (read a file, run tests, grep) executes inside it.
 
 ```ts
-import { createSandbox } from '@pullo/sandbox';
+import { createSandbox } from '@vouch/sandbox';
 
 const sandbox = await createSandbox({
-  image: 'pullo-sandbox:dev',
+  image: 'vouch-sandbox:dev',
   owner: workerId,
   limits: { cpus: 2 },
 });
@@ -72,7 +72,7 @@ install too, so install scripts run as untrusted code like everything else.
 `oven/bun` image, pinned with `BUN_VERSION`), and pnpm and yarn preinstalled with corepack
 under `/opt/corepack`, which uid 1000 can't write to, but corepack writes to its home
 whenever a repo pins a different version (`"packageManager": "pnpm@10.33.0"`). So
-`COREPACK_HOME` points at `/tmp/corepack`, and the entrypoint (`pullo-init.sh`) seeds it with
+`COREPACK_HOME` points at `/tmp/corepack`, and the entrypoint (`vouch-init.sh`) seeds it with
 symlinks to the preinstalled versions: those still work offline, and a pinned version can be
 downloaded during setup. `pnpm sandbox:smoke` checks all of this.
 
@@ -184,10 +184,10 @@ cleaned up.
 ## Testing
 
 ```bash
-pnpm --filter @pullo/sandbox test               # unit tests, no docker needed
-pnpm sandbox:build                             # once: build pullo-sandbox:dev
-pnpm --filter @pullo/sandbox test:integration   # real containers
+pnpm --filter @vouch/sandbox test               # unit tests, no docker needed
+pnpm sandbox:build                             # once: build vouch-sandbox:dev
+pnpm --filter @vouch/sandbox test:integration   # real containers
 ```
 
-Integration tests use `SANDBOX_IMAGE` (default `pullo-sandbox:dev`), have a 30 s timeout (a
+Integration tests use `SANDBOX_IMAGE` (default `vouch-sandbox:dev`), have a 30 s timeout (a
 cold container start takes 2–8 s on a loaded laptop) and run in CI's `infra` job.

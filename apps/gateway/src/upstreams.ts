@@ -1,5 +1,5 @@
-import type { LaneConfig } from '@pullo/gateway-core';
-import { createProvider, loadLLMConfig, type LLMProvider } from '@pullo/llm';
+import type { LaneConfig } from '@vouch/gateway-core';
+import { createProvider, loadLLMConfig, type LLMProvider } from '@vouch/llm';
 import type { Upstreams } from './gateway.ts';
 
 /**

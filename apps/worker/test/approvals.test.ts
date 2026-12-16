@@ -6,9 +6,9 @@ import {
   getApproval,
   getRunGlobal,
   resumeRun,
-} from '@pullo/db';
-import { claimRun, reset, testDb, type TestDb } from '@pullo/db/testing';
-import type { LiveApproval } from '@pullo/queue';
+} from '@vouch/db';
+import { claimRun, reset, testDb, type TestDb } from '@vouch/db/testing';
+import type { LiveApproval } from '@vouch/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { approver } from '../src/approvals.ts';
 

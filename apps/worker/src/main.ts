@@ -1,7 +1,7 @@
-import { abandonRun, claimNext, createDb, leaseSplitSql } from '@pullo/db';
-import { createLLM as llmFor, type LLMScope } from '@pullo/llm';
+import { abandonRun, claimNext, createDb, leaseSplitSql } from '@vouch/db';
+import { createLLM as llmFor, type LLMScope } from '@vouch/llm';
 import { readFileSync } from 'node:fs';
-import { githubApp } from '@pullo/github';
+import { githubApp } from '@vouch/github';
 import {
   createRedis,
   drainRequested,
@@ -13,9 +13,9 @@ import {
   type PublishJobData,
   WORKER_TTL_MS,
   workerAlive,
-} from '@pullo/queue';
-import { reapSandboxes } from '@pullo/sandbox';
-import { carrier, gauge, meters, startTelemetry } from '@pullo/telemetry';
+} from '@vouch/queue';
+import { reapSandboxes } from '@vouch/sandbox';
+import { carrier, gauge, meters, startTelemetry } from '@vouch/telemetry';
 import { Worker } from 'bullmq';
 import { createClaimLoop } from './claim-loop.ts';
 import { listenUrl, loadEnv } from './env.ts';
@@ -30,7 +30,7 @@ import { describeOutcome, shortId } from './log.ts';
 import { handlePublish } from './publish-job.ts';
 import type { RunConfig } from './types.ts';
 
-const telemetry = startTelemetry('pullo-worker');
+const telemetry = startTelemetry('vouch-worker');
 const env = loadEnv();
 const { db, pool } = createDb(env.DATABASE_URL);
 const connection = createRedis(env.REDIS_URL);
@@ -179,16 +179,16 @@ const publishWorker = new Worker<PublishJobData>(
 );
 
 console.log(
-  `pullo worker ${env.WORKER_ID} ready (concurrency ${env.WORKER_CONCURRENCY}, image ${env.SANDBOX_IMAGE}, github app ${github ? 'on' : 'off'})`,
+  `vouch worker ${env.WORKER_ID} ready (concurrency ${env.WORKER_CONCURRENCY}, image ${env.SANDBOX_IMAGE}, github app ${github ? 'on' : 'off'})`,
 );
 
-gauge('pullo.worker.slots.busy', 'Slots reserved for claims and active turns', (observe) =>
+gauge('vouch.worker.slots.busy', 'Slots reserved for claims and active turns', (observe) =>
   observe(loop.busy(), { worker: env.WORKER_ID }),
 );
-gauge('pullo.worker.slots', 'Turns this worker can run at once', (observe) =>
+gauge('vouch.worker.slots', 'Turns this worker can run at once', (observe) =>
   observe(env.WORKER_CONCURRENCY, { worker: env.WORKER_ID }),
 );
-gauge('pullo.queue.depth', 'Runs eligible for a claim', async (observe) => {
+gauge('vouch.queue.depth', 'Runs eligible for a claim', async (observe) => {
   const { rows } = await pool.query<{ count: number }>(`
     select count(*)::int as count from runs
     where status in ('queued', 'running') and ${leaseSplitSql('clock_timestamp()').backlog}

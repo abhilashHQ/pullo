@@ -6,14 +6,14 @@ WORKDIR /repo
 
 FROM base AS prune
 COPY . .
-RUN pnpm dlx turbo@2.11.8 prune @pullo/web --docker
+RUN pnpm dlx turbo@2.11.8 prune @vouch/web --docker
 
 FROM base AS build
 COPY --from=prune /repo/out/json/ .
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
   pnpm install --frozen-lockfile
 COPY --from=prune /repo/out/full/ .
-RUN pnpm --filter @pullo/web build
+RUN pnpm --filter @vouch/web build
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production \

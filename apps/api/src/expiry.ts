@@ -1,5 +1,5 @@
-import { decideAndResumeGlobal, expiredWaits, type Approval, type Db } from '@pullo/db';
-import { meters } from '@pullo/telemetry';
+import { decideAndResumeGlobal, expiredWaits, type Approval, type Db } from '@vouch/db';
+import { meters } from '@vouch/telemetry';
 
 export function recordApprovalWait(approval: Approval) {
   meters().approvalWait.record(

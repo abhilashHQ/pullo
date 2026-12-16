@@ -6,8 +6,8 @@
  *
  *   node --env-file=../../.env scripts/chaos.ts [--runs 12] [--workers 3] [--kill-every 4000]
  *
- * Uses database pullo_chaos in the bench Postgres (5433) and Redis db 5, so a dev worker never
- * sees its jobs. Needs the pullo-sandbox image and Redis on REDIS_URL.
+ * Uses database vouch_chaos in the bench Postgres (5433) and Redis db 5, so a dev worker never
+ * sees its jobs. Needs the vouch-sandbox image and Redis on REDIS_URL.
  */
 import { parseArgs } from 'node:util';
 import {
@@ -16,7 +16,7 @@ import {
   getRunGlobal,
   readJournal,
   type Run,
-} from '@pullo/db';
+} from '@vouch/db';
 import {
   fixScript,
   logger,
@@ -47,7 +47,7 @@ const LEASE_MS = Number(args['lease-ms']);
 const log = logger('chaos');
 
 async function main() {
-  const bench = await prepareBench({ name: 'pullo_chaos', redisDb: 5, script: fixScript() });
+  const bench = await prepareBench({ name: 'vouch_chaos', redisDb: 5, script: fixScript() });
   const { repoUrl } = bench;
   log(`work dir ${bench.work}`);
   const { db, pool } = createDb(bench.dbUrl);

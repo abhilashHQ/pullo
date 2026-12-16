@@ -2,8 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDb, createTenant, tenantByName } from '@pullo/db';
-import shipped from '@pullo/llm/prices.json' with { type: 'json' };
+import { createDb, createTenant, tenantByName } from '@vouch/db';
+import shipped from '@vouch/llm/prices.json' with { type: 'json' };
 import { createDirectClient, createGatewayClient, type ModelClient } from './clients.ts';
 import type { ArmConfig, ExperimentConfig } from './config.ts';
 import {

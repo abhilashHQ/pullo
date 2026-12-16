@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Message } from '@pullo/llm';
+import type { Message } from '@vouch/llm';
 import { estimateInputTokens, OutputEwma } from '../src/estimate.ts';
 
 describe('estimateInputTokens', () => {

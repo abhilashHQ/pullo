@@ -17,7 +17,7 @@ const repoFields = {
   baseRef: z.string().trim().min(1).max(200).optional(),
   config: z
     .strictObject({
-      engine: z.enum(['pullo', 'codex']).optional(),
+      engine: z.enum(['vouch', 'codex']).optional(),
       provider: z.enum(['mock', 'anthropic', 'openai', 'gemini', 'openrouter']).optional(),
       model: z.string().min(1).max(200).optional(),
       maxSteps: z.number().int().min(1).max(100).optional(),

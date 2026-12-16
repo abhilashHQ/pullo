@@ -1,9 +1,9 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { createApiKey, DEFAULT_TENANT_ID, getRunForTenant, suspendRun } from '@pullo/db';
-import { claimRun, reset, sql, testDb, type TestDb } from '@pullo/db/testing';
-import { createMockProvider } from '@pullo/llm';
-import { memoryTelemetry } from '@pullo/telemetry/testing';
+import { createApiKey, DEFAULT_TENANT_ID, getRunForTenant, suspendRun } from '@vouch/db';
+import { claimRun, reset, sql, testDb, type TestDb } from '@vouch/db/testing';
+import { createMockProvider } from '@vouch/llm';
+import { memoryTelemetry } from '@vouch/telemetry/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { startApprovalExpiry } from '../src/expiry.ts';
@@ -67,7 +67,7 @@ describe('request tracing', () => {
     await Promise.all(stops.map((stop) => stop()));
     expect((await getRunForTenant(db, run.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
     expect((await post('/approvals/' + approval!.id, { decision: 'allow' })).status).toBe(409);
-    const point = (await otel.points('pullo.approval.wait')).find(
+    const point = (await otel.points('vouch.approval.wait')).find(
       (p) => p.attributes.decision === 'expired',
     );
     expect(point?.value).toMatchObject({ count: 1 });
@@ -123,7 +123,7 @@ describe('request tracing', () => {
     expect((await getRunForTenant(db, run.id, DEFAULT_TENANT_ID))?.status).toBe('queued');
     expect((await post(path, { decision: 'deny' })).status).toBe(409);
     expect((await post(`/approvals/${run.id}`, { decision: 'allow' })).status).toBe(404);
-    const point = (await otel.points('pullo.approval.wait')).find(
+    const point = (await otel.points('vouch.approval.wait')).find(
       (p) => p.attributes.decision === 'allowed',
     );
     expect(point?.attributes).toEqual({ decision: 'allowed' });

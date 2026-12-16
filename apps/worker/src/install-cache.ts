@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { buildImage, hasImage, listImages, removeImage, type Sandbox } from '@pullo/sandbox';
+import { buildImage, hasImage, listImages, removeImage, type Sandbox } from '@vouch/sandbox';
 import { SETUP_TIMEOUT_MS, SetupError, type Manager } from './setup.ts';
 
 export type DepsOrigin = {
@@ -57,6 +57,8 @@ export type InstallCacheConfig = {
 
 export type CacheHit = { kind: 'image'; image: string } | { kind: 'tar'; path: string };
 
+// The repo, labels and key salt below predate the rename. Changing them orphans every cached image
+// on a host and misses every key once.
 export const DEPS_REPO = 'pullo-deps';
 export const MAX_DEPTH = 5;
 export const depsImage = (key: string) => `${DEPS_REPO}:${key}`;
@@ -171,14 +173,14 @@ export type Manifests = { dir: string; cleanup: () => Promise<void> };
 
 export async function manifestsAfter(root: string, diff: string | null): Promise<Manifests> {
   if (!diff || !touchesManifests(diff)) return { dir: root, cleanup: () => Promise.resolve() };
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-manifests-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-manifests-'));
   const cleanup = () => rm(dir, { recursive: true, force: true });
   try {
     for (const file of await manifests(root)) {
       await mkdir(dirname(join(dir, file)), { recursive: true });
       await copyFile(join(root, file), join(dir, file));
     }
-    const patch = join(dir, '.pullo.patch');
+    const patch = join(dir, '.vouch.patch');
     await writeFile(patch, diff);
     const include = [...MANIFESTS].flatMap((name) => [`--include=${name}`, `--include=*/${name}`]);
     await promisify(execFile)(

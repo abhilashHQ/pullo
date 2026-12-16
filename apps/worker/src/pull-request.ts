@@ -1,5 +1,5 @@
-import type { SessionWithTurns } from '@pullo/db';
-import type { LLMProvider } from '@pullo/llm';
+import type { SessionWithTurns } from '@vouch/db';
+import type { LLMProvider } from '@vouch/llm';
 
 export type PullRequestText = { title: string; body: string };
 

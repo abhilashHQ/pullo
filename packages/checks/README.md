@@ -1,4 +1,4 @@
-# @pullo/checks
+# @vouch/checks
 
 Checks on a chat's diff before it can be committed or published: secrets, workflow files the
 GitHub App can't push, rewritten tests and large files. Pure functions over a `git diff --binary`,
@@ -6,11 +6,11 @@ no dependencies. Why these checks and not a scanner:
 [ADR 0009](../../docs/decisions/0009-diff-checks.md).
 
 ```ts
-import { blocking, checkDiff } from '@pullo/checks';
+import { blocking, checkDiff } from '@vouch/checks';
 
 const findings = checkDiff(diff);
 // [{ kind: 'secret', severity: 'block', file: 'src/config.js', line: 12,
-//    message: 'src/config.js:12 looks like a GitHub token; ask pullo to remove it' }]
+//    message: 'src/config.js:12 looks like a GitHub token; ask vouch to remove it' }]
 if (blocking(findings).length) {
   // refuse the commit, with the messages as the reason
 }
@@ -36,7 +36,7 @@ if (blocking(findings).length) {
 ## Testing
 
 ```bash
-pnpm --filter @pullo/checks test
+pnpm --filter @vouch/checks test
 ```
 
 The tests build their fake tokens at runtime, so no token-shaped string is ever committed (GitHub

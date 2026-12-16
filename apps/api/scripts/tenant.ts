@@ -6,7 +6,7 @@ import {
   createTenant,
   listTenants,
   tenantByName,
-} from '@pullo/db';
+} from '@vouch/db';
 import { z } from 'zod';
 
 const usage =

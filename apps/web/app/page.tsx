@@ -20,7 +20,7 @@ import { button } from '@/lib/ui';
 const REPO = 'https://github.com/abhilash2429/pullo';
 
 export const metadata: Metadata = {
-  title: 'pullo · point it at a repo, get a PR back',
+  title: 'vouch · point it at a repo, get a PR back',
 };
 
 function Pill({
@@ -137,7 +137,7 @@ const PLANS: {
     primary: true,
   },
   {
-    title: 'pullo cloud',
+    title: 'vouch cloud',
     sub: 'we run the boxes. you bring repos.',
     price: 'soon',
     unit: 'join the list',
@@ -152,7 +152,7 @@ export default function Landing() {
     <div className="h-full w-full overflow-x-hidden overflow-y-auto bg-bg">
       <nav className="sticky top-0 z-50 border-b border-line bg-chrome/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-[1120px] items-center justify-between px-4 md:px-6">
-          <Link href="/" aria-label="pullo home">
+          <Link href="/" aria-label="vouch home">
             <Logo />
           </Link>
           <div className="flex items-center gap-1 text-[13px] text-muted">

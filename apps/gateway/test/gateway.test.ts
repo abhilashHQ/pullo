@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { parseLanes, UnpricedModelError, type PriceTable } from '@pullo/gateway-core';
+import { parseLanes, UnpricedModelError, type PriceTable } from '@vouch/gateway-core';
 import {
   createGatewayProvider,
   LLMError,
@@ -11,8 +11,8 @@ import {
   type LLMProvider,
   type RetryInfo,
   type TextEvent,
-} from '@pullo/llm';
-import { memoryTelemetry } from '@pullo/telemetry/testing';
+} from '@vouch/llm';
+import { memoryTelemetry } from '@vouch/telemetry/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Gateway, type Upstreams } from '../src/gateway.ts';
 import { handler } from '../src/http.ts';
@@ -303,7 +303,7 @@ describe('gateway dispatch', () => {
         gm: () => Promise.resolve(ok()),
       });
       await run(gateway).done;
-      const points = await otel.points('pullo.gateway.tokens');
+      const points = await otel.points('vouch.gateway.tokens');
       const by = Object.fromEntries(
         points.map((p) => [
           `${String(p.attributes.tenant)}/${String(p.attributes.direction)}`,

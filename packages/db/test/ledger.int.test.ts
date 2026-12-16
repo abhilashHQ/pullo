@@ -15,8 +15,8 @@ import {
 } from '../src/index.ts';
 
 // Real Postgres, many connections and two pools standing in for two gateway replicas.
-const ADMIN = process.env.PULLO_TEST_PG_URL ?? 'postgresql://pullo:pullo@localhost:5433/pullo';
-const NAME = 'pullo_ledger';
+const ADMIN = process.env.VOUCH_TEST_PG_URL ?? 'postgresql://vouch:vouch@localhost:5433/vouch';
+const NAME = 'vouch_ledger';
 const url = Object.assign(new URL(ADMIN), { pathname: `/${NAME}` }).href;
 
 let replicas: { db: Db; pool: pg.Pool }[];

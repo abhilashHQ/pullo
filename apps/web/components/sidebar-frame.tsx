@@ -8,8 +8,8 @@ import { tool } from '@/lib/ui';
 import { Logo, LogoMark } from './logo';
 import { ThemeToggle } from './theme-toggle';
 
-const KEY = 'pullo.sidebar';
-const EVENT = 'pullo-sidebar';
+const KEY = 'vouch.sidebar';
+const EVENT = 'vouch-sidebar';
 
 function readCollapsed(): boolean {
   try {
@@ -47,7 +47,7 @@ function Panel({
   return (
     <>
       <div className="flex h-14 shrink-0 items-center justify-between px-3.5">
-        <Link href="/chat" aria-label="pullo">
+        <Link href="/chat" aria-label="vouch">
           <Logo />
         </Link>
         {corner}
@@ -100,7 +100,7 @@ export function SidebarFrame({ list, account }: { list: ReactNode; account: Reac
         >
           <Menu className="size-4" />
         </button>
-        <Link href="/chat" aria-label="pullo" className="mr-auto">
+        <Link href="/chat" aria-label="vouch" className="mr-auto">
           <Logo />
         </Link>
         <Link href="/chat" className={tool} aria-label="New chat" title="New chat">
@@ -142,7 +142,7 @@ export function SidebarFrame({ list, account }: { list: ReactNode; account: Reac
 
       {collapsed ? (
         <aside className="hidden w-[52px] shrink-0 flex-col items-center gap-1.5 bg-chrome py-3.5 md:flex">
-          <Link href="/chat" aria-label="pullo" className="mb-2">
+          <Link href="/chat" aria-label="vouch" className="mb-2">
             <LogoMark />
           </Link>
           <button

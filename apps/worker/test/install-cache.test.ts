@@ -16,7 +16,7 @@ import {
 const dirs: string[] = [];
 
 async function tree(files: Record<string, string>) {
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-cache-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-cache-'));
   dirs.push(dir);
   for (const [name, content] of Object.entries(files)) {
     await mkdir(dirname(join(dir, name)), { recursive: true });

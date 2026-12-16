@@ -1,5 +1,5 @@
 {
-  "name": "@pullo/db",
+  "name": "@vouch/db",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "db:migrate": "node --env-file=../../.env src/migrate.ts"
   },
   "dependencies": {
-    "@pullo/checks": "workspace:*",
+    "@vouch/checks": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1"
   },
@@ -24,8 +24,8 @@
     "@electric-sql/pglite": "^0.5.10",
     "@types/node": "^22.20.5",
     "@types/pg": "^8.23.1",
-    "@pullo/eslint-config": "workspace:*",
-    "@pullo/tsconfig": "workspace:*",
+    "@vouch/eslint-config": "workspace:*",
+    "@vouch/tsconfig": "workspace:*",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.13.0",
     "typescript": "~6.0.3",

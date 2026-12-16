@@ -1,23 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { createDb } from '@pullo/db';
-import { parseChains, parseLanes, parsePriceTable } from '@pullo/gateway-core';
-import { gauge, startTelemetry } from '@pullo/telemetry';
+import { createDb } from '@vouch/db';
+import { parseChains, parseLanes, parsePriceTable } from '@vouch/gateway-core';
+import { gauge, startTelemetry } from '@vouch/telemetry';
 import { loadEnv } from './env.ts';
 import { Gateway } from './gateway.ts';
 import { handler } from './http.ts';
 import { cachedTenants, memoryLedger, postgresLedger } from './ledger.ts';
 import { providerUpstreams } from './upstreams.ts';
 
-const telemetry = startTelemetry('pullo-gateway');
+const telemetry = startTelemetry('vouch-gateway');
 const env = loadEnv();
 const lanes = parseLanes(env.GATEWAY_LANES, env.GATEWAY_REPLICAS);
 const chains = parseChains(env.FAILOVER_CHAINS);
 const prices = parsePriceTable(
   JSON.parse(
     env.GATEWAY_PRICES ??
-      readFileSync(fileURLToPath(import.meta.resolve('@pullo/llm/prices.json')), 'utf8'),
+      readFileSync(fileURLToPath(import.meta.resolve('@vouch/llm/prices.json')), 'utf8'),
   ),
 );
 const db = env.DATABASE_URL ? createDb(env.DATABASE_URL) : undefined;
@@ -49,14 +49,14 @@ const gateway = new Gateway({
   log,
 });
 
-gauge('pullo.gateway.lane_limit', 'AIMD concurrency limit per lane', (observe) => {
+gauge('vouch.gateway.lane_limit', 'AIMD concurrency limit per lane', (observe) => {
   for (const l of gateway.lanes) observe(l.aimd.limit, { lane: l.config.name });
 });
-gauge('pullo.gateway.inflight', 'Upstream calls in flight per lane', (observe) => {
+gauge('vouch.gateway.inflight', 'Upstream calls in flight per lane', (observe) => {
   for (const l of gateway.lanes) observe(l.inflight, { lane: l.config.name });
 });
 gauge(
-  'pullo.gateway.budget_remaining_micro_usd',
+  'vouch.gateway.budget_remaining_micro_usd',
   "Budgeted tenants' spend left today",
   async (observe) => {
     for (const b of (await pgLedger?.budgetsRemaining()) ?? [])
@@ -64,7 +64,7 @@ gauge(
   },
 );
 const BREAKER_LEVEL = { closed: 0, half_open: 1, open: 2 } as const;
-gauge('pullo.gateway.breaker_state', 'Lane breaker: 0 closed, 1 half-open, 2 open', (observe) => {
+gauge('vouch.gateway.breaker_state', 'Lane breaker: 0 closed, 1 half-open, 2 open', (observe) => {
   for (const l of gateway.lanes) observe(BREAKER_LEVEL[l.breaker.state], { lane: l.config.name });
 });
 
@@ -74,7 +74,7 @@ server.requestTimeout = 0;
 server.headersTimeout = 30_000;
 server.listen(env.PORT, () => {
   const summary = lanes.map((l) => `${l.name}(${l.provider}, ${l.ceiling})`).join(', ');
-  log(`pullo gateway ${env.GATEWAY_REPLICA} on :${env.PORT}, lanes ${summary}`);
+  log(`vouch gateway ${env.GATEWAY_REPLICA} on :${env.PORT}, lanes ${summary}`);
 });
 
 async function shutdown(signal: string) {

@@ -1,4 +1,4 @@
-import { RUNS_CHANNEL } from '@pullo/db';
+import { RUNS_CHANNEL } from '@vouch/db';
 import pg from 'pg';
 
 type ListenOptions = {

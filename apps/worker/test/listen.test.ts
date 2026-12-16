@@ -27,7 +27,7 @@ function start(...clients: FakeClient[]) {
     Client.mockImplementationOnce(function () {
       return client;
     });
-  const url = 'postgres://direct/pullo';
+  const url = 'postgres://direct/vouch';
   const onWake = vi.fn();
   const log = vi.fn();
   const stop = listenForRuns({ url, onWake, log });

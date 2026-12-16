@@ -26,7 +26,7 @@ export function ShipControls({
   const [state, publish, pending] = useActionState<FormState>(() => publishAction(session.id), {});
   const busy = pending || session.publishState === 'queued' || session.publishState === 'pushing';
   const problem = state.error ?? (session.publishState === 'failed' ? session.publishError : null);
-  const waiting = working ? 'Wait for pullo to finish this turn' : blocked;
+  const waiting = working ? 'Wait for vouch to finish this turn' : blocked;
 
   return (
     <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">

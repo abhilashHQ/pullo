@@ -1,11 +1,11 @@
-# @pullo/queue
+# @vouch/queue
 
 The contract between the API and the workers, over Redis: one BullMQ queue, `runs`, whose jobs
 carry only a run id, and a live stream per run that carries its progress as it happens.
 Everything durable about a run lives in Postgres.
 
 ```ts
-import { createRedis, createRunsQueue, enqueueRun } from '@pullo/queue';
+import { createRedis, createRunsQueue, enqueueRun } from '@vouch/queue';
 
 const redis = createRedis(); // REDIS_URL
 const queue = createRunsQueue(redis);
@@ -69,5 +69,5 @@ const entries = await readLive(reader, runId, '0', 5000); // blocks up to 5 s fo
 
 ```bash
 docker compose -f infra/compose.yml up -d redis
-pnpm --filter @pullo/queue test:integration   # real Redis at REDIS_URL
+pnpm --filter @vouch/queue test:integration   # real Redis at REDIS_URL
 ```

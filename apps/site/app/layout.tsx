@@ -12,10 +12,10 @@ const pixelify = Pixelify_Sans({
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pullo-agent.vercel.app'),
-  title: 'pullo · point it at a repo, get a PR back',
+  title: 'vouch · point it at a repo, get a PR back',
   description:
     'a cloud coding agent. point it at a GitHub repo, ask in chat, watch it work in a sandbox, get a pull request. with permission modes, a Codex runtime and multi-tenant fair scheduling.',
-  openGraph: { type: 'website', siteName: 'pullo', url: '/' },
+  openGraph: { type: 'website', siteName: 'vouch', url: '/' },
 };
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {

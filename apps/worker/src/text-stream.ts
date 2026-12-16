@@ -1,4 +1,4 @@
-import type { TextEvent } from '@pullo/llm';
+import type { TextEvent } from '@vouch/llm';
 
 export const TEXT_FLUSH_MS = 50;
 

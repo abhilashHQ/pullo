@@ -98,7 +98,7 @@ export async function sendMessageAction(
   if (!res.ok) {
     const error =
       res.status === 409
-        ? 'pullo is still working on your last message.'
+        ? 'vouch is still working on your last message.'
         : describe(res.status, res.body);
     return { error, fields: { message } };
   }

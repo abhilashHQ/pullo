@@ -1,9 +1,9 @@
 import { Writable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import type { AgentEvent, AgentMode, AgentStatus } from '@pullo/agent';
-import { emptyUsage, type Usage } from '@pullo/llm';
-import type { Sandbox } from '@pullo/sandbox';
+import type { AgentEvent, AgentMode, AgentStatus } from '@vouch/agent';
+import { emptyUsage, type Usage } from '@vouch/llm';
+import type { Sandbox } from '@vouch/sandbox';
 
 export const CODEX_TIMEOUT_MS = 30 * 60_000;
 const OUTPUT_CHARS = 2000;
@@ -103,7 +103,7 @@ export function shellCommand(command: string): string {
   return m ? m[1]!.replaceAll(`'\\''`, `'`) : command;
 }
 
-/** Turns `codex exec --json` lines into pullo's agent events. */
+/** Turns `codex exec --json` lines into vouch's agent events. */
 export function codexEvents(onEvent: (event: AgentEvent) => void, root = '') {
   const relative = (path: string | undefined) =>
     root && path?.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;

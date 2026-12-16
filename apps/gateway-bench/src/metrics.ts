@@ -1,4 +1,4 @@
-import { mean, percentile } from '@pullo/stats';
+import { mean, percentile } from '@vouch/stats';
 import type { ExperimentConfig } from './config.ts';
 import { limitAt } from './limits.ts';
 import type { UpstreamRecord } from './upstream.ts';

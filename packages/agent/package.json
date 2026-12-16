@@ -1,5 +1,5 @@
 {
-  "name": "@pullo/agent",
+  "name": "@vouch/agent",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -16,17 +16,17 @@
     "eval:report": "node eval/report.ts"
   },
   "dependencies": {
-    "@pullo/llm": "workspace:*",
-    "@pullo/sandbox": "workspace:*",
+    "@vouch/llm": "workspace:*",
+    "@vouch/sandbox": "workspace:*",
     "picomatch": "^4.0.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "@pullo/checks": "workspace:*",
+    "@vouch/checks": "workspace:*",
     "@types/picomatch": "^4.0.3",
-    "@pullo/eslint-config": "workspace:*",
-    "@pullo/tsconfig": "workspace:*",
+    "@vouch/eslint-config": "workspace:*",
+    "@vouch/tsconfig": "workspace:*",
     "eslint": "^10.13.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"

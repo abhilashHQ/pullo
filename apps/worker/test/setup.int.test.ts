@@ -10,25 +10,25 @@ import {
   createSession,
   getRunGlobal,
   listRunEvents,
-} from '@pullo/db';
-import { reset, testDb, type TestDb } from '@pullo/db/testing';
-import { createMockProvider, type ContentBlock } from '@pullo/llm';
-import type { LiveMessage } from '@pullo/queue';
+} from '@vouch/db';
+import { reset, testDb, type TestDb } from '@vouch/db/testing';
+import { createMockProvider, type ContentBlock } from '@vouch/llm';
+import type { LiveMessage } from '@vouch/queue';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { REPO_ROOT } from '../src/execute.ts';
 import { runNext } from './run-next.ts';
 import { dockerDepsImages, installCache as createCache, repoId } from '../src/install-cache.ts';
-import { imageId } from '@pullo/sandbox';
+import { imageId } from '@vouch/sandbox';
 import type { WorkerDeps } from '../src/types.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/with-deps', import.meta.url));
 const bunFixture = fileURLToPath(new URL('./fixtures/bun-workspace', import.meta.url));
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
 const dirs: string[] = [];
 let db: TestDb;
 
 async function origin(edit?: (dir: string) => Promise<void>, from = fixture) {
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-setup-origin-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-setup-origin-'));
   dirs.push(dir);
   await cp(from, dir, { recursive: true });
   await edit?.(dir);
@@ -135,7 +135,7 @@ describe('setup phase', () => {
       await origin(undefined, bunFixture),
       [
         call('run_tests', {}),
-        call('run_command', { command: 'ls -A /workspace/.pullo-cache' }),
+        call('run_command', { command: 'ls -A /workspace/.vouch-cache' }),
         say('done'),
       ],
       lines,
@@ -162,7 +162,7 @@ describe('setup phase', () => {
   }, 180_000);
 
   it('caches the install, then restores it offline on the next run', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'pullo-install-cache-'));
+    const dir = await mkdtemp(join(tmpdir(), 'vouch-install-cache-'));
     dirs.push(dir);
     const installCache = createCache({ dir, maxBytes: 1e9 });
     const repoUrl = await origin();
@@ -189,7 +189,7 @@ describe('setup phase', () => {
   }, 240_000);
 
   it('turns the cached install into an image in the background and starts from it', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'pullo-install-cache-'));
+    const dir = await mkdtemp(join(tmpdir(), 'vouch-install-cache-'));
     dirs.push(dir);
     const images = dockerDepsImages(REPO_ROOT);
     const installCache = createCache({ dir, maxBytes: 1e9, images });
@@ -247,7 +247,7 @@ describe('setup phase', () => {
   }, 600_000);
 
   it('keeps caching after the agent changes dependency files', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'pullo-install-cache-'));
+    const dir = await mkdtemp(join(tmpdir(), 'vouch-install-cache-'));
     dirs.push(dir);
     const installCache = createCache({ dir, maxBytes: 1e9 });
     const edit =
@@ -299,7 +299,7 @@ describe('setup phase', () => {
   }, 600_000);
 
   it('installs incrementally on top of the newest image after dependency files change', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'pullo-install-cache-'));
+    const dir = await mkdtemp(join(tmpdir(), 'vouch-install-cache-'));
     dirs.push(dir);
     const images = dockerDepsImages(REPO_ROOT);
     const installCache = createCache({ dir, maxBytes: 1e9, images });

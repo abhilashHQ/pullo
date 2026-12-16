@@ -4,7 +4,8 @@ import type { Redis } from 'ioredis';
  * The fleet controller and the workers on sandbox hosts talk through two keys per worker. On a
  * host the worker id is the EC2 instance id. The controller sets `drain` when it wants a host
  * back; the worker stops claiming turns, and once it holds none it sets `drained`. Only then is
- * the host terminated, so our own scaling never cuts a turn off.
+ * the host terminated, so our own scaling never cuts a turn off. The `pullo:` prefix predates the
+ * rename and stays, so a controller and hosts on different versions still agree.
  */
 export const drainKey = (workerId: string) => `pullo:fleet:drain:${workerId}`;
 export const drainedKey = (workerId: string) => `pullo:fleet:drained:${workerId}`;
