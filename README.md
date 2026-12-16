@@ -9,9 +9,9 @@ applied, and opens the pull request only when you hit Create PR.
 
 ![vouch landing page: point it at a repo, get a PR it'll vouch for](docs/media/landing-hero.webp)
 
-<!-- DEMO VIDEO: the new demo goes here. Replace this comment and the note below. -->
+[![vouch picking a repo and branch, fixing a failing test, rerunning it in a clean box and opening the pull request](docs/media/vouch-demo.gif)](docs/media/vouch-demo.mp4)
 
-> **Demo video:** coming soon. Until then, the screenshots below are the current app.
+One take, sped up while the agent works: [full-quality MP4](docs/media/vouch-demo.mp4).
 
 ![a finished turn with the clean-box test rerun and the diff in the Changes panel](docs/media/app-chat-changes.webp)
 
@@ -126,7 +126,7 @@ trickles), 3 seeds per arm:
 
 A separate service that every model call goes through, and the only place provider keys live.
 Per lane (one provider key): start-time fair queueing over tokens, AIMD concurrency that grows by
-one per window of calls and cuts by β = 0.8 on 429/503, a circuit breaker, and failover along a
+min(1, 5% of the limit) per window of calls and cuts by β = 0.8 on 429/503, a circuit breaker, and failover along a
 same-class model chain, mid-turn if needed. Spend goes through a Postgres ledger with atomic
 reservations against per-tenant daily budgets.
 
@@ -143,8 +143,10 @@ reservations against per-tenant daily budgets.
 - **Missed, on all 3 seeds each:** the direct-call control was supposed to show B waiting 5x a
   service time and showed 1.5x. With no queue, B's calls get refused and retried instead of held,
   so that bar measured the wrong symptom. And the 429 rate was 1.6 to 1.9% at a limit of 16 but
-  9.5 to 9.7% at a limit of 6, over the 5% bar, because a +1 probe overshoots a limit of 6 by 17%.
-  A proportional increase is the follow-up.
+  9.5 to 9.7% at a limit of 6, over the 5% bar: a flat +1 probe comes round so often at small
+  limits that the refused share grows as 1/L². Capping the probe at 5% of the limit brought it to
+  3.4 to 3.5% on the rerun (17 of 21 checks, from 15), at the cost of one seed holding 89.9%
+  against the 90% throughput bar.
 
 ## Architecture
 
@@ -267,18 +269,11 @@ what it costs: [docs/decisions](docs/decisions/README.md). 0015 to 0019 are the 
   claim a second; past that the next step is sharding the lock. Fairness runs on estimated service
   time, so a tenant can get extra starts until its corrections land. The 3:1 weights and mixed
   service time side tests weren't run on Actions.
-- **Gateway (ADR 0019).** Fairness across replicas is approximate by design. The 429 rate at small
-  limits is above the bar. A call that fails over mid-turn loses the old provider's thinking
+- **Gateway (ADR 0019).** Fairness across replicas is approximate by design. At limits of about 4
+  and under the 429 rate sits close to the 5% bar. A call that fails over mid-turn loses the old provider's thinking
   blocks. Anthropic cache breakpoints aren't placed. The Codex engine skips the gateway and isn't
   journaled.
 - **One control box.** Postgres, Redis, the API, the gateway, the fleet controller and
   observability share a single t4g.medium. Sandbox hosts are disposable; the control box is a
   single point of failure.
 - Incremental installs are npm only.
-
-## Earlier UI
-
-![the earlier pixel-art UI working through a chat and opening a pull request](docs/media/vouch-demo.gif)
-
-This GIF shows the earlier pixel-art UI, from before the current design. The new demo video will
-replace it.
