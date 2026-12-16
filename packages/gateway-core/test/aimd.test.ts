@@ -20,6 +20,26 @@ function climb(aimd: Aimd, target: number) {
   return steps;
 }
 
+/**
+ * A saturated lane against an upstream with a true concurrency limit, one completion at a time:
+ * a completion while more calls are in flight than the upstream allows is a 429.
+ */
+function probe(aimd: Aimd, advance: (ms: number) => void, trueLimit: number, calls: number) {
+  const latencyMs = 1000;
+  let refused = 0;
+  let inflightSum = 0;
+  for (let i = 0; i < calls; i++) {
+    const inflight = Math.floor(aimd.limit);
+    if (inflight > trueLimit) {
+      aimd.onCongestion();
+      refused++;
+    } else aimd.onSuccess(inflight, latencyMs);
+    inflightSum += Math.min(inflight, trueLimit);
+    advance(latencyMs / Math.min(inflight, trueLimit));
+  }
+  return { refusedShare: refused / calls, heldShare: inflightSum / calls / trueLimit };
+}
+
 describe('Aimd', () => {
   it('starts at min(4, ceiling)', () => {
     expect(setup(10).aimd.limit).toBe(4);
@@ -30,7 +50,7 @@ describe('Aimd', () => {
   it('dispatches while inflight < floor(limit)', () => {
     const { aimd } = setup(10);
     aimd.onSuccess(4, 100);
-    expect(aimd.limit).toBe(4.25);
+    expect(aimd.limit).toBe(4.05);
     expect(aimd.canDispatch(3)).toBe(true);
     expect(aimd.canDispatch(4)).toBe(false);
   });
@@ -40,18 +60,40 @@ describe('Aimd', () => {
     aimd.onSuccess(2, 100);
     expect(aimd.limit).toBe(4);
     aimd.onSuccess(3, 100);
-    expect(aimd.limit).toBe(4.25);
+    expect(aimd.limit).toBe(4.05);
   });
 
-  it('grows by about one per window of calls and stops at the ceiling', () => {
+  it('grows by alpha of the limit per window of calls below 1 / alpha', () => {
     const { aimd } = setup(10);
     const steps = climb(aimd, 10);
     expect(aimd.limit).toBe(10);
-    // sum of limits from 4 to 10 is roughly (10^2 - 4^2) / 2 = 42 calls
-    expect(steps).toBeGreaterThan(35);
-    expect(steps).toBeLessThan(50);
+    // alpha = 0.05 per call: (10 - 4) / 0.05 = 120 calls
+    expect(steps).toBe(120);
     aimd.onSuccess(10, 100);
     expect(aimd.limit).toBe(10);
+  });
+
+  it('grows by one per window of calls from 1 / alpha up', () => {
+    const { aimd } = setup(30, 20);
+    const steps = climb(aimd, 30);
+    expect(aimd.limit).toBe(30);
+    // sum of limits from 20 to 30 is roughly (30^2 - 20^2) / 2 = 250 calls
+    expect(steps).toBeGreaterThan(240);
+    expect(steps).toBeLessThan(260);
+  });
+
+  it('keeps the 429 share under 5% at small true limits, and the throughput', () => {
+    for (const trueLimit of [4, 6, 16]) {
+      const { aimd, advance } = setup(24);
+      const { refusedShare, heldShare } = probe(aimd, advance, trueLimit, 50_000);
+      expect(refusedShare).toBeLessThan(0.05);
+      expect(heldShare).toBeGreaterThan(0.85);
+    }
+  });
+
+  it('rejects an alpha outside (0, 1]', () => {
+    expect(() => new Aimd({ ceiling: 4, alpha: 0 })).toThrow(RangeError);
+    expect(() => new Aimd({ ceiling: 4, alpha: 1.5 })).toThrow(RangeError);
   });
 
   it('cuts by beta once per burst of errors, then climbs back to the ceiling', () => {
