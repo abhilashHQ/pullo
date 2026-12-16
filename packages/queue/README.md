@@ -1,27 +1,20 @@
 # @vouch/queue
 
-The contract between the API and the workers, over Redis: one BullMQ queue, `runs`, whose jobs
-carry only a run id, and a live stream per run that carries its progress as it happens.
-Everything durable about a run lives in Postgres.
+Redis transport between the API and the workers: the BullMQ `publish` queue, a live stream per
+run that carries its progress as it happens, worker liveness and fleet drain flags. Runs
+themselves are not queued here: workers claim them from Postgres (ADR 0018), which holds
+everything durable about a run.
 
 ```ts
-import { createRedis, createRunsQueue, enqueueRun } from '@vouch/queue';
+import { createPublishQueue, createRedis, enqueuePublish } from '@vouch/queue';
 
 const redis = createRedis(); // REDIS_URL
-const queue = createRunsQueue(redis);
-await enqueueRun(queue, run.id);
+const queue = createPublishQueue(redis);
+await enqueuePublish(queue, { sessionId, turn, openPullRequest: true });
 ```
 
-| Export                   | What it is                                                                                                                 |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `RUNS_QUEUE`             | `'runs'`, the queue name                                                                                                   |
-| `RunJobData`             | `{ runId: string }`                                                                                                        |
-| `createRedis(url?)`      | An ioredis connection with `maxRetriesPerRequest: null`, which BullMQ workers require                                      |
-| `createRunsQueue(redis)` | A typed BullMQ `Queue<RunJobData>`                                                                                         |
-| `enqueueRun(queue, id)`  | Adds a job with `jobId = runId`, so the same run is never queued twice; keeps the last 1000 completed and 5000 failed jobs |
-
-Jobs stay small on purpose: Postgres is the source of truth for a run, and Redis only says
-"this run needs a worker".
+`createRedis(url?)` returns an ioredis connection with `maxRetriesPerRequest: null`, which BullMQ
+workers require.
 
 ## Publish queue
 
