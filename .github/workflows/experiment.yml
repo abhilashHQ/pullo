@@ -28,7 +28,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: docker build -t pullo-sandbox:dev infra/sandbox
+      - run: docker build -t vouch-sandbox:dev infra/sandbox
       - run: docker pull postgres:17-alpine
       - run: docker compose -f infra/compose.yml up -d --wait
       - run: mkdir -p "$BENCH" "$OUT"
@@ -48,7 +48,7 @@ jobs:
         run: |
           mkdir -p "$OUT"
           nproc > "$OUT/runner.txt"; free -m >> "$OUT/runner.txt"; lscpu >> "$OUT/runner.txt"
-          for d in "$BENCH"/pullo-pullo_load-*/logs; do [ -d "$d" ] && cp -r "$d" "$OUT/logs"; done; true
+          for d in "$BENCH"/vouch-vouch_load-*/logs; do [ -d "$d" ] && cp -r "$d" "$OUT/logs"; done; true
       - if: always()
         uses: actions/upload-artifact@v4
         with:
