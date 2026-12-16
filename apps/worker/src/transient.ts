@@ -16,7 +16,8 @@ const TRANSIENT_CODES = new Set([
 export function isTransientInfra(err: unknown): boolean {
   const seen = new Set<object>();
   while (err && typeof err === 'object' && !seen.has(err)) {
-    if (err instanceof LLMError) return false;
+    // a lost hop to the gateway is infra; anything the provider (or gateway) answered is not
+    if (err instanceof LLMError) return err.infra;
     seen.add(err);
     const { code, message, name, cause } = err as Record<string, unknown>;
     if (typeof code === 'string' && (TRANSIENT_CODES.has(code) || /^08[A-Z0-9]{3}$/.test(code)))

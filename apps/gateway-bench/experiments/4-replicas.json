@@ -1,0 +1,46 @@
+{
+  "name": "4-replicas",
+  "kind": "replicas",
+  "description": "Three backlogged tenants (weights 1, 1, 2) on one lane, through 1 replica vs 2 replicas splitting the ceiling.",
+  "durationMs": 300000,
+  "drainMs": 30000,
+  "tenants": [
+    { "name": "A", "rate": 2.0, "startMs": 0, "endMs": 300000, "weight": 1 },
+    { "name": "B", "rate": 1.0, "startMs": 0, "endMs": 300000, "weight": 1 },
+    { "name": "C", "rate": 1.0, "startMs": 0, "endMs": 300000, "weight": 2 }
+  ],
+  "turn": {
+    "calls": [3, 8],
+    "systemChars": 6000,
+    "taskChars": 2000,
+    "toolResultChars": [500, 4000],
+    "thinkMs": [300, 1500],
+    "maxTokens": 4096
+  },
+  "upstreams": [
+    {
+      "name": "primary",
+      "port": 0,
+      "model": "bench-primary",
+      "concurrency": [{ "atMs": 0, "limit": 16 }],
+      "latency": { "ttftMs": 400, "msPerToken": 8, "outputTokens": [100, 300], "jitter": 0.25 }
+    }
+  ],
+  "chain": ["primary"],
+  "arms": {
+    "replicas-1": {
+      "mode": "gateway",
+      "replicas": 1,
+      "failover": false,
+      "ceilings": { "primary": 16 }
+    },
+    "replicas-2": {
+      "mode": "gateway",
+      "replicas": 2,
+      "failover": false,
+      "ceilings": { "primary": 16 }
+    }
+  },
+  "seeds": [1, 2, 3],
+  "windows": { "measure": [60000, 300000] }
+}

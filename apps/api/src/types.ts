@@ -1,6 +1,6 @@
 import type { Db } from '@pullo/db';
 import type { GitHubApp } from '@pullo/github';
-import type { LLMProvider } from '@pullo/llm';
+import type { LLMProvider, LLMScope } from '@pullo/llm';
 import type { LiveEntry, PublishJobData } from '@pullo/queue';
 
 export type LiveReader = {
@@ -11,7 +11,7 @@ export type LiveReader = {
 export type AppDeps = {
   db: Db;
   enqueuePublish: (job: PublishJobData) => Promise<void>;
-  createLLM?: (config: Record<string, unknown>) => LLMProvider;
+  createLLM?: (config: Record<string, unknown>, scope: LLMScope) => LLMProvider;
   github?: Pick<GitHubApp, 'listRepos' | 'listBranches' | 'installUrl'>;
   ready: () => Promise<Record<string, boolean>>;
   live: () => LiveReader;

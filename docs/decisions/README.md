@@ -28,6 +28,7 @@ it and the old one gets a `Superseded by` line.
 | [0016](0016-observability-and-load.md)                   | Observability: one trace per turn, and an open-loop load test   | Accepted                   |
 | [0017](0017-sandbox-fleet.md)                            | Sandbox fleet: spot hosts, a queue-driven autoscaler and gVisor | Accepted                   |
 | [0018](0018-tenancy-and-fair-queueing.md)                | Tenancy and fair queueing: Postgres run queue, SFQ              | Accepted                   |
+| [0019](0019-llm-gateway.md)                              | LLM gateway: token fair queueing, AIMD lanes, failover, budgets | Proposed                   |
 
 ## Template
 

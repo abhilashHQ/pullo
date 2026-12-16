@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { createAnthropicProvider } from './providers/anthropic.ts';
+import { createGatewayProvider } from './providers/gateway.ts';
 import { byStep, createMockProvider, withLatency } from './providers/mock.ts';
 import { createOpenAICompatibleProvider } from './providers/openai-compatible.ts';
-import type { LLMConfig, LLMProvider, MockTurn, ProviderName } from './types.ts';
+import type { LLMConfig, LLMProvider, LLMScope, MockTurn, ProviderName } from './types.ts';
 
 const PROVIDER_NAMES = {
   mock: 'mock',
@@ -48,7 +49,14 @@ const envSchema = z.object({
 const blankToUndefined = (env: NodeJS.ProcessEnv) =>
   Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ''));
 
-export function loadLLMConfig(env: NodeJS.ProcessEnv = process.env): LLMConfig {
+/**
+ * The provider and model from LLM_* settings. `requireKey: false` is for callers that go through
+ * the gateway: they name a model but hold no provider key.
+ */
+export function loadLLMConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  { requireKey = true }: { requireKey?: boolean } = {},
+): LLMConfig {
   const parsed = envSchema.parse(blankToUndefined(env));
   const provider = parsed.LLM_PROVIDER;
   const model = parsed.LLM_MODEL || DEFAULT_MODEL[provider];
@@ -61,7 +69,9 @@ export function loadLLMConfig(env: NodeJS.ProcessEnv = process.env): LLMConfig {
   if (provider !== 'mock' && provider !== 'anthropic') {
     const keyEnv = OPENAI_COMPATIBLE[provider].keyEnv;
     apiKey = env[keyEnv] || undefined;
-    if (!apiKey) throw new Error(`${keyEnv} is required when LLM_PROVIDER=${provider}`);
+    if (!apiKey && requireKey) {
+      throw new Error(`${keyEnv} is required when LLM_PROVIDER=${provider}`);
+    }
   }
 
   const mock =
@@ -84,6 +94,28 @@ export function loadLLMConfig(env: NodeJS.ProcessEnv = process.env): LLMConfig {
     timeoutMs: parsed.LLM_TIMEOUT_MS,
     ...mock,
   };
+}
+
+const gatewaySchema = z.object({
+  GATEWAY_URLS: z
+    .string()
+    .transform((v) =>
+      v
+        .split(',')
+        .map((u) => u.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.url()).min(1)),
+  GATEWAY_TOKEN: z.string().min(1),
+});
+
+/** Where the gateway is, when GATEWAY_URLS is set; without it callers use providers directly. */
+export function loadGatewayConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): { urls: string[]; token: string } | undefined {
+  if (!env.GATEWAY_URLS) return undefined;
+  const parsed = gatewaySchema.parse(env);
+  return { urls: parsed.GATEWAY_URLS, token: parsed.GATEWAY_TOKEN };
 }
 
 export function createProvider(config: LLMConfig): LLMProvider {
@@ -119,4 +151,25 @@ export function createProvider(config: LLMConfig): LLMProvider {
       });
     }
   }
+}
+
+/**
+ * The model for one caller, from LLM_* settings with per-run overrides: through the gateway when
+ * GATEWAY_URLS is set (retries and failover live there, so don't wrap it in withRetry), otherwise
+ * straight to the provider with its key from the env.
+ */
+export function createLLM(
+  env: NodeJS.ProcessEnv,
+  overrides: { provider?: unknown; model?: unknown },
+  scope: LLMScope,
+): LLMProvider {
+  const merged = {
+    ...env,
+    ...(typeof overrides.provider === 'string' ? { LLM_PROVIDER: overrides.provider } : {}),
+    ...(typeof overrides.model === 'string' ? { LLM_MODEL: overrides.model } : {}),
+  };
+  const gateway = loadGatewayConfig(env);
+  if (!gateway) return createProvider(loadLLMConfig(merged));
+  const { provider, model } = loadLLMConfig(merged, { requireKey: false });
+  return createGatewayProvider({ ...gateway, ...scope, provider, model });
 }

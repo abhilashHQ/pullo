@@ -63,12 +63,43 @@ services:
       DATABASE_URL: postgresql://pullo:${POSTGRES_PASSWORD}@postgres:5432/pullo
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
-      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_MODEL: ${LLM_MODEL:-}
+      GATEWAY_URLS: http://gateway:3002
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:?}
     ports: ['127.0.0.1:3001:3001']
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  # The only holder of provider keys (ADR 0019). The api reaches it on the compose network; the
+  # hosts on the instance's address, which the security group opens to them alone. One replica:
+  # the control box is a single on-demand instance, so a second one here adds no availability.
+  # Lanes and failover chains are in gateway.env, the keys in provider-keys.env, which deploy.sh
+  # writes from /pullo/provider-keys/* in Parameter Store. The image's HEALTHCHECK polls /healthz.
+  gateway:
+    image: ${REGISTRY:?}/pullo-gateway:${TAG:-p3}
+    env_file:
+      - path: gateway.env
+      - path: provider-keys.env
+        required: false
+    environment:
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:?}
+      GATEWAY_REPLICA: control
+      DATABASE_URL: postgresql://pullo:${POSTGRES_PASSWORD}@postgres:5432/pullo
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+      LLM_MOCK_SCRIPT: /etc/pullo/mock-script.json
+      LLM_MOCK_LATENCY_MS: ${LLM_MOCK_LATENCY_MS:-}
+    volumes: [./mock-script.json:/etc/pullo/mock-script.json:ro]
+    ports: ['3002:3002']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 384m
+    # in-flight calls stream for up to a few minutes; SIGTERM drains them before exit
+    stop_grace_period: 2m
     restart: unless-stopped
     logging: *logging
 

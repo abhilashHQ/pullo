@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { createDb, ensureDefaultKey, tenantServiceGlobal } from '@pullo/db';
 import { githubApp } from '@pullo/github';
-import { createProvider, loadLLMConfig } from '@pullo/llm';
+import { createLLM } from '@pullo/llm';
 import { createPublishQueue, createRedis, enqueuePublish, readLive } from '@pullo/queue';
-import { startTelemetry, observeTenantSlotSeconds } from '@pullo/telemetry';
+import { carrier, startTelemetry, observeTenantSlotSeconds } from '@pullo/telemetry';
 import { createApp } from './app.ts';
 import { startApprovalExpiry } from './expiry.ts';
 import { loadEnv } from './env.ts';
@@ -35,14 +35,8 @@ const app = createApp({
   db,
   ...(github ? { github } : {}),
   enqueuePublish: (job) => enqueuePublish(publishQueue, job),
-  createLLM: (config) =>
-    createProvider(
-      loadLLMConfig({
-        ...process.env,
-        ...(typeof config.provider === 'string' ? { LLM_PROVIDER: config.provider } : {}),
-        ...(typeof config.model === 'string' ? { LLM_MODEL: config.model } : {}),
-      }),
-    ),
+  createLLM: (config, scope) =>
+    createLLM(process.env, config, { ...scope, headers: () => carrier() }),
   live: () => {
     const conn = redis.duplicate();
     return {
