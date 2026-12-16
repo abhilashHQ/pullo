@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       duration_s:
-        description: Window length in seconds (1000 for the ADR 0018 run, shorter for a smoke test)
+        description: Window length in seconds, above 60 since tenant B starts at 60 s (1000 for the ADR 0018 run, 120 for a smoke test)
         default: '1000'
         required: true
 
