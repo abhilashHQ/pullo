@@ -21,6 +21,7 @@ rm -rf "$stage"
 script=$(cat <<SCRIPT
 set -euo pipefail
 cd /opt/pullo
+rm -rf observability
 echo '$bundle' | base64 -d | tar -xzf -
 if [ ! -f .env ]; then
   umask 077

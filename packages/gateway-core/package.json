@@ -1,5 +1,5 @@
 {
-  "name": "@pullo/gateway-core",
+  "name": "@vouch/gateway-core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,13 +12,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@pullo/llm": "workspace:*",
+    "@vouch/llm": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "@pullo/eslint-config": "workspace:*",
-    "@pullo/tsconfig": "workspace:*",
+    "@vouch/eslint-config": "workspace:*",
+    "@vouch/tsconfig": "workspace:*",
     "eslint": "^10.12.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"

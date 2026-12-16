@@ -8,9 +8,9 @@ import {
   getApproval,
   getRunForTenant,
   suspendRun,
-} from '@pullo/db';
-import { claimRun, sql, testDb, type TestDb } from '@pullo/db/testing';
-import { NotInstalledError } from '@pullo/github';
+} from '@vouch/db';
+import { claimRun, sql, testDb, type TestDb } from '@vouch/db/testing';
+import { NotInstalledError } from '@vouch/github';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { fakeLive } from './fake-live.ts';

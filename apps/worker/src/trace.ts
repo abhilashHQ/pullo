@@ -1,5 +1,5 @@
-import type { AgentEvent } from '@pullo/agent';
-import type { NewRunEvent } from '@pullo/db';
+import type { AgentEvent } from '@vouch/agent';
+import type { NewRunEvent } from '@vouch/db';
 
 export const MAX_ARG_CHARS = 2000;
 

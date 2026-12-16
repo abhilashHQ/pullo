@@ -80,7 +80,7 @@ The rerun of 0015's chaos test on the shared harness, with telemetry on: 12 of 1
 8 kills, kill to next step p50 8.6 s, p95 15.9 s, no sandbox left behind.
 
 Every turn that came in through the API reads as one trace in Tempo: `POST /sessions` in
-pullo-api, then `turn.attempt` in a worker with its `queue.wait`, each `phase.*`, and the
+vouch-api, then `turn.attempt` in a worker with its `queue.wait`, each `phase.*`, and the
 `llm.call` and `tool.*` spans under `phase.agent`. Every dashboard panel had data where the run
 could produce it; retries, approvals and takeovers stay empty under a load test that has none.
 Histogram quantiles interpolate inside buckets, so the model p95 panel reads 1.95 s for calls that
@@ -131,9 +131,9 @@ all took 1.50 s; the table above comes from the database, not the histograms.
 
 - Every new turn carries a trace context, and every run has a `queued_at`. Migration 0013 adds both
   and backfills `queued_at` from `created_at`.
-- `@pullo/telemetry` wraps the SDK. `memoryTelemetry()` gives tests in-memory spans and metrics, so
+- `@vouch/telemetry` wraps the SDK. `memoryTelemetry()` gives tests in-memory spans and metrics, so
   trace shape and metrics are asserted in unit tests, not checked by eye in Grafana.
 - `infra/observability` runs the stack locally. In production the collector is the only piece the
   app depends on.
-- The chaos and load scripts share one harness and one throwaway Postgres (`pullo-bench-pg` on
+- The chaos and load scripts share one harness and one throwaway Postgres (`vouch-bench-pg` on
   5433), separate databases, separate Redis dbs.

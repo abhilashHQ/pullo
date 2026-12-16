@@ -69,13 +69,13 @@ export function branchName(title: string, sessionId: string): string {
       : head.includes('-')
         ? head.replace(/-[^-]*$/, '')
         : head.slice(0, 40);
-  return `pullo/${slug ? `${slug}-` : ''}${sessionId.slice(0, 8)}`;
+  return `vouch/${slug ? `${slug}-` : ''}${sessionId.slice(0, 8)}`;
 }
 
 export async function publishCommits(input: PublishInput): Promise<PublishResult> {
   if (input.commits.length === 0) return null;
 
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-publish-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-publish-'));
   const env = authEnv(input.token);
   try {
     const from = input.pushedDiff === null ? input.baseRef : input.branch;

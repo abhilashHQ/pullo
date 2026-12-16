@@ -1,10 +1,10 @@
-# @pullo/api
+# @vouch/api
 
 HTTP API for creating and following agent runs. Express 5, validated with Zod, backed by
-`@pullo/db` (Neon) and `@pullo/queue` (BullMQ on Redis).
+`@vouch/db` (Neon) and `@vouch/queue` (BullMQ on Redis).
 
 ```bash
-pnpm --filter @pullo/api dev     # http://localhost:3001, reloads on change
+pnpm --filter @vouch/api dev     # http://localhost:3001, reloads on change
 ```
 
 ```bash
@@ -30,7 +30,7 @@ curl -X POST localhost:3001/runs -H 'content-type: application/json' -d '{
 | `POST /sessions/:id/messages`      | `201 { run }`: the next turn, body `{ message, mode? }` (`code` by default, `ask` for a read-only turn); `409 busy` while the previous one is still queued or running; `404` unknown session                                                                                                                                                         |
 | `POST /sessions/:id/publish`       | `202 { session }`: queues a push of the chat to its branch and opening a pull request (`publish_state` becomes `queued`); `409 not_publishable` with the reason when the latest turn is still running, didn't finish, or its tests fail, or its diff has a blocking check (a secret, a workflow file), or nothing changed yet; `404` unknown session |
 | `POST /sessions/:id/commits/draft` | `200 { message }`: a suggested commit message for what changed since the last commit, written by the chat's model from the changed files and the messages sent since (falls back to `Update <files>`); `409 nothing_to_commit` with the reason; `404`                                                                                                |
-| `POST /sessions/:id/commits`       | `201 { commit }`: saves a commit `{ message }` (the draft, edited or not) covering the latest turn; it stays in pullo until the chat is published, and once the chat has a pull request it is pushed right away; `409 nothing_to_commit`, `400` empty message, `404`                                                                                 |
+| `POST /sessions/:id/commits`       | `201 { commit }`: saves a commit `{ message }` (the draft, edited or not) covering the latest turn; it stays in vouch until the chat is published, and once the chat has a pull request it is pushed right away; `409 nothing_to_commit`, `400` empty message, `404`                                                                                 |
 | `GET /sessions`                    | `{ sessions }`: most recently active first, each with `turns` and `lastStatus`; `?limit=`                                                                                                                                                                                                                                                            |
 | `GET /sessions/:id`                | `{ session }` with its `turns` in order                                                                                                                                                                                                                                                                                                              |
 | `GET /healthz`                     | `200` while the process is up                                                                                                                                                                                                                                                                                                                        |
@@ -112,10 +112,10 @@ data: {"status":"succeeded"}
 ## Testing
 
 ```bash
-pnpm --filter @pullo/api test
+pnpm --filter @vouch/api test
 ```
 
-Requests go to the real Express app on a random port, with `@pullo/db/testing` (PGlite) as the
+Requests go to the real Express app on a random port, with `@vouch/db/testing` (PGlite) as the
 database and an in-memory fake queue. `test/stream.test.ts` reads the SSE endpoint like a
 browser would: replay, resume, live delivery, streamed text, takeover, cancel, Postgres fallback and cleanup. Test
 files run one at a time (`fileParallelism: false`): each starts its own in-process Postgres,

@@ -30,18 +30,18 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_USER: pullo
-          POSTGRES_PASSWORD: pullo
-          POSTGRES_DB: pullo
+          POSTGRES_USER: vouch
+          POSTGRES_PASSWORD: vouch
+          POSTGRES_DB: vouch
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U pullo"
+          --health-cmd "pg_isready -U vouch"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
     env:
-      DATABASE_URL: postgres://pullo:pullo@127.0.0.1:5432/pullo
+      DATABASE_URL: postgres://vouch:vouch@127.0.0.1:5432/vouch
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

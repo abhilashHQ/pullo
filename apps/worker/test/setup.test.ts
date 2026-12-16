@@ -2,13 +2,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ExecResult, Sandbox } from '@pullo/sandbox';
+import type { ExecResult, Sandbox } from '@vouch/sandbox';
 import { detectSetup, detectTestCommand, runIncrementalSetup, runSetup } from '../src/setup.ts';
 
 const dirs: string[] = [];
 
 async function repo(files: Record<string, string>) {
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-setup-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-setup-'));
   dirs.push(dir);
   for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content);
   return dir;

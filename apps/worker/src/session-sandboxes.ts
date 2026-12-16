@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Sandbox } from '@pullo/sandbox';
+import type { Sandbox } from '@vouch/sandbox';
 import { remoteHead, type Checkout } from './clone.ts';
 import type { SetupPlan } from './setup.ts';
 

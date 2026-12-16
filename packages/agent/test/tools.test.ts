@@ -1,4 +1,4 @@
-import type { ToolCallBlock } from '@pullo/llm';
+import type { ToolCallBlock } from '@vouch/llm';
 import { describe, expect, it } from 'vitest';
 import { parseToolCall } from '../src/tools/parse.ts';
 import { TOOL_NAMES, toolSpec, toolSpecs } from '../src/tools/specs.ts';

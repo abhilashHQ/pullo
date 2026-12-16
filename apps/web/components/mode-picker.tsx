@@ -36,7 +36,7 @@ const MODES: {
   { id: 'auto', label: 'Auto', detail: 'nothing waits for you', Icon: Zap, approvals: false },
 ];
 
-const LAST_MODE = 'pullo-mode';
+const LAST_MODE = 'vouch-mode';
 export const DEFAULT_MODE: RunMode = 'confirm';
 
 /** The mode picked last time, so a new chat starts where you left off. */

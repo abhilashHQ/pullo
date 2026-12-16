@@ -24,12 +24,12 @@ const HEAD: Record<Pose, StaticImageData> = {
 };
 
 const ALT: Record<Pose | 'hero', string> = {
-  idle: 'the pullo cloud, ready',
-  working: 'the pullo cloud at work',
-  waiting: 'the pullo cloud, waiting for you',
-  done: 'the pullo cloud, done',
-  failed: 'the pullo cloud, stuck',
-  hero: 'the pullo cloud with a wrench and a code sign',
+  idle: 'the vouch cloud, ready',
+  working: 'the vouch cloud at work',
+  waiting: 'the vouch cloud, waiting for you',
+  done: 'the vouch cloud, done',
+  failed: 'the vouch cloud, stuck',
+  hero: 'the vouch cloud with a wrench and a code sign',
 };
 
 export function poseFor(status: RunStatus | null): Pose {

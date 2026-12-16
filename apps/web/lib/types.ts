@@ -30,7 +30,7 @@ export type Run = {
   task: string;
   mode: RunMode;
   testCommand: string | null;
-  config: { engine?: 'pullo' | 'codex'; provider?: string; model?: string; maxSteps?: number };
+  config: { engine?: 'vouch' | 'codex'; provider?: string; model?: string; maxSteps?: number };
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -106,7 +106,7 @@ export type Session = {
   repoUrl: string | null;
   baseRef: string | null;
   testCommand: string | null;
-  config: { engine?: 'pullo' | 'codex'; provider?: string; model?: string; maxSteps?: number };
+  config: { engine?: 'vouch' | 'codex'; provider?: string; model?: string; maxSteps?: number };
   createdAt: string;
   updatedAt: string;
   branch: string | null;

@@ -1,7 +1,7 @@
 {
-  "uid": "pullo-gateway",
-  "title": "pullo gateway",
-  "tags": ["pullo", "gateway"],
+  "uid": "vouch-gateway",
+  "title": "vouch gateway",
+  "tags": ["vouch", "gateway"],
   "timezone": "browser",
   "schemaVersion": 41,
   "refresh": "10s",
@@ -13,7 +13,7 @@
     {
       "title": "Overview",
       "type": "link",
-      "url": "/d/pullo-overview"
+      "url": "/d/vouch-overview"
     },
     {
       "title": "Traces in Tempo",
@@ -62,7 +62,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (lane) (pullo_gateway_inflight)",
+          "expr": "sum by (lane) (vouch_gateway_inflight)",
           "legendFormat": "{{lane}} in flight",
           "refId": "A"
         },
@@ -71,7 +71,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (lane) (pullo_gateway_lane_limit)",
+          "expr": "sum by (lane) (vouch_gateway_lane_limit)",
           "legendFormat": "{{lane}} limit",
           "refId": "B"
         }
@@ -117,7 +117,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (lane, kind) (rate(pullo_gateway_upstream_errors_total{kind=~\"rate_limit|overloaded|server\"}[1m])) * 60",
+          "expr": "sum by (lane, kind) (rate(vouch_gateway_upstream_errors_total{kind=~\"rate_limit|overloaded|server\"}[1m])) * 60",
           "legendFormat": "{{lane}} {{kind}}",
           "refId": "A"
         }
@@ -163,7 +163,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, tenant) (rate(pullo_gateway_queue_wait_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.5, sum by (le, tenant) (rate(vouch_gateway_queue_wait_seconds_bucket[1m])))",
           "legendFormat": "p50 {{tenant}}",
           "refId": "A"
         },
@@ -172,7 +172,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, tenant) (rate(pullo_gateway_queue_wait_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, tenant) (rate(vouch_gateway_queue_wait_seconds_bucket[1m])))",
           "legendFormat": "p95 {{tenant}}",
           "refId": "B"
         }
@@ -218,7 +218,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (from, to) (increase(pullo_gateway_failovers_total[5m]))",
+          "expr": "sum by (from, to) (increase(vouch_gateway_failovers_total[5m]))",
           "legendFormat": "{{from}} -> {{to}}",
           "refId": "A"
         }
@@ -290,7 +290,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (lane) (pullo_gateway_breaker_state)",
+          "expr": "max by (lane) (vouch_gateway_breaker_state)",
           "legendFormat": "{{lane}}",
           "refId": "A"
         }
@@ -299,7 +299,7 @@
     {
       "type": "timeseries",
       "title": "Tokens per minute by tenant",
-      "description": "Tokens the gateway served per tenant, by direction. Needs pullo.gateway.tokens{tenant,direction}, which the gateway does not emit yet.",
+      "description": "Tokens the gateway served per tenant, by direction. Needs vouch.gateway.tokens{tenant,direction}, which the gateway does not emit yet.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -336,7 +336,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (tenant, direction) (rate(pullo_gateway_tokens_total[1m])) * 60",
+          "expr": "sum by (tenant, direction) (rate(vouch_gateway_tokens_total[1m])) * 60",
           "legendFormat": "{{tenant}} {{direction}}",
           "refId": "A"
         }
@@ -345,7 +345,7 @@
     {
       "type": "timeseries",
       "title": "Cost per tenant, USD per hour",
-      "description": "Priced spend per tenant from pullo.gateway.cost_micro_usd. Models missing from packages/llm/prices.json price at 0.",
+      "description": "Priced spend per tenant from vouch.gateway.cost_micro_usd. Models missing from packages/llm/prices.json price at 0.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -382,7 +382,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (tenant) (increase(pullo_gateway_cost_micro_usd_total[1h])) / 1e6",
+          "expr": "sum by (tenant) (increase(vouch_gateway_cost_micro_usd_total[1h])) / 1e6",
           "legendFormat": "{{tenant}}",
           "refId": "A"
         }
@@ -391,7 +391,7 @@
     {
       "type": "timeseries",
       "title": "Daily budget remaining by tenant",
-      "description": "Budget minus spent minus reserved for today (UTC), budgeted tenants only. Needs pullo.gateway.budget_remaining_micro_usd{tenant} from the Postgres ledger, not emitted yet. Every replica reads the same ledger, so min, not sum.",
+      "description": "Budget minus spent minus reserved for today (UTC), budgeted tenants only. Needs vouch.gateway.budget_remaining_micro_usd{tenant} from the Postgres ledger, not emitted yet. Every replica reads the same ledger, so min, not sum.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -428,7 +428,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "min by (tenant) (pullo_gateway_budget_remaining_micro_usd) / 1e6",
+          "expr": "min by (tenant) (vouch_gateway_budget_remaining_micro_usd) / 1e6",
           "legendFormat": "{{tenant}}",
           "refId": "A"
         }
@@ -474,7 +474,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (tenant) (increase(pullo_gateway_cost_micro_usd_total[$__range])) / 1e6",
+          "expr": "sum by (tenant) (increase(vouch_gateway_cost_micro_usd_total[$__range])) / 1e6",
           "legendFormat": "{{tenant}}",
           "refId": "A"
         }

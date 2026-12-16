@@ -4,7 +4,7 @@ WORKDIR /repo
 
 FROM base AS prune
 COPY . .
-RUN corepack pnpm dlx turbo@2.11.8 prune @pullo/fleet --docker
+RUN corepack pnpm dlx turbo@2.11.8 prune @vouch/fleet --docker
 
 FROM base AS deps
 COPY --from=prune /repo/out/json/ .

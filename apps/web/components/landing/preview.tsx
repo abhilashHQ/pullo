@@ -39,7 +39,7 @@ export function Preview() {
       <div className="hidden w-56 shrink-0 flex-col md:flex">
         <div className="flex h-12 items-center gap-2 px-3.5">
           <MascotHead pose="idle" size={24} className="rounded-[7px]" />
-          <span className="text-sm font-semibold tracking-tight">pullo</span>
+          <span className="text-sm font-semibold tracking-tight">vouch</span>
         </div>
         <div className="px-2">
           <div className="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-fg/75">
@@ -125,7 +125,7 @@ export function Preview() {
         <div className="px-4 pb-4 md:px-8">
           <div className="mx-auto max-w-2xl rounded-[21px] bg-surface p-[3px] shadow-input ring-1 ring-line dark:bg-surface-2/65">
             <div className="flex items-center rounded-[18px] bg-bg px-4 py-3 shadow-sm dark:bg-surface">
-              <span className="flex-1 text-[15px] text-faint">Reply to pullo…</span>
+              <span className="flex-1 text-[15px] text-faint">Reply to vouch…</span>
               <span className="grid size-8 place-items-center rounded-full bg-fg text-bg">
                 <ArrowUp className="size-4" strokeWidth={2.25} />
               </span>

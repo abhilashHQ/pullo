@@ -19,7 +19,7 @@ rerun. Three problems got through:
 
 ## Decision
 
-- **A small package, `@pullo/checks`**, with `checkDiff(diff)`: pure functions over the
+- **A small package, `@vouch/checks`**, with `checkDiff(diff)`: pure functions over the
   `git diff --binary` the worker already collects. Findings have a kind, a severity (`block` or
   `warn`), a file, an optional line and a message.
 - **Blocking:** added lines matching high-confidence token formats, any added or changed `.env`

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSandbox, imageId } from '../src/docker.ts';
 import type { Sandbox } from '../src/types.ts';
 
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
 let sandbox: Sandbox;
 
 beforeAll(async () => {

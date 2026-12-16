@@ -1,4 +1,4 @@
-name: pullo
+name: vouch
 
 x-logging: &logging
   driver: json-file
@@ -21,7 +21,7 @@ services:
       - '443:443'
       - '443:443/udp'
     environment:
-      PULLO_DOMAIN: ${PULLO_DOMAIN:?set PULLO_DOMAIN}
+      VOUCH_DOMAIN: ${VOUCH_DOMAIN:?set VOUCH_DOMAIN}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -34,14 +34,14 @@ services:
     logging: *logging
 
   web:
-    image: ${PULLO_IMAGE:-ghcr.io/abhilash2429/pullo}-web:${PULLO_TAG:-latest}
+    image: ${VOUCH_IMAGE:-ghcr.io/abhilash2429/vouch}-web:${VOUCH_TAG:-latest}
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
     environment:
       API_URL: http://api:3001
       DEFAULT_TENANT_API_KEY: ${DEFAULT_TENANT_API_KEY:?set DEFAULT_TENANT_API_KEY}
-      PULLO_PASSWORD_HASH: ${PULLO_PASSWORD_HASH:?set PULLO_PASSWORD_HASH}
+      VOUCH_PASSWORD_HASH: ${VOUCH_PASSWORD_HASH:?set VOUCH_PASSWORD_HASH}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
     depends_on:
       api:
@@ -51,7 +51,7 @@ services:
     logging: *logging
 
   api:
-    image: ${PULLO_IMAGE:-ghcr.io/abhilash2429/pullo}-api:${PULLO_TAG:-latest}
+    image: ${VOUCH_IMAGE:-ghcr.io/abhilash2429/vouch}-api:${VOUCH_TAG:-latest}
     build:
       context: ../..
       dockerfile: apps/api/Dockerfile
@@ -74,7 +74,7 @@ services:
     logging: *logging
 
   gateway:
-    image: ${PULLO_IMAGE:-ghcr.io/abhilash2429/pullo}-gateway:${PULLO_TAG:-latest}
+    image: ${VOUCH_IMAGE:-ghcr.io/abhilash2429/vouch}-gateway:${VOUCH_TAG:-latest}
     build:
       context: ../..
       dockerfile: apps/gateway/Dockerfile
@@ -93,7 +93,7 @@ services:
     logging: *logging
 
   worker:
-    image: ${PULLO_IMAGE:-ghcr.io/abhilash2429/pullo}-worker:${PULLO_TAG:-latest}
+    image: ${VOUCH_IMAGE:-ghcr.io/abhilash2429/vouch}-worker:${VOUCH_TAG:-latest}
     build:
       context: ../..
       dockerfile: apps/worker/Dockerfile
@@ -103,8 +103,8 @@ services:
       DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
       LISTEN_DATABASE_URL: ${LISTEN_DATABASE_URL:-}
       REDIS_URL: redis://redis:6379
-      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ghcr.io/abhilash2429/pullo-sandbox:latest}
-      WORKER_ID: ${WORKER_ID:-pullo-vm}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ghcr.io/abhilash2429/vouch-sandbox:latest}
+      WORKER_ID: ${WORKER_ID:-vouch-vm}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
       SESSION_SANDBOXES_MAX: ${SESSION_SANDBOXES_MAX:-2}
       TOKEN_BUDGET: ${TOKEN_BUDGET:-500000}
@@ -142,7 +142,7 @@ services:
     logging: *logging
 
   sandbox:
-    image: ${SANDBOX_IMAGE:-ghcr.io/abhilash2429/pullo-sandbox:latest}
+    image: ${SANDBOX_IMAGE:-ghcr.io/abhilash2429/vouch-sandbox:latest}
     build: ../sandbox
     profiles: [image]
 

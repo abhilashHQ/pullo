@@ -1,5 +1,5 @@
-import { createMockProvider, LLMError, type ContentBlock, type MockTurn } from '@pullo/llm';
-import type { Sandbox } from '@pullo/sandbox';
+import { createMockProvider, LLMError, type ContentBlock, type MockTurn } from '@vouch/llm';
+import type { Sandbox } from '@vouch/sandbox';
 import { describe, expect, it } from 'vitest';
 import { JournalMismatch, runAgent } from '../src/loop.ts';
 import { systemPrompt } from '../src/prompt.ts';

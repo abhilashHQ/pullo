@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 async function workspace(c: EvalCase, extra: Record<string, string> = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-eval-case-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-eval-case-'));
   dirs.push(dir);
   await cp(fixtures[c.fixture ?? 'shop'], dir, { recursive: true });
   for (const [path, content] of Object.entries({ ...c.seed, ...c.prior, ...c.hidden, ...extra })) {

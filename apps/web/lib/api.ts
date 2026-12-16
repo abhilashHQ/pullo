@@ -34,7 +34,7 @@ export type ApiError = {
 
 const UNREACHABLE: ApiError = {
   error: 'api_unreachable',
-  message: "Can't reach the pullo API. Is it running?",
+  message: "Can't reach the vouch API. Is it running?",
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {

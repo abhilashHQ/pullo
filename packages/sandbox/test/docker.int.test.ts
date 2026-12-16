@@ -3,17 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/docker.ts';
 
 const docker = new Docker();
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
 
 describe('createSandbox', () => {
   it('starts a locked-down container and removes it', async () => {
-    const sandbox = await createSandbox({ image, labels: { 'pullo.test': '1' } }, docker);
+    const sandbox = await createSandbox({ image, labels: { 'vouch.test': '1' } }, docker);
     const info = await docker.getContainer(sandbox.id).inspect();
 
     expect(info.State.Running).toBe(true);
     expect(info.HostConfig.NetworkMode).toBe('none');
     expect(info.HostConfig.ReadonlyRootfs).toBe(false);
-    expect(info.Config.Labels['pullo.test']).toBe('1');
+    expect(info.Config.Labels['vouch.test']).toBe('1');
 
     await sandbox.destroy();
     await expect(docker.getContainer(sandbox.id).inspect()).rejects.toMatchObject({
@@ -53,7 +53,7 @@ describe('createSandbox', () => {
 
   it('fails cleanly for a missing image', async () => {
     await expect(
-      createSandbox({ image: 'pullo-does-not-exist:nope' }, docker),
+      createSandbox({ image: 'vouch-does-not-exist:nope' }, docker),
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 });

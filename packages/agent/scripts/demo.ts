@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { createProvider, LLMError, loadLLMConfig, withRetry } from '@pullo/llm';
-import { createSandbox } from '@pullo/sandbox';
+import { createProvider, LLMError, loadLLMConfig, withRetry } from '@vouch/llm';
+import { createSandbox } from '@vouch/sandbox';
 import { createToolContext, runAgent, type AgentEvent } from '../src/index.ts';
 
 const fixture = process.argv[2] ?? fileURLToPath(new URL('../fixtures/add-bug', import.meta.url));
@@ -29,10 +29,10 @@ function print(e: AgentEvent) {
   }
 }
 
-console.log(`pullo demo | ${llm.provider}/${llm.model} | ${fixture}`);
+console.log(`vouch demo | ${llm.provider}/${llm.model} | ${fixture}`);
 const started = performance.now();
 const sandbox = await createSandbox({
-  image: process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev',
+  image: process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev',
   owner: 'demo',
 });
 

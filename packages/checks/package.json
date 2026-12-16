@@ -1,5 +1,5 @@
 {
-  "name": "@pullo/checks",
+  "name": "@vouch/checks",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,8 +13,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "@pullo/eslint-config": "workspace:*",
-    "@pullo/tsconfig": "workspace:*",
+    "@vouch/eslint-config": "workspace:*",
+    "@vouch/tsconfig": "workspace:*",
     "eslint": "^10.13.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"

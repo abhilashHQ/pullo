@@ -1,4 +1,4 @@
-name: pullo
+name: vouch
 
 services:
   redis:

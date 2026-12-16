@@ -1,17 +1,17 @@
-# @pullo/web
+# @vouch/web
 
-The pullo app: chat with a coding agent about a repository. Next.js 16 (App Router, Cache
+The vouch app: chat with a coding agent about a repository. Next.js 16 (App Router, Cache
 Components), React 19, Tailwind 4.
 
 ```bash
-pnpm --filter @pullo/web dev     # http://localhost:3000 (needs the api on :3001 and a worker)
+pnpm --filter @vouch/web dev     # http://localhost:3000 (needs the api on :3001 and a worker)
 ```
 
 ## Screens
 
 | Route            | What it shows                                                                                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `/`              | The public landing page: what pullo does, how it works, quality results, sign in; signed in, it redirects to `/chat` |
+| `/`              | The public landing page: what vouch does, how it works, quality results, sign in; signed in, it redirects to `/chat` |
 | `/chat`          | New chat: repository, optional branch, test command, provider and model, and the first message                       |
 | `/sessions/[id]` | The conversation, a composer, and the chat's cumulative changes                                                      |
 | `/runs/[id]`     | One turn in detail (status, tokens, time per phase, timeline, diff), linked from each turn                           |
@@ -46,7 +46,7 @@ mechanics stay out of the way until you want them.
 - **The composer** stays at the bottom: Enter sends, Shift+Enter adds a line, the model in use is
   shown beside the button, and while a turn runs it turns into **Stop**, which cancels the turn.
 - **Code / Ask** in the composer and the new-chat form picks the message's mode. Ask is
-  read-only: pullo answers from the code and can't change files
+  read-only: vouch answers from the code and can't change files
   ([ADR 0008](../../docs/decisions/0008-ask-mode.md)). The placeholder and the hint under the
   composer say which mode is on, the composer starts in the mode of the chat's last message, and
   Ask messages are labelled "Ask · read-only" above the bubble.
@@ -141,24 +141,24 @@ reachable from the browser.
 | Variable              | Default                                     |
 | --------------------- | ------------------------------------------- |
 | `API_URL`             | `http://localhost:3001`                     |
-| `PULLO_PASSWORD_HASH` | required to sign in: from `auth:hash`       |
+| `VOUCH_PASSWORD_HASH` | required to sign in: from `auth:hash`       |
 | `SESSION_SECRET`      | required to sign in: at least 32 characters |
 
 For local development copy `.env.example` to `.env.local` and fill in the two sign-in values.
 
 ## Sign-in
 
-pullo has one user, so sign-in is one password
+vouch has one user, so sign-in is one password
 ([ADR 0011](../../docs/decisions/0011-single-user-sign-in.md)).
 
 ```bash
-pnpm --filter @pullo/web auth:hash   # prompts twice, prints PULLO_PASSWORD_HASH=scrypt:...
+pnpm --filter @vouch/web auth:hash   # prompts twice, prints VOUCH_PASSWORD_HASH=scrypt:...
 ```
 
 - **The password** is stored only as a scrypt hash (N=2^15, r=8, p=1, a random salt), in
-  `PULLO_PASSWORD_HASH`. The format uses `:` separators, so it needs no quoting in a `.env` file or
+  `VOUCH_PASSWORD_HASH`. The format uses `:` separators, so it needs no quoting in a `.env` file or
   Docker Compose. At least 12 characters.
-- **`/login`** checks it in constant time and sets `pullo_session`: an HS256 JWT (`jose`) for the
+- **`/login`** checks it in constant time and sets `vouch_session`: an HS256 JWT (`jose`) for the
   subject `owner`, signed with `SESSION_SECRET`, valid 7 days, `HttpOnly`, `SameSite=Lax`, and
   `Secure` in production. Five attempts a minute per client IP (the first `X-Forwarded-For`
   entry, set by the reverse proxy), then "Too many attempts".
@@ -170,7 +170,7 @@ pnpm --filter @pullo/web auth:hash   # prompts twice, prints PULLO_PASSWORD_HASH
 - `/opengraph-image` (`app/opengraph-image.tsx`) also stays outside the gate, so link previews
   work: a 1200×630 card rendered with `next/og`: the headline on the left and the builder cloud
   hero pose on the right, on the dark background. `metadataBase` comes from `SITE_URL`, defaulting to
-  `https://pullo.example.com`, so `og:image` is an absolute URL; Twitter/X gets a large-image card.
+  `https://vouch.example.com`, so `og:image` is an absolute URL; Twitter/X gets a large-image card.
 - `/healthz` stays outside the gate for container health checks.
 - Without both variables nobody can sign in: the login form says sign-in isn't configured.
 - `/` is the public landing page and `/chat` the app's home: `proxy.ts` lets `/` through without a

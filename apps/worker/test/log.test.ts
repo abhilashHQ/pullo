@@ -1,4 +1,4 @@
-import { LLMError } from '@pullo/llm';
+import { LLMError } from '@vouch/llm';
 import { describe, expect, it } from 'vitest';
 import { describeEvent, describeOutcome, describeRetry, shortId } from '../src/log.ts';
 

@@ -1,4 +1,4 @@
-import { LLMError } from '@pullo/llm';
+import { LLMError } from '@vouch/llm';
 import { describe, expect, it } from 'vitest';
 import { isTransientInfra } from '../src/transient.ts';
 

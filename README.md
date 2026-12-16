@@ -1,4 +1,4 @@
-# pullo
+# vouch
 
 A coding agent that lives in the cloud. Point it at a GitHub repo, ask for a fix, a feature, a
 review or just an explanation, watch it work in its own locked-down sandbox, and get the result
@@ -6,7 +6,7 @@ back as a pull request.
 
 **Live site:** [pullo-agent.vercel.app](https://pullo-agent.vercel.app)
 
-![pullo working through a chat and opening a pull request](docs/media/pullo-demo.gif)
+![vouch working through a chat and opening a pull request](docs/media/vouch-demo.gif)
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ flowchart LR
   questions, edits, corrections and follow-ups all live in one conversation. The agent finds code
   the way Claude Code does, with `grep`, `glob` and reading files, no embedding index. Runs on
   Anthropic, OpenAI, Gemini or OpenRouter models.
-- **Ship it as a PR.** Commit when the work looks right (pullo drafts the message, you edit it),
+- **Ship it as a PR.** Commit when the work looks right (vouch drafts the message, you edit it),
   then hit Create PR. A GitHub App pushes the branch as its own bot, with short-lived tokens
   scoped to that one repo that never enter the sandbox. Later commits land on the same PR.
 - **Tests have the final say.** The tests are rerun in a fresh sandbox with only the agent's
@@ -88,7 +88,7 @@ apps/
   worker/        runs turns: clone → sandbox → install → agent → verify → diff
 docs/
   architecture.md one-page map of the system
-  deploy.md      runbook: launch an instance, configure and run pullo
+  deploy.md      runbook: launch an instance, configure and run vouch
   decisions/     architecture decision records: what was chosen, and why
   media/         architecture diagram
 infra/
@@ -128,13 +128,13 @@ pnpm check                  # lint, typecheck and unit tests
 ```
 
 The web app needs a sign-in password: copy `apps/web/.env.example` to `apps/web/.env.local` and
-fill it in (`pnpm --filter @pullo/web auth:hash` makes the hash). Then run the three services and
+fill it in (`pnpm --filter @vouch/web auth:hash` makes the hash). Then run the three services and
 open http://localhost:3000:
 
 ```bash
-pnpm --filter @pullo/api dev
-pnpm --filter @pullo/worker dev
-pnpm --filter @pullo/web dev
+pnpm --filter @vouch/api dev
+pnpm --filter @vouch/worker dev
+pnpm --filter @vouch/web dev
 ```
 
 Or start a chat straight from the terminal:
@@ -152,13 +152,13 @@ pull requests write access: `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY_PATH` (s
 Run the evals with any model:
 
 ```bash
-pnpm --filter @pullo/agent eval --provider gemini --model gemini-3.1-flash-lite --label run
-pnpm --filter @pullo/agent eval:report
+pnpm --filter @vouch/agent eval --provider gemini --model gemini-3.1-flash-lite --label run
+pnpm --filter @vouch/agent eval:report
 ```
 
 ## Deploying
 
-Pullo is built to run on a single VM with Docker Compose: Caddy terminates TLS and is the only
+Vouch is built to run on a single VM with Docker Compose: Caddy terminates TLS and is the only
 thing exposed, with web, api, worker and Redis behind it and Postgres on Neon. CI builds and
 publishes the images on every push to `main`, and a deploy pulls them on the server. The reasoning
 is in [ADR 0012](docs/decisions/0012-single-vm-deployment.md) and

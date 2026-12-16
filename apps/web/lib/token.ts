@@ -1,6 +1,6 @@
 import { jwtVerify, SignJWT } from 'jose';
 
-export const SESSION_COOKIE = 'pullo_session';
+export const SESSION_COOKIE = 'vouch_session';
 export const SESSION_DAYS = 7;
 const MIN_SECRET_CHARS = 32;
 

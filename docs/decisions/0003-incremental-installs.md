@@ -7,7 +7,7 @@
 
 With dependency images ([0001](0001-dependency-images.md)) and kept session sandboxes
 ([0002](0002-session-sandboxes-and-clean-verification.md)), a turn only installs when no image
-exists for its exact dependency files: the first time pullo sees a repo, or when a lockfile
+exists for its exact dependency files: the first time vouch sees a repo, or when a lockfile
 changes, upstream or because the agent added a dependency.
 
 That install was always a full one. On a repo with 494 packages, `npm ci` took about 275 s on a
@@ -49,13 +49,13 @@ And a single dropped connection (`ECONNRESET`) failed the whole install.
 5. **Retry the network.** npm gets `fetch-retries=5`, and an install that fails with a network
    error (`ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`, ...) is retried once.
 
-npm only, for now. pnpm, Yarn and Bun keep installing fresh until each is measured: pullo deletes
+npm only, for now. pnpm, Yarn and Bun keep installing fresh until each is measured: vouch deletes
 the pnpm store after an install to save space, and pnpm's incremental install may want it back.
 
-This is pullo's version of what Codex calls a maintenance script ("useful when the setup script
+This is vouch's version of what Codex calls a maintenance script ("useful when the setup script
 ran on an older commit and dependencies need to be updated") and Claude Code on the web does
 with a SessionStart hook that installs based on dependency-file hashes; the difference is that
-pullo picks the base and the command itself.
+vouch picks the base and the command itself.
 
 Measured on the same repo, starting from its dependency image:
 

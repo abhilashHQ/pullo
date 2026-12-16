@@ -194,7 +194,7 @@ export function render(summaries: Summary[], generated: string): string {
       ),
     ),
   ];
-  return `# pullo agent eval
+  return `# vouch agent eval
 
 Generated ${generated}. Each column is one run of the eval (\`label-model\`); stored runs are
 re-scored with the current graders, so a grading fix never needs a new model run. A task passes when

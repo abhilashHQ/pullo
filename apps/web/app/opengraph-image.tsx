@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 
 export const alt =
-  'pullo: point it at a repo, get a PR back. a knitted cloud in a yellow hard hat holds a wrench and a code sign.';
+  'vouch: point it at a repo, get a PR back. a knitted cloud in a yellow hard hat holds a wrench and a code sign.';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -24,7 +24,7 @@ export default async function Image() {
     >
       <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 680 }}>
         <div style={{ display: 'flex', fontSize: 34, fontWeight: 600, letterSpacing: '-0.03em' }}>
-          pullo
+          vouch
         </div>
         <div
           style={{

@@ -5,8 +5,8 @@ import {
   type Db,
   type Run,
   type RunEvent,
-} from '@pullo/db';
-import type { LiveApproval, LiveEvent } from '@pullo/queue';
+} from '@vouch/db';
+import type { LiveApproval, LiveEvent } from '@vouch/queue';
 import type { LiveReader } from './types.ts';
 
 export const DEFAULT_LIVE_BLOCK_MS = 5000;

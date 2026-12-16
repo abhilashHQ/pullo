@@ -1,4 +1,4 @@
-import type { Tenant } from '@pullo/db';
+import type { Tenant } from '@vouch/db';
 
 declare global {
   namespace Express {

@@ -1,4 +1,4 @@
-import type { Message, ToolSpec } from '@pullo/llm';
+import type { Message, ToolSpec } from '@vouch/llm';
 
 /** Exponentially weighted mean of output tokens per call, one per lane. */
 export class OutputEwma {

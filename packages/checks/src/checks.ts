@@ -40,7 +40,7 @@ function secrets(f: FileDiff): Finding[] {
         kind: 'secret',
         severity: 'block',
         file: f.path,
-        message: `${f.path} is an environment file, which usually holds secrets; ask pullo to remove it from the change`,
+        message: `${f.path} is an environment file, which usually holds secrets; ask vouch to remove it from the change`,
       },
     ];
   }
@@ -53,7 +53,7 @@ function secrets(f: FileDiff): Finding[] {
         severity: 'block',
         file: f.path,
         line,
-        message: `${f.path}:${line} looks like ${hit.name}; ask pullo to remove it`,
+        message: `${f.path}:${line} looks like ${hit.name}; ask vouch to remove it`,
       });
     }
   }
@@ -67,7 +67,7 @@ function workflow(f: FileDiff): Finding[] {
       kind: 'workflow',
       severity: 'block',
       file: f.path,
-      message: `${f.path} is a GitHub Actions workflow, which pullo's GitHub App isn't allowed to push; ask pullo to leave it unchanged`,
+      message: `${f.path} is a GitHub Actions workflow, which vouch's GitHub App isn't allowed to push; ask vouch to leave it unchanged`,
     },
   ];
 }

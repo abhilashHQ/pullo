@@ -1,5 +1,5 @@
 {
-  "name": "pullo",
+  "name": "vouch",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.14.0",
@@ -17,10 +17,10 @@
     "format:check": "prettier --check .",
     "infra:up": "docker compose -f infra/compose.yml up -d --wait",
     "infra:down": "docker compose -f infra/compose.yml down",
-    "sandbox:build": "docker build -t pullo-sandbox:dev infra/sandbox",
+    "sandbox:build": "docker build -t vouch-sandbox:dev infra/sandbox",
     "sandbox:smoke": "sh infra/sandbox/smoke.sh",
-    "db:generate": "pnpm --filter @pullo/db db:generate",
-    "db:migrate": "pnpm --filter @pullo/db db:migrate"
+    "db:generate": "pnpm --filter @vouch/db db:generate",
+    "db:migrate": "pnpm --filter @vouch/db db:migrate"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

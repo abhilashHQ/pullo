@@ -1,5 +1,5 @@
-import type { Commit, Run, SessionWithTurns } from '@pullo/db';
-import { createMockProvider } from '@pullo/llm';
+import type { Commit, Run, SessionWithTurns } from '@vouch/db';
+import { createMockProvider } from '@vouch/llm';
 import { describe, expect, it } from 'vitest';
 import {
   changesSince,

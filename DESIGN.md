@@ -1,4 +1,4 @@
-# pullo design
+# vouch design
 
 Direction: **Atlas neutral, one builder cloud**. A quiet monochrome desktop-app shell adapted from
 Atlas (MIT, see `THIRD_PARTY_NOTICES.md`), with one mascot used sparingly. Every frontend change
@@ -13,7 +13,7 @@ a line of text.
 ## Tokens
 
 Light is the default. Dark is the alternate, toggled with the sun/moon switch and saved in
-`localStorage` (`pullo-theme`). The theme lives on `<html data-theme="light|dark">`, set before
+`localStorage` (`vouch-theme`). The theme lives on `<html data-theme="light|dark">`, set before
 first paint by `lib/theme-script.ts`. Tailwind's `dark:` variant is bound to `data-theme`, not to the
 OS setting.
 
@@ -80,7 +80,7 @@ Links are `fg` with an underline. Primary buttons are `bg-fg text-bg`, never col
 - **In progress**: the current step's text runs the grayscale `.shimmer-text` sweep (2s), with a
   ticking elapsed time. Reduced motion shows plain `fg` text.
 - **Approval**: an amber-tinted `rounded-2xl` card (`warn-soft`, `warn/25` border), an uppercase
-  11px "needs you" label, what pullo wants to do, then Approve (primary) / Allow for this turn /
+  11px "needs you" label, what vouch wants to do, then Approve (primary) / Allow for this turn /
   Deny (outline, small).
 - **Theme switch**: a 28px icon button, sun in light, moon in dark, chosen by CSS so it never
   flashes.

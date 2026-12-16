@@ -3,6 +3,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { attemptService, runs, tenants, tenantSched } from './schema.ts';
 import type { Db } from './types.ts';
 
+// Keeps the pre-rename name: api and workers on different versions must share one channel.
 export const RUNS_CHANNEL = 'pullo_runs';
 
 export async function notifyRunsReady(tx: Db): Promise<void> {

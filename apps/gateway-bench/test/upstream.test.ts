@@ -1,4 +1,4 @@
-import { createOpenAICompatibleProvider, LLMError, type CompletionRequest } from '@pullo/llm';
+import { createOpenAICompatibleProvider, LLMError, type CompletionRequest } from '@vouch/llm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { upstreamSchema } from '../src/config.ts';
 import { startFakeUpstream, marker, type FakeUpstream } from '../src/upstream.ts';

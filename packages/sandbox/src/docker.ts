@@ -55,7 +55,7 @@ async function runExec(
   if (state.killed) throw new Error(`sandbox was killed: ${state.killed}`);
 
   if (opts.stdin !== undefined && !streamStdin) {
-    const file = `/workspace/.pullo-stdin-${randomUUID()}`;
+    const file = `/workspace/.vouch-stdin-${randomUUID()}`;
     const { stdin, ...rest } = opts;
     const staged = await runExec(
       docker,

@@ -104,7 +104,7 @@ it.each([
   ['0000_init', 1],
   ['0011_permission_modes_and_approvals', 12],
 ])('upgrades through the real migrator from a database committed at %s', async (_, applied) => {
-  const dir = mkdtempSync(join(tmpdir(), 'pullo-migrations-'));
+  const dir = mkdtempSync(join(tmpdir(), 'vouch-migrations-'));
   const pg = new PGlite();
   try {
     cpSync(MIGRATIONS_DIR, dir, { recursive: true });

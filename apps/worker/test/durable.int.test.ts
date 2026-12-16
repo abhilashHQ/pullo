@@ -11,15 +11,15 @@ import {
   listRunEvents,
   pendingApproval,
   readJournal,
-} from '@pullo/db';
-import { reset, sql, testDb, type TestDb } from '@pullo/db/testing';
+} from '@vouch/db';
+import { reset, sql, testDb, type TestDb } from '@vouch/db/testing';
 import {
   createMockProvider,
   type CompletionRequest,
   type ContentBlock,
   type LLMProvider,
-} from '@pullo/llm';
-import { listSandboxes } from '@pullo/sandbox';
+} from '@vouch/llm';
+import { listSandboxes } from '@vouch/sandbox';
 import Docker from 'dockerode';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runNext } from './run-next.ts';
@@ -27,14 +27,14 @@ import { sessionSandboxes } from '../src/session-sandboxes.ts';
 import type { RunOutcome, WorkerDeps } from '../src/types.ts';
 
 const fixture = fileURLToPath(new URL('../../../packages/agent/fixtures/add-bug', import.meta.url));
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
 let db: TestDb;
 let origin: string;
 let repoUrl: string;
 
 beforeAll(async () => {
   db = await testDb();
-  origin = await mkdtemp(join(tmpdir(), 'pullo-durable-origin-'));
+  origin = await mkdtemp(join(tmpdir(), 'vouch-durable-origin-'));
   await cp(fixture, origin, { recursive: true });
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: origin });

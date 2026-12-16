@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_TENANT_ID } from '@pullo/db';
-import { createRedis } from '@pullo/queue';
+import { DEFAULT_TENANT_ID } from '@vouch/db';
+import { createRedis } from '@vouch/queue';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 export const WORKER_DIR = join(here, '..', '..');
@@ -15,7 +15,7 @@ const API_DIR = join(REPO_ROOT, 'apps', 'api');
 const FIXTURE = join(REPO_ROOT, 'packages', 'agent', 'fixtures', 'add-bug');
 
 /** One throwaway Postgres for every bench tool, so they never touch the dev database. */
-const PG = 'pullo-bench-pg';
+const PG = 'vouch-bench-pg';
 const PG_PORT = 5433;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -104,7 +104,7 @@ export function parseLoadOptions(argv: string[]) {
       mode: 'external' as const,
       apiUrl,
       dbUrl,
-      repoUrl: args['repo-url'] ?? 'file:///srv/pullo/fixture.git',
+      repoUrl: args['repo-url'] ?? 'file:///srv/vouch/fixture.git',
       slots,
     };
   }
@@ -171,29 +171,29 @@ export async function prepareBench(opts: {
       '-p',
       `${PG_PORT}:5432`,
       '-e',
-      'POSTGRES_USER=pullo',
+      'POSTGRES_USER=vouch',
       '-e',
-      'POSTGRES_PASSWORD=pullo',
+      'POSTGRES_PASSWORD=vouch',
       '-e',
-      'POSTGRES_DB=pullo',
+      'POSTGRES_DB=vouch',
       'postgres:17-alpine',
     );
   }
   docker('start', PG);
   for (let i = 0; i < 30; i++) {
     try {
-      docker('exec', PG, 'pg_isready', '-U', 'pullo');
+      docker('exec', PG, 'pg_isready', '-U', 'vouch');
       break;
     } catch {
       await sleep(1000);
     }
   }
-  const psql = (sql: string, db = 'pullo') =>
-    docker('exec', PG, 'psql', '-U', 'pullo', '-d', db, '-tAc', sql);
+  const psql = (sql: string, db = 'vouch') =>
+    docker('exec', PG, 'psql', '-U', 'vouch', '-d', db, '-tAc', sql);
   if (!psql(`select 1 from pg_database where datname = '${opts.name}'`).trim()) {
     psql(`create database ${opts.name}`);
   }
-  const dbUrl = `postgresql://pullo:pullo@localhost:${PG_PORT}/${opts.name}`;
+  const dbUrl = `postgresql://vouch:vouch@localhost:${PG_PORT}/${opts.name}`;
   execFileSync(process.execPath, [join(REPO_ROOT, 'packages', 'db', 'src', 'migrate.ts')], {
     env: { ...process.env, DATABASE_URL_UNPOOLED: dbUrl },
     stdio: 'inherit',
@@ -214,7 +214,7 @@ export async function prepareBench(opts: {
   await redis.flushdb();
   await redis.quit();
 
-  const work = await mkdtemp(join(tmpdir(), `pullo-${opts.name}-`));
+  const work = await mkdtemp(join(tmpdir(), `vouch-${opts.name}-`));
   const origin = join(work, 'origin');
   await cp(FIXTURE, origin, { recursive: true });
   const git = (...a: string[]) =>
@@ -257,7 +257,7 @@ export function spawnWorker(
 ): Proc {
   return launch(bench, id, join(WORKER_DIR, 'src', 'main.ts'), {
     WORKER_ID: id,
-    OTEL_SERVICE_NAME: 'pullo-worker',
+    OTEL_SERVICE_NAME: 'vouch-worker',
     WORKER_CONCURRENCY: String(opts.concurrency),
     LLM_PROVIDER: 'mock',
     LLM_MODEL: 'mock',
@@ -277,7 +277,7 @@ export function spawnWorker(
 export async function spawnApi(bench: Bench, port: number): Promise<Proc & { url: string }> {
   const proc = launch(bench, 'api', join(API_DIR, 'src', 'server.ts'), {
     PORT: String(port),
-    OTEL_SERVICE_NAME: 'pullo-api',
+    OTEL_SERVICE_NAME: 'vouch-api',
     LLM_PROVIDER: 'mock',
   });
   const url = `http://localhost:${port}`;

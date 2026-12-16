@@ -15,7 +15,7 @@ import {
   type Clock,
   type LaneConfig,
   type PriceTable,
-} from '@pullo/gateway-core';
+} from '@vouch/gateway-core';
 import {
   LLMError,
   type CompletionResponse,
@@ -25,8 +25,8 @@ import {
   type LLMErrorKind,
   type LLMProvider,
   type Usage,
-} from '@pullo/llm';
-import { meters } from '@pullo/telemetry';
+} from '@vouch/llm';
+import { meters } from '@vouch/telemetry';
 import type { Ledger, LedgerRow, TenantInfo } from './ledger.ts';
 
 /** The upstream for one model on one lane. Called per try; cache inside if construction is costly. */

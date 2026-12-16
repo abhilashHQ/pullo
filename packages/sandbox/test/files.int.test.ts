@@ -8,12 +8,12 @@ import { createSandbox } from '../src/docker.ts';
 import type { Sandbox } from '../src/types.ts';
 
 const run = promisify(execFile);
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
 let sandbox: Sandbox;
 let repo: string;
 
 beforeAll(async () => {
-  repo = await mkdtemp(join(tmpdir(), 'pullo-files-'));
+  repo = await mkdtemp(join(tmpdir(), 'vouch-files-'));
   await mkdir(join(repo, 'src'));
   await mkdir(join(repo, 'node_modules'));
   await writeFile(join(repo, 'src', 'index.ts'), 'export const x = 1;\n');
@@ -45,7 +45,7 @@ describe('putFiles', () => {
 
   it('takes file modes from git in a checkout', async () => {
     const git = (...args: string[]) => run('git', args, { cwd: checkout });
-    const checkout = await mkdtemp(join(tmpdir(), 'pullo-git-'));
+    const checkout = await mkdtemp(join(tmpdir(), 'vouch-git-'));
     try {
       await writeFile(join(checkout, 'build'), 'echo built\n');
       await chmod(join(checkout, 'build'), 0o755);
@@ -72,7 +72,7 @@ describe('putFiles', () => {
   });
 
   it('fails cleanly when the target filesystem is full', async () => {
-    const big = await mkdtemp(join(tmpdir(), 'pullo-big-'));
+    const big = await mkdtemp(join(tmpdir(), 'vouch-big-'));
     await writeFile(join(big, 'blob.bin'), Buffer.alloc(3 * 1024 * 1024, 1));
     const tiny = await createSandbox({ image, limits: { tmpMb: 1 } });
     try {

@@ -1,7 +1,7 @@
 {
-  "uid": "pullo-overview",
-  "title": "pullo",
-  "tags": ["pullo"],
+  "uid": "vouch-overview",
+  "title": "vouch",
+  "tags": ["vouch"],
   "timezone": "browser",
   "schemaVersion": 41,
   "refresh": "10s",
@@ -50,7 +50,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (rate(pullo_run_finished_total[1m])) * 60",
+          "expr": "sum by (status) (rate(vouch_run_finished_total[1m])) * 60",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -96,7 +96,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(pullo_worker_slots_busy)",
+          "expr": "sum(vouch_worker_slots_busy)",
           "legendFormat": "busy",
           "refId": "A"
         },
@@ -105,7 +105,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(pullo_worker_slots)",
+          "expr": "sum(vouch_worker_slots)",
           "legendFormat": "total",
           "refId": "B"
         },
@@ -114,7 +114,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (state) (pullo_queue_depth{state=~\"wait|prioritized\"})",
+          "expr": "max by (state) (vouch_queue_depth{state=~\"wait|prioritized\"})",
           "legendFormat": "queued ({{state}})",
           "refId": "C"
         }
@@ -160,7 +160,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, reason) (rate(pullo_queue_wait_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.5, sum by (le, reason) (rate(vouch_queue_wait_seconds_bucket[1m])))",
           "legendFormat": "p50 {{reason}}",
           "refId": "A"
         },
@@ -169,7 +169,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, reason) (rate(pullo_queue_wait_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, reason) (rate(vouch_queue_wait_seconds_bucket[1m])))",
           "legendFormat": "p95 {{reason}}",
           "refId": "B"
         }
@@ -215,7 +215,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, status) (rate(pullo_turn_duration_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.5, sum by (le, status) (rate(vouch_turn_duration_seconds_bucket[1m])))",
           "legendFormat": "p50 {{status}}",
           "refId": "A"
         },
@@ -224,7 +224,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, status) (rate(pullo_turn_duration_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, status) (rate(vouch_turn_duration_seconds_bucket[1m])))",
           "legendFormat": "p95 {{status}}",
           "refId": "B"
         },
@@ -233,7 +233,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(pullo_attempt_duration_seconds_bucket[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(vouch_attempt_duration_seconds_bucket[1m])))",
           "legendFormat": "attempt p95",
           "refId": "C"
         }
@@ -279,7 +279,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, phase) (rate(pullo_phase_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le, phase) (rate(vouch_phase_duration_seconds_bucket[5m])))",
           "legendFormat": "{{phase}}",
           "refId": "A"
         }
@@ -342,7 +342,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, llm_model) (rate(pullo_llm_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, llm_model) (rate(vouch_llm_duration_seconds_bucket[5m])))",
           "legendFormat": "{{llm_model}}",
           "refId": "A"
         },
@@ -351,7 +351,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(pullo_llm_retries_total[5m])) * 60",
+          "expr": "sum(rate(vouch_llm_retries_total[5m])) * 60",
           "legendFormat": "retries/min",
           "refId": "B"
         }
@@ -397,7 +397,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(pullo_tool_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(vouch_tool_duration_seconds_bucket[5m])))",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }
@@ -443,7 +443,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (direction) (rate(pullo_llm_tokens_total[1m])) * 60",
+          "expr": "sum by (direction) (rate(vouch_llm_tokens_total[1m])) * 60",
           "legendFormat": "{{direction}}",
           "refId": "A"
         }
@@ -489,7 +489,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(pullo_run_takeovers_total[5m]))",
+          "expr": "sum(increase(vouch_run_takeovers_total[5m]))",
           "legendFormat": "takeovers / 5m",
           "refId": "A"
         },
@@ -498,7 +498,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(pullo_run_suspensions_total[5m]))",
+          "expr": "sum(increase(vouch_run_suspensions_total[5m]))",
           "legendFormat": "parked on approval / 5m",
           "refId": "B"
         }
@@ -544,7 +544,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, diff) (rate(pullo_journal_append_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, diff) (rate(vouch_journal_append_seconds_bucket[5m])))",
           "legendFormat": "journal append, diff={{diff}}",
           "refId": "A"
         },
@@ -553,7 +553,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, decision) (rate(pullo_approval_wait_seconds_bucket[15m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, decision) (rate(vouch_approval_wait_seconds_bucket[15m])))",
           "legendFormat": "approval wait, {{decision}}",
           "refId": "B"
         }

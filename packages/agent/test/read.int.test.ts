@@ -1,13 +1,13 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSandbox, type Sandbox } from '@pullo/sandbox';
+import { createSandbox, type Sandbox } from '@vouch/sandbox';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createToolContext } from '../src/tools/execute.ts';
 import { grep, glob, viewFile } from '../src/tools/read.ts';
 import type { ToolContext } from '../src/types.ts';
 
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
 const root = '/workspace/repo';
 let sandbox: Sandbox;
 let fixture: string;
@@ -22,7 +22,7 @@ const grepArgs = {
 };
 
 beforeAll(async () => {
-  fixture = await mkdtemp(join(tmpdir(), 'pullo-read-'));
+  fixture = await mkdtemp(join(tmpdir(), 'vouch-read-'));
   const files: Record<string, string | Buffer> = {
     'src/config.ts': 'export function parseConfig(raw: string) {\n  return JSON.parse(raw);\n}\n',
     'src/server.ts': Array.from({ length: 120 }, (_, i) => `// line ${i + 1}`).join('\n') + '\n',

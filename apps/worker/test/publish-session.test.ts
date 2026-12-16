@@ -12,8 +12,8 @@ import {
   getSession,
   recordPush,
   type CompleteRunInput,
-} from '@pullo/db';
-import { claimRun, reset, testDb, type TestDb } from '@pullo/db/testing';
+} from '@vouch/db';
+import { claimRun, reset, testDb, type TestDb } from '@vouch/db/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { publishCommits } from '../src/publish.ts';
 import { publishSession } from '../src/publish-session.ts';
@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 async function temp() {
-  const dir = await mkdtemp(join(tmpdir(), 'pullo-publish-session-'));
+  const dir = await mkdtemp(join(tmpdir(), 'vouch-publish-session-'));
   dirs.push(dir);
   return dir;
 }
@@ -94,13 +94,13 @@ describe('publishSession', () => {
     const first = await publishSession(deps(), session.id);
     const saved = await getSession(db, session.id, DEFAULT_TENANT_ID);
     expect(saved).toMatchObject({
-      branch: `pullo/make-a-two-${session.id.slice(0, 8)}`,
+      branch: `vouch/make-a-two-${session.id.slice(0, 8)}`,
       pushedTurn: 1,
       publishError: null,
     });
     expect(saved?.commits.map((c) => c.sha)).toEqual([first?.sha]);
     expect(bareGit(bare, 'log', '--format=%s|%an', saved!.branch!)).toBe(
-      'Set a to 2|pullo\nbase|t',
+      'Set a to 2|vouch\nbase|t',
     );
 
     const second = await turn(session.id, 'Now three');
@@ -154,7 +154,7 @@ describe('publishSession', () => {
     );
     const two = await diff('export const a = 2;\n');
     await finish(run.id, { status: 'succeeded', diff: two });
-    const branch = 'pullo/old-chat-1';
+    const branch = 'vouch/old-chat-1';
     const pushed = await publishCommits({
       repoUrl: url,
       baseRef: null,
@@ -162,7 +162,7 @@ describe('publishSession', () => {
       pushedDiff: null,
       commits: [{ id: 'old', diff: two, message: 'Set a to 2' }],
       token: null,
-      author: { name: 'pullo', email: 'pullo@localhost' },
+      author: { name: 'vouch', email: 'vouch@localhost' },
     });
     await recordPush(db, session.id, { branch, pushedTurn: 1, pushedSha: pushed!.sha });
 

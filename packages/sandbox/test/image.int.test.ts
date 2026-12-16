@@ -10,13 +10,13 @@ import { packDir } from '../src/files.ts';
 import { buildImage, hasImage, listImages, removeImage } from '../src/image.ts';
 
 const docker = new Docker();
-const image = process.env.SANDBOX_IMAGE ?? 'pullo-sandbox:dev';
-const repo = 'pullo-deps-test';
+const image = process.env.SANDBOX_IMAGE ?? 'vouch-sandbox:dev';
+const repo = 'vouch-deps-test';
 let dir: string;
 let tar: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'pullo-image-'));
+  dir = await mkdtemp(join(tmpdir(), 'vouch-image-'));
   const src = join(dir, 'src');
   await mkdir(join(src, 'node_modules/left-pad'), { recursive: true });
   await writeFile(join(src, 'node_modules/left-pad/index.js'), 'module.exports = 1;\n');

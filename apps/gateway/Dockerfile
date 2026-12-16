@@ -5,7 +5,7 @@ WORKDIR /repo
 
 FROM base AS prune
 COPY . .
-RUN pnpm dlx turbo@2.11.8 prune @pullo/gateway --docker
+RUN pnpm dlx turbo@2.11.8 prune @vouch/gateway --docker
 
 FROM base AS deps
 COPY --from=prune /repo/out/json/ .

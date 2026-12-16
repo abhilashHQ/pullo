@@ -67,7 +67,7 @@ export function Composer({
             className={prompt.textarea}
             name="message"
             rows={1}
-            placeholder={busy ? 'pullo is working…' : 'Reply to pullo…'}
+            placeholder={busy ? 'vouch is working…' : 'Reply to vouch…'}
             defaultValue={state.error ? state.fields?.message : undefined}
             disabled={busy || pending}
             onInput={(e) => grow(e.currentTarget)}
@@ -111,7 +111,7 @@ export function Composer({
         </div>
       </form>
       <p className="mt-2 text-center text-[11px] text-faint">
-        {repo ? 'pullo works in an isolated sandbox. ' : ''}
+        {repo ? 'vouch works in an isolated sandbox. ' : ''}
         Enter to send · Shift+Enter for a new line
       </p>
     </div>

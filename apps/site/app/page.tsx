@@ -200,7 +200,7 @@ export default function Landing() {
     <div className="overflow-x-hidden">
       <nav className="sticky top-3.5 z-50 mx-auto mt-3.5 max-w-[1200px] px-4 md:px-8">
         <div className="flex items-center justify-between rounded-full border border-line bg-[var(--nav-bg)] py-2.5 pr-2.5 pl-[18px] backdrop-blur-md">
-          <a href="#top" aria-label="pullo home">
+          <a href="#top" aria-label="vouch home">
             <Logo />
           </a>
           <div className="flex items-center gap-6 text-sm text-muted">
@@ -238,7 +238,7 @@ export default function Landing() {
           point{' '}
           <AnimatedChick
             pose="idle"
-            title="pullo"
+            title="vouch"
             className="inline-block size-[0.82em] align-[-0.06em]"
           />{' '}
           at a repo.
@@ -265,8 +265,8 @@ export default function Landing() {
         <MeadowBackdrop className="absolute inset-0" />
         <div className="relative z-[4] mx-auto w-[min(1120px,calc(100%-32px))] pt-[120px] pb-[160px] lg:pt-[180px]">
           <Frame
-            src="/media/pullo-demo.gif"
-            alt="pullo working through a chat: picking a repo, streaming tool calls, opening a pull request"
+            src="/media/vouch-demo.gif"
+            alt="vouch working through a chat: picking a repo, streaming tool calls, opening a pull request"
             size={[960, 543]}
             eager
           />
@@ -363,15 +363,15 @@ export default function Landing() {
           >
             <p>
               pick ChatGPT and the turn runs <Code>codex exec --json</Code> headless inside the same
-              sandbox instead of pullo&apos;s own loop. its JSON events are translated into
-              pullo&apos;s agent events, so the work log looks the same. the host&apos;s Codex login
+              sandbox instead of vouch&apos;s own loop. its JSON events are translated into
+              vouch&apos;s agent events, so the work log looks the same. the host&apos;s Codex login
               and the network go into the box for that phase only and are taken out when that phase
               ends. Codex can&apos;t pause for approvals, so with it only plan and auto are offered.
             </p>
           </Split>
           <Frame
             src="/media/codex-run.gif"
-            alt="a pullo turn running on the Codex runtime"
+            alt="a vouch turn running on the Codex runtime"
             size={[1479, 812]}
           />
         </section>

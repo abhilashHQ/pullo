@@ -1,8 +1,8 @@
-import { DEFAULT_TENANT_ID, createSession } from '@pullo/db';
-import { claimRun, expireLease, reset, testDb, type TestDb } from '@pullo/db/testing';
-import { createMockProvider, LLMError, withRetry, type LLMProvider } from '@pullo/llm';
-import { carrier, withSpan } from '@pullo/telemetry';
-import { memoryTelemetry } from '@pullo/telemetry/testing';
+import { DEFAULT_TENANT_ID, createSession } from '@vouch/db';
+import { claimRun, expireLease, reset, testDb, type TestDb } from '@vouch/db/testing';
+import { createMockProvider, LLMError, withRetry, type LLMProvider } from '@vouch/llm';
+import { carrier, withSpan } from '@vouch/telemetry';
+import { memoryTelemetry } from '@vouch/telemetry/testing';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runNext } from './run-next.ts';
@@ -64,12 +64,12 @@ describe('turn traces', () => {
     });
     expect(wait!.attributes).toMatchObject({ 'queue.reason': 'new' });
 
-    expect((await otel.points('pullo.queue.wait'))[0]?.attributes).toEqual({ reason: 'new' });
-    expect((await otel.points('pullo.run.finished'))[0]).toMatchObject({
+    expect((await otel.points('vouch.queue.wait'))[0]?.attributes).toEqual({ reason: 'new' });
+    expect((await otel.points('vouch.run.finished'))[0]).toMatchObject({
       attributes: { status: 'succeeded', mode: 'auto' },
       value: 1,
     });
-    expect(await otel.points('pullo.turn.duration')).toHaveLength(1);
+    expect(await otel.points('vouch.turn.duration')).toHaveLength(1);
   });
 
   it('records a takeover in the same trace, waiting from the dead worker’s last heartbeat', async () => {
@@ -86,7 +86,7 @@ describe('turn traces', () => {
     expect(wait!.attributes['queue.reason']).toBe('takeover');
     const waitedMs = (wait!.endTime[0] - wait!.startTime[0]) * 1000;
     expect(waitedMs).toBeGreaterThan(50 * 60_000);
-    expect((await otel.points('pullo.run.takeovers'))[0]?.value).toBe(1);
+    expect((await otel.points('vouch.run.takeovers'))[0]?.value).toBe(1);
   });
 });
 
@@ -113,8 +113,8 @@ describe('model and tool spans', () => {
     const spans = byName('llm.call');
     expect(spans).toHaveLength(1);
     expect(spans[0]!.attributes).toMatchObject({ 'llm.retries': 1, 'llm.model': 'm' });
-    expect((await otel.points('pullo.llm.retries'))[0]?.value).toBe(1);
-    expect((await otel.points('pullo.llm.duration'))[0]?.attributes).toEqual({
+    expect((await otel.points('vouch.llm.retries'))[0]?.value).toBe(1);
+    expect((await otel.points('vouch.llm.duration'))[0]?.attributes).toEqual({
       'llm.provider': 'mock',
       'llm.model': 'm',
       outcome: 'ok',
@@ -130,19 +130,19 @@ describe('model and tool spans', () => {
     await expect(llm.complete({ system: 's', messages: [] })).rejects.toBeInstanceOf(LLMError);
     expect(failing.calls).toHaveLength(3);
     const attrs = { 'llm.provider': 'mock', 'llm.model': 'm' };
-    expect(await otel.points('pullo.llm.duration')).toMatchObject([
+    expect(await otel.points('vouch.llm.duration')).toMatchObject([
       { attributes: { ...attrs, outcome: 'error' }, value: { count: 1 } },
     ]);
-    expect(await otel.points('pullo.llm.retries')).toMatchObject([{ attributes: attrs, value: 2 }]);
+    expect(await otel.points('vouch.llm.retries')).toMatchObject([{ attributes: attrs, value: 2 }]);
     expect(byName('llm.call')[0]?.attributes['llm.retries']).toBe(2);
-    expect(await otel.points('pullo.llm.tokens')).toEqual([]);
+    expect(await otel.points('vouch.llm.tokens')).toEqual([]);
   });
 
   it('times tool calls by tool and outcome', async () => {
     const run = tracedTools(() => Promise.resolve({ content: 'nope', isError: true }));
     await run({} as never, { ok: true, id: 'c', name: 'grep', args: { pattern: 'x' } } as never);
     expect(byName('tool.grep')[0]!.attributes).toMatchObject({ 'tool.error': true });
-    expect((await otel.points('pullo.tool.duration'))[0]?.attributes).toEqual({
+    expect((await otel.points('vouch.tool.duration'))[0]?.attributes).toEqual({
       tool: 'grep',
       error: true,
     });

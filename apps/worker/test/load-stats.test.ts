@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createDb, getRunGlobal } from '@pullo/db';
+import { createDb, getRunGlobal } from '@vouch/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runLoad } from '../scripts/load.ts';
 import {
@@ -22,7 +22,7 @@ import {
 
 const progressQuery = vi.hoisted(() => vi.fn());
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn() }));
-vi.mock('@pullo/db', () => ({
+vi.mock('@vouch/db', () => ({
   createDb: vi.fn(() => ({ db: {}, pool: { query: progressQuery, end: vi.fn() } })),
   getRunGlobal: vi.fn(() => ({ id: 'turn', status: 'succeeded', createdAt: new Date() })),
   createApiKey: vi.fn(() => Promise.resolve('pk_test')),
@@ -195,7 +195,7 @@ describe('runLoad', () => {
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          repoUrl: 'file:///srv/pullo/fixture.git',
+          repoUrl: 'file:///srv/vouch/fixture.git',
           message: 'Make the tests pass.',
           testCommand: 'node --test',
           mode: 'auto',

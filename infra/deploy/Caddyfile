@@ -1,4 +1,4 @@
-{$PULLO_DOMAIN} {
+{$VOUCH_DOMAIN} {
 	encode zstd gzip
 
 	header {

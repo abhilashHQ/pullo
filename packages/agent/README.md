@@ -1,12 +1,12 @@
-# @pullo/agent
+# @vouch/agent
 
 The coding agent: the tools it can call and the loop that drives them. Tools follow
 Claude Code's design: the agent finds code with `grep`, `glob` and `view_file` (agentic search,
 no embedding index) and edits with exact string replacement.
 
 ```ts
-import { createProvider, loadLLMConfig, toolCalls } from '@pullo/llm';
-import { parseToolCall, toolSpecs } from '@pullo/agent';
+import { createProvider, loadLLMConfig, toolCalls } from '@vouch/llm';
+import { parseToolCall, toolSpecs } from '@vouch/agent';
 
 const llm = createProvider(loadLLMConfig());
 const res = await llm.complete({ system, messages, tools: toolSpecs() });
@@ -96,8 +96,8 @@ events are returned in `res.events`. The system prompt is in `src/prompt.ts`.
 ## Demo
 
 ```bash
-pnpm --filter @pullo/agent demo                      # fixtures/add-bug with the LLM from .env
-pnpm --filter @pullo/agent demo <dir> "<task>"       # any local repo
+pnpm --filter @vouch/agent demo                      # fixtures/add-bug with the LLM from .env
+pnpm --filter @vouch/agent demo <dir> "<task>"       # any local repo
 ```
 
 Copies the repo into a fresh sandbox, commits it, runs the agent with a live trace, then reruns
@@ -106,12 +106,12 @@ the tests independently and prints the `git diff`.
 ## Eval
 
 ```bash
-pnpm --filter @pullo/agent eval --provider gemini --model gemini-3.1-flash-lite --label baseline --repeat 2
-pnpm --filter @pullo/agent eval --label baseline --repeat 2 --resume   # continue after a quota stop
-pnpm --filter @pullo/agent eval --only q- --max-steps 10               # a subset
-pnpm --filter @pullo/agent eval --mode ask --label ask --repeat 2     # read-only, no-edit cases only
-pnpm --filter @pullo/agent eval --overview false --label baseline      # without the repo overview
-pnpm --filter @pullo/agent eval:report --label baseline --label fix    # writes eval/REPORT.md
+pnpm --filter @vouch/agent eval --provider gemini --model gemini-3.1-flash-lite --label baseline --repeat 2
+pnpm --filter @vouch/agent eval --label baseline --repeat 2 --resume   # continue after a quota stop
+pnpm --filter @vouch/agent eval --only q- --max-steps 10               # a subset
+pnpm --filter @vouch/agent eval --mode ask --label ask --repeat 2     # read-only, no-edit cases only
+pnpm --filter @vouch/agent eval --overview false --label baseline      # without the repo overview
+pnpm --filter @vouch/agent eval:report --label baseline --label fix    # writes eval/REPORT.md
 ```
 
 A repeatable check of the agent on realistic chat tasks, run against a real model in real
@@ -200,7 +200,7 @@ committed; the raw results are not. Columns follow the order of `--label`.
 
 ## Running tools
 
-Tools execute inside a sandbox from `@pullo/sandbox`, relative to the repo root:
+Tools execute inside a sandbox from `@vouch/sandbox`, relative to the repo root:
 
 ```ts
 const ctx = createToolContext({ sandbox, root: '/workspace/repo', testCommand: 'npm test' });
@@ -225,7 +225,7 @@ failures (a dead sandbox) throw, since the model can't fix those.
   always excluded. The model's `glob` pattern is **never passed to ripgrep**: rg's `--glob`
   overrides ignore rules whenever the pattern also matches a folder name, so `**/*` would list
   all of `node_modules/` and `.git/`. Instead rg lists or searches with ignores intact, and
-  pullo filters the paths with picomatch, so a pattern can only narrow results. Slash-free
+  vouch filters the paths with picomatch, so a pattern can only narrow results. Slash-free
   patterns like `*.ts` match file names anywhere; patterns with a slash match paths relative to
   `path`. `--null` separates paths from content so paths containing `:` or `-` parse safely.
   Output is sorted (by path, or by mtime for `glob`) and minified lines are cut at 300 columns.
@@ -279,6 +279,6 @@ are usually summarised at the end.
 ## Testing
 
 ```bash
-pnpm --filter @pullo/agent test               # unit tests
-pnpm --filter @pullo/agent test:integration   # tools and a scripted agent run in a real sandbox
+pnpm --filter @vouch/agent test               # unit tests
+pnpm --filter @vouch/agent test:integration   # tools and a scripted agent run in a real sandbox
 ```

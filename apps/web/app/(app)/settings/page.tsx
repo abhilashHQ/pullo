@@ -23,7 +23,7 @@ async function GitHub() {
   return (
     <div className="grid grid-cols-1 gap-4">
       <p className="text-sm text-muted">
-        the pullo GitHub App can see {repos.length} {repos.length === 1 ? 'repo' : 'repos'}. pick
+        the vouch GitHub App can see {repos.length} {repos.length === 1 ? 'repo' : 'repos'}. pick
         them from the new chat box.
       </p>
       {repos.length > 0 && (

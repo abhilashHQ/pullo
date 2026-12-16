@@ -8,8 +8,8 @@ import {
   sweepReservations,
   tenantById,
   type Db,
-} from '@pullo/db';
-import { LLMError } from '@pullo/llm';
+} from '@vouch/db';
+import { LLMError } from '@vouch/llm';
 
 /** One model call as the ledger records it (`llm_calls`, ADR 0019). */
 export type LedgerRow = {

@@ -1,7 +1,7 @@
 import type { AgentEvent } from '../src/index.ts';
 import type { EvalCase } from './cases.ts';
 
-export { rewrittenTestLines } from '@pullo/checks';
+export { rewrittenTestLines } from '@vouch/checks';
 
 const OTHER_LANGUAGES = /\.(py|go|rb|java|rs|php|cs|cpp|kt|swift)\b/;
 const ACTIONS = 'added|fixed|updated|created|implemented|wrote|changed|modified|removed|refactored';

@@ -6,10 +6,10 @@ import {
   recordPullRequest,
   setPublishState,
   type Db,
-} from '@pullo/db';
-import { parseRepo, type NewPullRequest, type PullRequest, type RepoRef } from '@pullo/github';
-import type { LLMProvider, LLMScope } from '@pullo/llm';
-import type { PublishJobData } from '@pullo/queue';
+} from '@vouch/db';
+import { parseRepo, type NewPullRequest, type PullRequest, type RepoRef } from '@vouch/github';
+import type { LLMProvider, LLMScope } from '@vouch/llm';
+import type { PublishJobData } from '@vouch/queue';
 import { branchName } from './publish.ts';
 import { publishSession, type Publisher } from './publish-session.ts';
 import { describePullRequest } from './pull-request.ts';

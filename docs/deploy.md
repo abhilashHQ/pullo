@@ -1,13 +1,13 @@
-# Deploying pullo
+# Deploying vouch
 
-pullo runs on one AWS EC2 instance with Docker Compose: Caddy, web, api, worker and Redis, with
+vouch runs on one AWS EC2 instance with Docker Compose: Caddy, web, api, worker and Redis, with
 Postgres on Neon ([ADR 0012](decisions/0012-single-vm-deployment.md),
 [ADR 0013](decisions/0013-hosting-on-aws-ec2.md)). The stack itself is described in
 [`infra/deploy`](../infra/deploy). This page is the runbook: set up the account, launch the
-instance, prepare it, configure pullo and start it.
+instance, prepare it, configure vouch and start it.
 
-Throughout, replace `<domain>` with the hostname pullo will serve (for example
-`pullo.example.com`), `<ip>` with the instance's Elastic IP and `<instance-id>` with its id
+Throughout, replace `<domain>` with the hostname vouch will serve (for example
+`vouch.example.com`), `<ip>` with the instance's Elastic IP and `<instance-id>` with its id
 (`i-...`). The commands use `ap-southeast-2`; any region works, as long as every EC2 resource
 (instance, Elastic IP, security group) is created in the same one. To open the console in a
 specific region, put it in the URL
@@ -29,24 +29,24 @@ specific region, put it in the URL
 ## 2. Launch the instance
 
 **Create the instance role** first. IAM → Roles → Create role → trusted entity **AWS service**,
-use case **EC2** → attach the `AmazonSSMManagedInstanceCore` policy → name it `pullo-ec2-ssm`. This
+use case **EC2** → attach the `AmazonSSMManagedInstanceCore` policy → name it `vouch-ec2-ssm`. This
 lets Session Manager reach the instance, so it needs no SSH key or open port.
 
 Then EC2 → Instances → **Launch instances**:
 
 | Setting                         | Value                                                       |
 | ------------------------------- | ----------------------------------------------------------- |
-| Name                            | `pullo`                                                     |
+| Name                            | `vouch`                                                     |
 | Image                           | Ubuntu Server 24.04 LTS (HVM), SSD, 64-bit (x86)            |
 | Instance type                   | `m7i-flex.large` (2 vCPU, 8 GiB)                            |
-| Key pair                        | Create new key pair: `pullo`, ED25519, `.pem`               |
+| Key pair                        | Create new key pair: `vouch`, ED25519, `.pem`               |
 | Network                         | default VPC, a public subnet, auto-assign public IP enabled |
-| Firewall                        | create a security group `pullo-web` (rules below)           |
+| Firewall                        | create a security group `vouch-web` (rules below)           |
 | Storage                         | 40 GiB, gp3                                                 |
-| Advanced → IAM instance profile | `pullo-ec2-ssm` (optional fallback, see step 4)             |
+| Advanced → IAM instance profile | `vouch-ec2-ssm` (optional fallback, see step 4)             |
 | Advanced → Metadata version     | V2 only (token required), the default                       |
 
-Security group `pullo-web`, inbound rules (outbound stays "all traffic"):
+Security group `vouch-web`, inbound rules (outbound stays "all traffic"):
 
 | Type   | Protocol | Port | Source                 | Purpose                                |
 | ------ | -------- | ---- | ---------------------- | -------------------------------------- |
@@ -60,15 +60,15 @@ SSH is open to your IP only ([ADR 0013](decisions/0013-hosting-on-aws-ec2.md)); 
 Never add 3000, 3001 or 6379: those services are reachable only
 inside Docker.
 
-The browser downloads `pullo.pem` once. Keep it on your machine, out of any repository, where SSH
+The browser downloads `vouch.pem` once. Keep it on your machine, out of any repository, where SSH
 accepts it (in WSL, not on the Windows drive):
 
 ```bash
-mkdir -p ~/.ssh && mv /mnt/c/Users/<you>/Downloads/pullo.pem ~/.ssh/ && chmod 400 ~/.ssh/pullo.pem
+mkdir -p ~/.ssh && mv /mnt/c/Users/<you>/Downloads/vouch.pem ~/.ssh/ && chmod 400 ~/.ssh/vouch.pem
 ```
 
 **Give it a fixed address:** EC2 → Elastic IPs → Allocate → then Actions → Associate with the
-`pullo` instance. That address is `<ip>`; it stays the same when the instance is stopped and
+`vouch` instance. That address is `<ip>`; it stays the same when the instance is stopped and
 started.
 
 ## 3. Point DNS at it
@@ -86,19 +86,19 @@ dig +short <domain>    # should print <ip>
 Connect over SSH as `ubuntu` (uid 1000, the same as the containers' `node` user):
 
 ```bash
-ssh -i ~/.ssh/pullo.pem ubuntu@<ip>
+ssh -i ~/.ssh/vouch.pem ubuntu@<ip>
 ```
 
 A timeout means the SSH rule doesn't match your current IP (home IPs change; set the rule to "My
-IP" again). If the instance has the `pullo-ec2-ssm` role, EC2 → Connect → Session Manager works
+IP" again). If the instance has the `vouch-ec2-ssm` role, EC2 → Connect → Session Manager works
 regardless: sessions start as `ssm-user`, so run `sudo su - ubuntu` first.
 
-Fetch pullo's deploy folder:
+Fetch vouch's deploy folder:
 
 ```bash
-sudo install -d -o ubuntu -g ubuntu /opt/pullo
-git clone --filter=blob:none --no-checkout https://github.com/abhilash2429/pullo.git /opt/pullo
-cd /opt/pullo
+sudo install -d -o ubuntu -g ubuntu /opt/vouch
+git clone --filter=blob:none --no-checkout https://github.com/abhilash2429/pullo.git /opt/vouch
+cd /opt/vouch
 git sparse-checkout set --no-cone '/infra/deploy/'
 git checkout main
 find . -path ./.git -prune -o -type f -print    # only infra/deploy/*
@@ -114,9 +114,9 @@ it only pulls them. To build there in an emergency, widen the checkout with
 Then prepare the machine:
 
 ```bash
-sudo bash /opt/pullo/infra/deploy/bootstrap.sh
+sudo bash /opt/vouch/infra/deploy/bootstrap.sh
 exit                                  # log out, then in again so the docker group applies
-ssh -i ~/.ssh/pullo.pem ubuntu@<ip>
+ssh -i ~/.ssh/vouch.pem ubuntu@<ip>
 docker ps                             # works without sudo
 sudo apt-get update && sudo apt-get upgrade -y && sudo reboot   # apply pending updates once
 ```
@@ -124,14 +124,14 @@ sudo apt-get update && sudo apt-get upgrade -y && sudo reboot   # apply pending 
 `bootstrap.sh` installs Docker Engine and the Compose plugin from Docker's repository, sets log
 rotation and `live-restore`, adds a 4 GB swap file (sandboxes run with swap off; swap is for host
 processes), enables unattended security upgrades, adds `ubuntu` to the `docker` group and creates
-`/opt/pullo`. It prints `DOCKER_GID=...` for the next step. It is safe to run again.
+`/opt/vouch`. It prints `DOCKER_GID=...` for the next step. It is safe to run again.
 
-## 5. Configure pullo
+## 5. Configure vouch
 
 Make the secrets on your own machine, not on the instance:
 
 ```bash
-pnpm --filter @pullo/web auth:hash    # prints PULLO_PASSWORD_HASH=scrypt:...
+pnpm --filter @vouch/web auth:hash    # prints VOUCH_PASSWORD_HASH=scrypt:...
 openssl rand -base64 32              # SESSION_SECRET
 node -e "console.log('pk_' + require('node:crypto').randomBytes(32).toString('base64url'))"  # DEFAULT_TENANT_API_KEY
 ```
@@ -142,18 +142,18 @@ stores.
 On the instance, as `ubuntu`:
 
 ```bash
-cd /opt/pullo/infra/deploy
+cd /opt/vouch/infra/deploy
 cp .env.example .env && chmod 600 .env
 nano .env
 ```
 
 | Variable                                | Value                                                    |
 | --------------------------------------- | -------------------------------------------------------- |
-| `PULLO_DOMAIN`                          | `<domain>`                                               |
-| `PULLO_IMAGE`, `PULLO_TAG`              | `ghcr.io/abhilash2429/pullo`, `latest` (or a commit sha) |
-| `SANDBOX_IMAGE`                         | `ghcr.io/abhilash2429/pullo-sandbox:latest`              |
+| `VOUCH_DOMAIN`                          | `<domain>`                                               |
+| `VOUCH_IMAGE`, `VOUCH_TAG`              | `ghcr.io/abhilash2429/vouch`, `latest` (or a commit sha) |
+| `SANDBOX_IMAGE`                         | `ghcr.io/abhilash2429/vouch-sandbox:latest`              |
 | `DOCKER_GID`                            | from `bootstrap.sh`                                      |
-| `PULLO_PASSWORD_HASH`, `SESSION_SECRET` | from above                                               |
+| `VOUCH_PASSWORD_HASH`, `SESSION_SECRET` | from above                                               |
 | `DEFAULT_TENANT_API_KEY`                | generated above, shared only by the API and web server   |
 | `DATABASE_URL`                          | Neon's pooled connection string                          |
 | `DATABASE_URL_UNPOOLED`                 | Neon's direct connection string, for the worker's LISTEN |
@@ -174,16 +174,16 @@ repositories or publishing. Run the admin commands from the repository root with
 `DATABASE_URL` set. Save the key immediately since the CLI prints it once.
 
 ```bash
-corepack pnpm --filter @pullo/api exec node scripts/tenant.ts bind default 123456
-corepack pnpm --filter @pullo/api exec node scripts/tenant.ts create acme --weight 2
-corepack pnpm --filter @pullo/api exec node scripts/tenant.ts key acme --name ci
-corepack pnpm --filter @pullo/api exec node scripts/tenant.ts list
+corepack pnpm --filter @vouch/api exec node scripts/tenant.ts bind default 123456
+corepack pnpm --filter @vouch/api exec node scripts/tenant.ts create acme --weight 2
+corepack pnpm --filter @vouch/api exec node scripts/tenant.ts key acme --name ci
+corepack pnpm --filter @vouch/api exec node scripts/tenant.ts list
 ```
 
 The GitHub App key goes next to it. From your machine:
 
 ```bash
-scp -i ~/.ssh/pullo.pem ~/.config/pullo/github-app.pem ubuntu@<ip>:/opt/pullo/infra/deploy/github-app.pem
+scp -i ~/.ssh/vouch.pem ~/.config/vouch/github-app.pem ubuntu@<ip>:/opt/vouch/infra/deploy/github-app.pem
 ```
 
 Then on the instance, `chmod 400 github-app.pem`.
@@ -198,14 +198,14 @@ containers don't migrate on start.
 ## 6. Start it
 
 CI builds the images on every push to `main` once the checks pass, and publishes them to GitHub's
-container registry as `ghcr.io/abhilash2429/pullo-{web,api,worker,sandbox}`, tagged `latest` and with
+container registry as `ghcr.io/abhilash2429/vouch-{web,api,worker,sandbox}`, tagged `latest` and with
 the full commit sha. The first time, make the four packages public (GitHub → your profile →
 Packages → each package → Package settings → Change visibility); they contain no secrets. To keep
 them private instead, log the instance in once with a token that has only `read:packages`:
 `docker login ghcr.io -u abhilash2429`.
 
 ```bash
-cd /opt/pullo/infra/deploy
+cd /opt/vouch/infra/deploy
 docker compose --profile image pull sandbox
 docker compose pull
 docker compose up -d
@@ -225,16 +225,16 @@ docker compose logs -f worker              # each turn's steps and timings
 
 | Task                | Command                                                                                                                                      |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connect             | `ssh -i ~/.ssh/pullo.pem ubuntu@<ip>`; if the IP rule is stale, EC2 → Connect → Session Manager                                              |
+| Connect             | `ssh -i ~/.ssh/vouch.pem ubuntu@<ip>`; if the IP rule is stale, EC2 → Connect → Session Manager                                              |
 | Logs                | `docker compose logs -f --tail 100 <service>`                                                                                                |
-| Deploy the latest   | `cd /opt/pullo && git pull && cd infra/deploy && docker compose --profile image pull sandbox && docker compose pull && docker compose up -d` |
-| Pin or roll back    | set `PULLO_TAG` (and the sandbox tag) to a commit sha, then `docker compose pull && docker compose up -d`                                    |
+| Deploy the latest   | `cd /opt/vouch && git pull && cd infra/deploy && docker compose --profile image pull sandbox && docker compose pull && docker compose up -d` |
+| Pin or roll back    | set `VOUCH_TAG` (and the sandbox tag) to a commit sha, then `docker compose pull && docker compose up -d`                                    |
 | Restart one service | `docker compose restart <service>`                                                                                                           |
 | Resource use        | `docker stats`, `free -h`, `docker system df`                                                                                                |
 | Stop, keep data     | `docker compose stop`                                                                                                                        |
 | Pause to save cost  | `aws ec2 stop-instances --instance-ids <instance-id>`, later `aws ec2 start-instances --instance-ids <instance-id>` (or the console)         |
 | Sign out everywhere | change `SESSION_SECRET`, then `docker compose up -d web`                                                                                     |
-| Change the password | new `PULLO_PASSWORD_HASH`, then `docker compose up -d web`                                                                                   |
+| Change the password | new `VOUCH_PASSWORD_HASH`, then `docker compose up -d web`                                                                                   |
 | Costs so far        | Billing and Cost Management → Bills, or Cost Explorer                                                                                        |
 
 Wait for the commit's CI run to finish before deploying it: `latest` moves only once its images
@@ -247,7 +247,7 @@ costs only its volume and Elastic IP, and keeps the IP, so DNS stays valid.
 
 ## Troubleshooting
 
-- **SSH times out:** your IP changed; EC2 → Security Groups → `pullo-web` → edit the SSH rule's
+- **SSH times out:** your IP changed; EC2 → Security Groups → `vouch-web` → edit the SSH rule's
   source to My IP. A VPN changes your IP too.
 - **Session Manager can't connect:** the instance has no IAM role, or no route to the internet (it
   needs outbound HTTPS to reach the SSM service); check the role, the public IP and the subnet's
@@ -256,7 +256,7 @@ costs only its volume and Elastic IP, and keeps the IP, so DNS stays valid.
   closed in the security group; `docker compose logs caddy` shows the ACME error. Caddy retries on
   its own.
 - **502 from Caddy:** web isn't healthy; `docker compose ps` and `docker compose logs web`.
-- **Sign-in says it isn't configured:** `PULLO_PASSWORD_HASH` or `SESSION_SECRET` is empty, or the
+- **Sign-in says it isn't configured:** `VOUCH_PASSWORD_HASH` or `SESSION_SECRET` is empty, or the
   secret is shorter than 32 characters.
 - **Turns fail with `setup_failed` or are killed:** memory or disk; `docker stats` while a turn
   runs, `df -h`. Lower `WORKER_CONCURRENCY` and `SESSION_SANDBOXES_MAX` to 1 if memory is tight.

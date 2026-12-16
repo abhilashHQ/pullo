@@ -50,7 +50,7 @@ export function Changes({
       <div className="grid place-items-center gap-2 rounded-xl border border-dashed border-line px-6 py-12 text-center">
         <FileCode2 className="size-5 text-faint" />
         <p className="text-sm text-muted">no changes yet</p>
-        <p className="text-xs text-faint">files pullo edits in this chat show up here.</p>
+        <p className="text-xs text-faint">files vouch edits in this chat show up here.</p>
       </div>
     );
   }

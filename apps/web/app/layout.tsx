@@ -5,14 +5,14 @@ import './globals.css';
 
 const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] });
 
-const SITE_URL = process.env.SITE_URL ?? 'https://pullo.example.com';
+const SITE_URL = process.env.SITE_URL ?? 'https://vouch.example.com';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: 'pullo',
+  title: 'vouch',
   description:
     'a coding agent that works in its own sealed sandbox, reruns your tests with only its diff applied, and opens the pull request once they pass.',
-  openGraph: { type: 'website', siteName: 'pullo', url: '/' },
+  openGraph: { type: 'website', siteName: 'vouch', url: '/' },
   twitter: { card: 'summary_large_image' },
 };
 

@@ -83,7 +83,7 @@ describe('githubApp', () => {
     const err = await app.token(repo, [77]).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(NotInstalledError);
     expect((err as Error).message).toBe(
-      'the pullo GitHub App is not installed on acme/demo; install it on that repository first',
+      'the vouch GitHub App is not installed on acme/demo; install it on that repository first',
     );
   });
 
@@ -105,13 +105,13 @@ describe('githubApp', () => {
 
   it("knows its bot's commit identity, and asks GitHub only once", async () => {
     const gh = fakeGitHub({
-      'GET /app': () => [200, { slug: 'pullo-acme' }],
-      'GET /users/pullo-acme%5Bbot%5D': () => [200, { id: 4242 }],
+      'GET /app': () => [200, { slug: 'vouch-acme' }],
+      'GET /users/vouch-acme%5Bbot%5D': () => [200, { id: 4242 }],
     });
     const app = githubApp({ appId: '1', privateKey: pem, fetch: gh.fetch });
     const expected = {
-      name: 'pullo-acme[bot]',
-      email: '4242+pullo-acme[bot]@users.noreply.github.com',
+      name: 'vouch-acme[bot]',
+      email: '4242+vouch-acme[bot]@users.noreply.github.com',
     };
     expect(await app.identity()).toEqual(expected);
     expect(await app.identity()).toEqual(expected);
@@ -128,8 +128,8 @@ describe('githubApp', () => {
         { token: 'ghs_repo', expires_at: '2099-01-01T00:00:00Z' },
       ],
       'GET /repos/acme/demo': () => [200, { default_branch: 'main' }],
-      'GET /repos/acme/demo/pulls?state=open&head=acme%3Apullo%2Fa-1': () => [200, []],
-      'GET /repos/acme/demo/pulls?state=open&head=acme%3Apullo%2Fb-2': () => [
+      'GET /repos/acme/demo/pulls?state=open&head=acme%3Avouch%2Fa-1': () => [200, []],
+      'GET /repos/acme/demo/pulls?state=open&head=acme%3Avouch%2Fb-2': () => [
         200,
         [{ number: 7, html_url: 'https://github.com/acme/demo/pull/7' }],
       ],
@@ -141,12 +141,12 @@ describe('githubApp', () => {
     const app = githubApp({ appId: '1', privateKey: pem, fetch: gh.fetch });
 
     expect(await app.defaultBranch(repo, [77])).toBe('main');
-    expect(await app.findPullRequest(repo, 'pullo/a-1', [77])).toBeNull();
-    expect(await app.findPullRequest(repo, 'pullo/b-2', [77])).toEqual({
+    expect(await app.findPullRequest(repo, 'vouch/a-1', [77])).toBeNull();
+    expect(await app.findPullRequest(repo, 'vouch/b-2', [77])).toEqual({
       number: 7,
       url: 'https://github.com/acme/demo/pull/7',
     });
-    const pr = { head: 'pullo/a-1', base: 'main', title: 'Fix a', body: 'Body' };
+    const pr = { head: 'vouch/a-1', base: 'main', title: 'Fix a', body: 'Body' };
     expect(await app.openPullRequest(repo, pr, [77])).toEqual({
       number: 8,
       url: 'https://github.com/acme/demo/pull/8',

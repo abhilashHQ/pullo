@@ -1,4 +1,4 @@
-# pullo: usage, deployment, demo sandbox, roadmap
+# vouch: usage, deployment, demo sandbox, roadmap
 
 Diagrams live in [`diagrams/`](diagrams). Open the `.excalidraw` files at excalidraw.com (drag
 and drop) or with the VS Code Excalidraw extension. The `.svg` next to each one is a plain preview.
@@ -12,17 +12,17 @@ and drop) or with the VS Code Excalidraw extension. The `.svg` next to each one 
 
 ## 1. how people would use it
 
-Pullo is strongest where "done" is checkable by a test command. Everything below leans on that.
+Vouch is strongest where "done" is checkable by a test command. Everything below leans on that.
 
 1. **Fix a known bug.** Pick a repo where the GitHub App is installed, write "the roman numeral
-   parser breaks on IV", set the test command. Pullo finds it, edits, reruns the tests in a clean
+   parser breaks on IV", set the test command. Vouch finds it, edits, reruns the tests in a clean
    box, you commit and click Create PR. This is the core loop and it already works.
 2. **Ask about a codebase.** Ask mode is read-only: "where do we retry failed webhooks". Cheap,
    no verify step, no commit. Good first touch for a new user since nothing can go wrong.
 3. **Iterate in a chat.** Follow-up turns reuse the kept sandbox, so "now add a test for the
    empty case" is fast. The changes panel shows the cumulative diff.
-4. **Issue to PR (unbuilt).** Label a GitHub issue `pullo`, a webhook opens a chat with the issue
-   body as the first message and the repo's test command from a `.pullo.yml`. The PR links back
+4. **Issue to PR (unbuilt).** Label a GitHub issue `vouch`, a webhook opens a chat with the issue
+   body as the first message and the repo's test command from a `.vouch.yml`. The PR links back
    to the issue. This is the feature that makes it feel like a teammate instead of a tool.
 5. **Watch a replay (unbuilt, for the demo).** Anyone can open a stored run and watch it play
    back step by step with the real timings. No compute, no LLM spend, no abuse surface.
@@ -88,7 +88,7 @@ What the demo needs before strangers touch it:
 - **New chat suggestions use props that mean things** (nest = repo, worm = bug, carton = tests),
   solid cards, no backdrop blur (DESIGN.md allows blur only on the nav pill).
 - **Codex traces are readable.** `/bin/bash -lc '...'` is unwrapped and file paths are made
-  repo-relative at the source (`codexEvents`), so stored traces match the pullo engine's.
+  repo-relative at the source (`codexEvents`), so stored traces match the vouch engine's.
 - **Bug: a new chat didn't show in the sidebar until its first turn ended.** Root cause:
   `createSessionAction` redirected without `refresh()`, so the persistent `(app)` layout never
   re-rendered. Fixed.
@@ -108,7 +108,7 @@ What the demo needs before strangers touch it:
   the egg carton shows real eggs.
 - **Replay page** for stored runs (above).
 - **GitHub OAuth + quotas** (above).
-- **Issue to PR** via webhook and `.pullo.yml`.
+- **Issue to PR** via webhook and `.vouch.yml`.
 - **PR status sync.** After the PR opens, show merged / closed / checks state in the chat header
   from the app's webhook.
 - **Cost per turn.** Tokens are recorded; multiply by a price table per model and show it next to

@@ -1,4 +1,4 @@
-import type { LiveEntry, LiveMessage } from '@pullo/queue';
+import type { LiveEntry, LiveMessage } from '@vouch/queue';
 import type { LiveReader } from '../src/types.ts';
 
 const n = (id: string) => Number(id.split('-')[0]);

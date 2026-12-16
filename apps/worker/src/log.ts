@@ -1,5 +1,5 @@
-import type { AgentEvent } from '@pullo/agent';
-import type { LLMError } from '@pullo/llm';
+import type { AgentEvent } from '@vouch/agent';
+import type { LLMError } from '@vouch/llm';
 import type { RunOutcome } from './types.ts';
 
 export const shortId = (runId: string) => runId.slice(0, 8);

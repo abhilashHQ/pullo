@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# one-time setup of a fresh ubuntu 24.04 vm for pullo; safe to run again
+# one-time setup of a fresh ubuntu 24.04 vm for vouch; safe to run again
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -48,7 +48,7 @@ if ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
   swapon /swapfile
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
-echo 'vm.swappiness=10' > /etc/sysctl.d/99-pullo.conf
+echo 'vm.swappiness=10' > /etc/sysctl.d/99-vouch.conf
 sysctl -q --system
 
 echo "== unattended security upgrades"
@@ -58,10 +58,10 @@ APT::Periodic::Unattended-Upgrade "1";
 APT
 systemctl enable --now unattended-upgrades
 
-echo "== /opt/pullo"
-install -d -m 750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" /opt/pullo
+echo "== /opt/vouch"
+install -d -m 750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" /opt/vouch
 
 echo
 echo "done. log out and back in so '$DEPLOY_USER' can use docker without sudo."
-echo "put this in /opt/pullo/.env:"
+echo "put this in /opt/vouch/.env:"
 echo "DOCKER_GID=$(getent group docker | cut -d: -f3)"

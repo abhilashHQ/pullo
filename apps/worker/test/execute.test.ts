@@ -1,8 +1,8 @@
-import { DEFAULT_TENANT_ID, createSession, getRunGlobal, readJournal } from '@pullo/db';
-import * as runs from '@pullo/db';
-import { claimRun, expireLease, reset, sql, testDb, type TestDb } from '@pullo/db/testing';
-import { createMockProvider, LLMError, type LLMProvider, type LLMScope } from '@pullo/llm';
-import { memoryTelemetry } from '@pullo/telemetry/testing';
+import { DEFAULT_TENANT_ID, createSession, getRunGlobal, readJournal } from '@vouch/db';
+import * as runs from '@vouch/db';
+import { claimRun, expireLease, reset, sql, testDb, type TestDb } from '@vouch/db/testing';
+import { createMockProvider, LLMError, type LLMProvider, type LLMScope } from '@vouch/llm';
+import { memoryTelemetry } from '@vouch/telemetry/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeClaimed } from '../src/execute.ts';
 import { runNext } from './run-next.ts';
@@ -140,7 +140,7 @@ describe('executeClaimed', () => {
         leaseExpiresAt: null,
         finishedAt: null,
       });
-      expect(await telemetry.points('pullo.worker.evacuations')).toMatchObject([{ value: 1 }]);
+      expect(await telemetry.points('vouch.worker.evacuations')).toMatchObject([{ value: 1 }]);
       expect(await claimRun(db, run.id, 'other')).toEqual({ attempt: 2, lostAttempts: 1 });
     } finally {
       await telemetry.shutdown();

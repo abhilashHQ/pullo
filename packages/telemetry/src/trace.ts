@@ -12,7 +12,7 @@ import {
 
 export type Carrier = Record<string, string>;
 
-export const tracer = () => trace.getTracer('pullo');
+export const tracer = () => trace.getTracer('vouch');
 
 /** Runs fn inside a new active span, ending it and recording a throw as the span's error. */
 export function withSpan<T>(

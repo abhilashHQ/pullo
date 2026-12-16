@@ -5,7 +5,7 @@ WORKDIR /repo
 
 FROM base AS prune
 COPY . .
-RUN pnpm dlx turbo@2.11.8 prune @pullo/worker --docker
+RUN pnpm dlx turbo@2.11.8 prune @vouch/worker --docker
 
 FROM base AS deps
 COPY --from=prune /repo/out/json/ .
@@ -16,6 +16,7 @@ FROM node:22-bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends git ca-certificates tini \
   && rm -rf /var/lib/apt/lists/*
+# Pre-rename path on purpose: the baked sandbox-host AMIs mount the install volume here.
 ENV NODE_ENV=production \
   INSTALL_CACHE_DIR=/var/lib/pullo/installs
 WORKDIR /repo

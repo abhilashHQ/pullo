@@ -1,4 +1,4 @@
-import type { ExecResult } from '@pullo/sandbox';
+import type { ExecResult } from '@vouch/sandbox';
 import type { ToolArgs, ToolContext, ToolOutput } from '../types.ts';
 import { clip, fail, ok } from './util.ts';
 

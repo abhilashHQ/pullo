@@ -1,11 +1,11 @@
-# @pullo/llm
+# @vouch/llm
 
 One interface over several LLM providers, so the agent loop never knows which model it's
 talking to. Supports Anthropic natively, OpenAI-compatible APIs (OpenAI, Gemini, OpenRouter,
 anything with a `/chat/completions` endpoint), and a scripted mock for tests.
 
 ```ts
-import { createProvider, loadLLMConfig, textOf, toolCalls, withRetry } from '@pullo/llm';
+import { createProvider, loadLLMConfig, textOf, toolCalls, withRetry } from '@vouch/llm';
 
 const llm = withRetry(createProvider(loadLLMConfig()));
 
@@ -75,8 +75,8 @@ console.log(textOf(res.content), res.usage, res.stopReason);
 ## Testing
 
 ```bash
-pnpm --filter @pullo/llm test    # unit tests against fake clients
-pnpm --filter @pullo/llm smoke   # live tool-call round trip with the provider in .env
+pnpm --filter @vouch/llm test    # unit tests against fake clients
+pnpm --filter @vouch/llm smoke   # live tool-call round trip with the provider in .env
 ```
 
 The smoke test asks the model to add two numbers with a tool and prints each turn, the tool
