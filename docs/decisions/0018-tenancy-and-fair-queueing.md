@@ -1,6 +1,6 @@
 # 0018. Tenancy and fair queueing: Postgres as the run queue, start-time fair queueing over slot-seconds
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 
 ## Context
@@ -260,7 +260,39 @@ has one.
 
 ## Results
 
-Pending.
+Run on GitHub Actions (`ubuntu-latest`, 4 slots, mock model), 1000 s windows, seeds 1-3 per arm,
+2026-12-15, after the claim fixes merged (run 49604095825). The measured service time was 11.5 s
+median (11.5-11.9 across trials), shorter than the ≈14 s estimate above, so capacity was
+4 / 11.5 ≈ 0.35 turns/s. Bars are judged against the measured service time.
+
+| Arm, seed | B started / offered | B wait p50 | B wait p95 | B p95 / service | A thru/s | Utilization | Claim p50 / p99 |
+| --------- | ------------------- | ---------- | ---------- | --------------- | -------- | ----------- | --------------- |
+| SFQ 1     | 95 / 95             | 3.4 s      | 14.3 s     | 1.25×           | 0.252    | 0.99        | 7.5 / 15.0 ms   |
+| SFQ 2     | 101 / 103           | 6.0 s      | 20.8 s     | 1.80×           | 0.239    | 0.99        | 8.5 / 27.7 ms   |
+| SFQ 3     | 92 / 93             | 3.7 s      | 14.4 s     | 1.25×           | 0.246    | 0.98        | 8.1 / 21.1 ms   |
+| FIFO 1    | 39 / 95             | 262.6 s    | 428.0 s    | 37×             | 0.302    | 0.99        | 7.9 / 20.2 ms   |
+| FIFO 2    | 53 / 103            | 265.5 s    | 469.0 s    | 41×             | 0.289    | 0.99        | 8.3 / 21.2 ms   |
+| FIFO 3    | 40 / 93             | 289.3 s    | 500.3 s    | 42×             | 0.288    | 0.98        | 11.9 / 28.1 ms  |
+
+Waits count B runs that never started as censored at the window end, so FIFO's numbers are lower
+bounds: roughly half of B's runs never started under FIFO.
+
+1. **SFQ: B wait p95 ≤ one service time. Fail.** 1.25×, 1.80× and 1.25× across seeds. B's p50 is
+   3-6 s, so the typical B run waits for the next slot to free, as designed. The tail comes from
+   B's own bursts: B needs about 1.1 slots on average, and when two or three B runs arrive close
+   together under Poisson arrivals, the later ones queue behind each other, not behind A. The bar
+   ignored B's self-queueing; it is kept as registered and reported as missed.
+2. **FIFO: B wait p95 ≥ 10× service. Pass.** 37-42×, with about half of B's runs never starting.
+3. **SFQ: A throughput ≥ 95% of (capacity − B's demand). Pass.** B's offered rate was 0.099-0.110
+   turns/s, leaving 0.238-0.249 for A; A got 0.252, 0.239 and 0.246, 99-102% of that. Utilization
+   was 0.98-0.99 in every trial, so SFQ cost no throughput.
+
+SFQ cut B's p95 wait 23-35× against FIFO on the same schedules, and every B run that arrived more
+than a service time before the window end started. Claims stayed at 7.5-11.9 ms p50 and under
+30 ms p99 with the fencing and settle-through-claims design.
+
+The side tests (3:1 weights, caps, mixed service times) were not run on Actions; the caps and
+contention behaviour are covered by the real-Postgres contention suite (21 cases) in CI.
 
 ## Alternatives considered
 
