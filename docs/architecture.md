@@ -110,5 +110,5 @@ rebuilds its box. The Codex engine is not journaled and restarts its phase after
 installs are npm only. Only public repositories with the app installed can be published. The
 sandbox is Docker with no network, not a VM or gVisor. The web app has a single-user sign-in
 ([ADR 0011](decisions/0011-single-user-sign-in.md)) and the API takes per-tenant keys; there is no
-self-serve signup. The gateway's additive increase overshoots at small concurrency limits (ADR
-0019's results), and a proportional increase is the open follow-up.
+self-serve signup. The gateway's AIMD probe always overshoots by one call, so at very small
+concurrency limits (about 4 and under) its 429 rate sits close to ADR 0019's 5% bar.

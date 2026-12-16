@@ -124,7 +124,9 @@ arrived. `withRetry` is not applied on top of the gateway provider: retries live
     run queue (credits discarded by an unconditional clamp); the gateway does not repeat it.
   - Tenant weights come from the `tenants` table, cached 10 s.
 - **AIMD per lane.** `limit` starts at `min(4, ceiling)`. On a successful call while
-  `inflight >= limit - 1`: `limit += 1 / limit` (one step per window of calls). On 429/503:
+  `inflight >= limit - 1`: `limit += min(1 / limit, α)` with α = 0.05, so a window of calls
+  raises the limit by `min(1, α · limit)`: one call from a limit of 20 up, 5% of the limit below
+  it (changed from a flat `1 / limit` on 2026-12-16, see Results, experiment 3). On 429/503:
   `limit = max(1, limit * 0.8)`, at most once per `lastLatency` (a burst of errors from one window
   cuts once). β = 0.8, not halving: an AIMD lane that keeps probing past the true limit runs a
   sawtooth between β·L and L, so its mean is about (1 + β) / 2 of L. Halving holds ~75%; 0.8 holds
@@ -286,6 +288,27 @@ rate at a limit of 6 is the additive step: each probe asks for one call more tha
 is a 17% overshoot at 6 against 6% at 16, so a sawtooth with the same period spends a larger share
 of its calls over the line. A fractional increase (a step proportional to the limit) would bring
 the small-limit 429 rate down; it is left as a follow-up, not tuned to this run.
+
+**Rerun with a capped probe (2026-12-16, run 49764050349).** The probe is now `min(1, α · limit)`
+per window, α = 0.05 (see AIMD per lane above). The gate is `floor(limit)`, so every probe still
+overshoots by one call; what sets the 429 rate is how often a probe comes round. A flat step makes
+a sawtooth cycle `(1 - β) · L` windows, `(1 - β) · L²` calls, so the share of refused calls grows
+as `1 / L²`. A unit simulation of the old rule gives 10.0% at 6 and 1.9% at 16, matching the run
+above; the cap keeps a cycle at least `(1 - β) / α` = 4 windows at any limit and predicts 3.4% at 6. α was set from that arithmetic, not from the bench, and the whole registered experiment was
+rerun unchanged, seeds 1-3:
+
+| Window, true limit | Mean in flight (share of limit) | 429 rate       |
+| ------------------ | ------------------------------- | -------------- |
+| 60-120 s, 16       | 14.5-14.6 (90.7-91.3%)          | 1.2-1.4%, pass |
+| 180-240 s, 6       | 5.64-5.66 (94.1-94.3%)          | 3.4-3.5%, pass |
+| 300-360 s, 16      | 14.4-14.7 (89.9-91.7%)          | 1.4-1.5%       |
+
+The limit-6 window passes on every seed, with 429s down about 2.8x. Seed 3 misses the
+throughput bar at 300-360 s by 0.12 points (89.88%): the lane was back at 16 by 277 s, so this is
+the steady sawtooth, whose mean with β = 0.8 is about 90% by design and lands either side of the
+bar. Recovery is slower in exchange: 6 to 16 took about 36 s instead of about 20 s. The other
+experiments did not regress (noisy neighbour SFQ 0.35-0.58x, failover 99.5-100% of turns, replica
+shares within 0.09 points); 17 of 21 checks passed, against 15 before.
 
 **4. Replicas. Pass.** Shares moved at most 0.06 percentage points between 1 and 2 replicas
 (A 25%, B 25%, C 50% in both).
