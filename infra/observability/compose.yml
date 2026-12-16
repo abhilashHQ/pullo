@@ -1,7 +1,7 @@
 # Traces and metrics for local runs and load tests. Point the api and workers at the collector:
 #   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-# Grafana on http://localhost:3300 (anonymous admin, local only), the pullo dashboard is provisioned.
-name: pullo-observability
+# Grafana on http://localhost:3300 (anonymous admin, local only), the vouch dashboard is provisioned.
+name: vouch-observability
 
 services:
   collector:

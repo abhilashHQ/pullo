@@ -10,8 +10,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 RUN git config --system safe.directory '*' \
-  && git config --system user.name pullo \
-  && git config --system user.email pullo@localhost \
+  && git config --system user.name vouch \
+  && git config --system user.email vouch@localhost \
   && git config --system init.defaultBranch main \
   && corepack enable
 
@@ -33,12 +33,12 @@ RUN npm install -g --no-audit --no-fund @openai/codex@${CODEX_VERSION} \
   && codex --version >/dev/null \
   && npm cache clean --force
 
-COPY --chmod=755 pullo-init.sh /usr/local/bin/pullo-init
+COPY --chmod=755 vouch-init.sh /usr/local/bin/vouch-init
 ENV COREPACK_HOME=/tmp/corepack
 
 RUN mkdir /workspace && chown node:node /workspace
 WORKDIR /workspace
 USER node
 
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/pullo-init"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/vouch-init"]
 CMD ["sleep", "infinity"]

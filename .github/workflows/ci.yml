@@ -36,21 +36,21 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: docker build -t pullo-sandbox:dev infra/sandbox
-      - run: sh infra/sandbox/smoke.sh pullo-sandbox:dev
-      - run: pnpm --filter @pullo/sandbox test:integration
-      - run: pnpm --filter @pullo/agent test:integration
-      - run: pnpm --filter @pullo/worker test:integration
+      - run: docker build -t vouch-sandbox:dev infra/sandbox
+      - run: sh infra/sandbox/smoke.sh vouch-sandbox:dev
+      - run: pnpm --filter @vouch/sandbox test:integration
+      - run: pnpm --filter @vouch/agent test:integration
+      - run: pnpm --filter @vouch/worker test:integration
       - name: postgres for contention tests
         run: |
-          docker run -d --name bench-pg -p 5433:5432 -e POSTGRES_USER=pullo \
-            -e POSTGRES_PASSWORD=pullo -e POSTGRES_DB=pullo postgres:17-alpine
-          for i in $(seq 30); do docker exec bench-pg pg_isready -U pullo && break; sleep 1; done
-      - run: pnpm --filter @pullo/db test:integration
-      - run: pnpm --filter @pullo/gateway test:integration
+          docker run -d --name bench-pg -p 5433:5432 -e POSTGRES_USER=vouch \
+            -e POSTGRES_PASSWORD=vouch -e POSTGRES_DB=vouch postgres:17-alpine
+          for i in $(seq 30); do docker exec bench-pg pg_isready -U vouch && break; sleep 1; done
+      - run: pnpm --filter @vouch/db test:integration
+      - run: pnpm --filter @vouch/gateway test:integration
       - run: docker compose -f infra/compose.yml up -d --wait
       - run: docker compose -f infra/compose.yml exec -T redis redis-cli config get maxmemory-policy | grep -q noeviction
-      - run: pnpm --filter @pullo/queue test:integration
+      - run: pnpm --filter @vouch/queue test:integration
 
   images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -63,16 +63,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: pullo-web
+          - name: vouch-web
             context: .
             file: apps/web/Dockerfile
-          - name: pullo-api
+          - name: vouch-api
             context: .
             file: apps/api/Dockerfile
-          - name: pullo-worker
+          - name: vouch-worker
             context: .
             file: apps/worker/Dockerfile
-          - name: pullo-sandbox
+          - name: vouch-sandbox
             context: infra/sandbox
             file: infra/sandbox/Dockerfile
     steps:
