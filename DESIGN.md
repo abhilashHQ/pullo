@@ -137,4 +137,6 @@ dashes, no "it's not X, it's Y" contrasts. Status lines are one line.
 - `apps/web/lib/ui.ts` button, tool, field, menu and prompt class helpers.
 - `apps/web/components/mascot.tsx`, `status.tsx`, `logo.tsx`, `theme-toggle.tsx`.
 - `apps/web/components/landing/preview.tsx` the static app picture on the landing page.
-- `apps/site` still uses the retired Pixel Coop kit and has not been moved over.
+- `apps/site` the marketing page: off-white, ink and one indigo accent (`#4b4bf0`), Switzer with an
+  Instrument Serif italic accent, the hero pose on the hero stage and the five moods in a black
+  section. Styles live in `apps/site/app/globals.css`, mascot webps in `apps/site/assets/mascot/`.

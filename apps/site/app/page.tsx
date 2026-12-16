@@ -1,495 +1,562 @@
-import type { ReactNode } from 'react';
-import { FenceWalk } from '@/components/landing/fence-walk';
-import { MeadowBackdrop } from '@/components/landing/meadow-backdrop';
-import { Logo } from '@/components/logo';
-import { AnimatedChick } from '@/components/pixel/animated-chick';
-import { Prop } from '@/components/pixel/pixel';
-import { Scene } from '@/components/pixel/scene';
-import { ThemeToggle } from '@/components/theme-toggle';
+import {
+  ArrowUpRight,
+  Database,
+  FileDiff,
+  FlaskConical,
+  FolderGit2,
+  GitPullRequest,
+  ListOrdered,
+  type LucideIcon,
+  Play,
+  Route,
+  Server,
+  ShieldCheck,
+} from 'lucide-react';
+import Image, { type StaticImageData } from 'next/image';
+import { Fragment, type ReactNode } from 'react';
+import done from '@/assets/mascot/done.webp';
+import failed from '@/assets/mascot/failed.webp';
+import hero from '@/assets/mascot/hero.webp';
+import idleHead from '@/assets/mascot/idle-head.webp';
+import idle from '@/assets/mascot/idle.webp';
+import waiting from '@/assets/mascot/waiting.webp';
+import working from '@/assets/mascot/working.webp';
+import { Motion } from '@/components/motion';
+import { Nav } from '@/components/nav';
+import { ADR_0018, ADR_0019, ADRS, ARCHITECTURE, EVALS, LINKS, REPO } from '@/lib/links';
 
-const REPO = 'https://github.com/abhilashHQ/vouch';
-const BRANCH = `${REPO}/tree/phase-4/tenancy`;
-const ADR_0018 = `${REPO}/blob/phase-4/tenancy/docs/decisions/0018-tenancy-and-fair-queueing.md`;
+const CHIPS: [LucideIcon, string][] = [
+  [ShieldCheck, 'gVisor sandbox'],
+  [FlaskConical, 'your tests, clean rerun'],
+  [FileDiff, 'a diff you can read'],
+  [GitPullRequest, 'a real PR on GitHub'],
+];
 
-function Pill({
-  href,
-  kind = 'solid',
-  children,
-  className = '',
-}: {
-  href: string;
-  kind?: 'solid' | 'ghost' | 'mono';
-  children: ReactNode;
-  className?: string;
-}) {
-  const look = {
-    solid: 'bg-fg text-bg hover:opacity-90',
-    ghost: 'border border-line-strong hover:bg-surface-2',
-    mono: 'border border-line bg-surface-2 font-mono text-[13px] text-muted',
-  }[kind];
-  return (
-    <a
-      href={href}
-      className={`inline-flex items-center justify-center gap-2 rounded-full px-[18px] py-2.5 text-sm font-medium whitespace-nowrap transition ${look} ${className}`}
-    >
-      {children}
-    </a>
-  );
-}
+type Token = string | LucideIcon | { serif: string };
 
-function Split({ title, children }: { title: ReactNode; children: ReactNode }) {
-  return (
-    <div className="mb-11 grid grid-cols-1 items-end gap-4 md:grid-cols-2 md:gap-12">
-      <h2 className="text-[40px] leading-none font-medium tracking-[-0.05em] md:text-[60px]">
-        {title}
-      </h2>
-      <div className="text-[17px] leading-[1.75] text-muted">{children}</div>
-    </div>
-  );
-}
+const SENTENCE: Token[] = [
+  'You hand it a repo',
+  FolderGit2,
+  'and a task. It seals itself in a box',
+  ShieldCheck,
+  ', writes the diff',
+  FileDiff,
+  ', then reruns your own tests',
+  FlaskConical,
+  'on a clean copy with only that diff. Green? It opens the PR',
+  GitPullRequest,
+  '. Red? It tells you, and nothing ships.',
+  { serif: 'Receipts' },
+  'or it didn’t happen.',
+];
 
-function Code({ children }: { children: ReactNode }) {
-  return (
-    <code className="rounded-[7px] bg-surface-2 px-[6px] py-0.5 font-mono text-[0.88em] text-fg">
-      {children}
-    </code>
-  );
-}
+const STEPS: { icon: LucideIcon; title: string; body: string; ink?: boolean }[] = [
+  {
+    icon: FolderGit2,
+    title: 'Clone the repo',
+    body: 'Any repo the vouch GitHub App is installed on. Dependencies install, then the network is cut. It reads before it touches.',
+  },
+  {
+    icon: FileDiff,
+    title: 'Write the diff',
+    body: 'Small on purpose. Every line shows up in the changes panel before anything ships.',
+  },
+  {
+    icon: FlaskConical,
+    title: 'Rerun your tests',
+    body: 'Fresh box, your test command, only the diff applied. If it only passes on its own copy, it doesn’t count.',
+  },
+  {
+    icon: GitPullRequest,
+    title: 'Open the PR',
+    body: 'Hit Create PR and a GitHub App pushes the branch and opens it. Nothing publishes while tests fail. You still click merge.',
+    ink: true,
+  },
+];
 
-function Frame({
-  src,
-  alt,
-  size: [width, height],
-  eager,
-}: {
-  src: string;
+const MOODS: {
+  dot: string;
+  state: string;
+  img: StaticImageData;
   alt: string;
-  size: [number, number];
-  eager?: boolean;
+  title: string;
+  body: string;
+}[] = [
+  {
+    dot: 'idle',
+    state: 'idle',
+    img: idle,
+    alt: 'The builder cloud standing at ease, ready for a task',
+    title: 'Off the clock',
+    body: 'Tools down. Give it a task.',
+  },
+  {
+    dot: 'run',
+    state: 'working',
+    img: working,
+    alt: 'The builder cloud hard at work with its wrench',
+    title: 'On the job',
+    body: 'Reading, editing and running things inside the box.',
+  },
+  {
+    dot: 'wait',
+    state: 'needs you',
+    img: waiting,
+    alt: 'The builder cloud holding up a question mark sign',
+    title: 'Hand up',
+    body: 'In ask before acting, it stops before an edit or a command. Approve, allow for the turn, or deny.',
+  },
+  {
+    dot: 'ok',
+    state: 'verified',
+    img: done,
+    alt: 'The builder cloud cheering next to a green check',
+    title: 'Signed off',
+    body: 'Tests pass on a clean rerun. The PR is one click away.',
+  },
+  {
+    dot: 'bad',
+    state: 'failed',
+    img: failed,
+    alt: 'The builder cloud gray and rained on, next to a red cross',
+    title: 'Dented hat',
+    body: 'Tests still fail. It says so and shows you why.',
+  },
+];
+
+const STATS: {
+  look?: 'ink' | 'accent';
+  icon: LucideIcon;
+  adr: [string, string];
+  big: string;
+  unit: string;
+  title: string;
+  body: string;
+}[] = [
+  {
+    look: 'ink',
+    icon: ListOrdered,
+    adr: ['ADR 0018', ADR_0018],
+    big: '23-35',
+    unit: '×',
+    title: 'Lower p95 wait for a light tenant',
+    body: 'Start-time fair queueing against FIFO while a heavy tenant floods the fleet, at 0.98-0.99 utilization.',
+  },
+  {
+    icon: Route,
+    adr: ['ADR 0019', ADR_0019],
+    big: '100',
+    unit: '%',
+    title: 'Turns that survived an outage',
+    body: 'Gateway failover kept every turn alive through 120 s of 503s and 120 s fully down. Without the gateway, about 30% made it.',
+  },
+  {
+    icon: Server,
+    adr: ['ADR 0019', ADR_0019],
+    big: '0.06',
+    unit: 'pp',
+    title: 'Fair share drift across replicas',
+    body: 'Tenant shares of model calls moved at most 0.06 percentage points going from one gateway replica to two.',
+  },
+  {
+    look: 'accent',
+    icon: Database,
+    adr: ['ADR 0018', ADR_0018],
+    big: '<30',
+    unit: 'ms p99',
+    title: 'To claim a run from Postgres',
+    body: 'The fair queue lives in Postgres. Claims stayed under 30 ms p99 and cost no throughput.',
+  },
+];
+
+const FLOW: [LucideIcon, string][] = [
+  [FolderGit2, 'clone'],
+  [FileDiff, 'edit'],
+  [FlaskConical, 'verify'],
+  [GitPullRequest, 'pr'],
+];
+
+const PIPE: [LucideIcon, string, string][] = [
+  [ListOrdered, 'Run queue', 'fair share per tenant'],
+  [Database, 'Step journal', 'postgres, append only'],
+  [Server, 'Sandbox fleet', 'gVisor on spot'],
+  [Route, 'LLM gateway', 'failover and budgets'],
+];
+
+function Head({
+  eyebrow,
+  title,
+  soft,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  soft: string;
+  children?: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-[20px] border border-line-strong bg-surface shadow-card">
-      <div className="flex items-center gap-1.5 border-b border-line px-4 py-2.5">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className="size-2.5 rounded-full bg-surface-4" />
-        ))}
+    <div className="sec-head">
+      <div>
+        <span className="eyebrow">{eyebrow}</span>
+        <h2 className="h1">
+          {title}
+          <br />
+          <span className="soft">{soft}</span>
+        </h2>
       </div>
-      {/* eslint-disable-next-line @next/next/no-img-element -- animated GIF, served as is */}
-      <img
-        src={src}
-        alt={alt}
-        width={width}
-        height={height}
-        loading={eager ? 'eager' : 'lazy'}
-        className="block h-auto w-full"
-      />
+      {children}
     </div>
   );
 }
 
-const MODES: { id: string; label: string; detail: string; waits: string }[] = [
-  {
-    id: 'plan',
-    label: 'plan',
-    detail: 'read-only tools. it answers and plans, nothing in the repo changes.',
-    waits: 'never',
-  },
-  {
-    id: 'confirm',
-    label: 'ask before acting',
-    detail: 'every edit and every command stops on an approval card until you decide.',
-    waits: 'edits and commands',
-  },
-  {
-    id: 'edits',
-    label: 'accept edits',
-    detail: 'file edits go straight through, shell commands still wait for you.',
-    waits: 'commands',
-  },
-  {
-    id: 'auto',
-    label: 'auto',
-    detail: 'nothing waits. the sandbox is the only fence.',
-    waits: 'never',
-  },
-];
+type Unit =
+  | { kind: 'word'; text: string }
+  | { kind: 'serif'; text: string }
+  | { kind: 'icon'; Icon: LucideIcon };
 
-const SCHED: { title: string; body: ReactNode; files: string[] }[] = [
-  {
-    title: 'tenants and api keys',
-    body: (
-      <>
-        a tenant is an org with a weight and two optional quotas. every API call resolves{' '}
-        <Code>Authorization: Bearer</Code> to a tenant through a hashed key, and every query is
-        scoped to it. a foreign id is a 404. GitHub App installations are bound to tenants so one
-        tenant can&apos;t clone another&apos;s private repo.
-      </>
-    ),
-    files: ['packages/db/src/tenants.ts', 'apps/api/src/app.ts', 'apps/api/test/tenancy.test.ts'],
-  },
-  {
-    title: 'postgres is the run queue',
-    body: (
-      <>
-        runs moved off BullMQ. workers run a claim loop with N slots, woken by{' '}
-        <Code>LISTEN/NOTIFY</Code> on a direct connection with a 2 s poll as backup. a claim is one
-        transaction under an advisory lock, picking the run with <Code>FOR UPDATE SKIP LOCKED</Code>
-        . an expired lease is claimable, so a dead worker&apos;s run is taken over by the same
-        claim.
-      </>
-    ),
-    files: [
-      'packages/db/src/claim.ts',
-      'apps/worker/src/claim-loop.ts',
-      'apps/worker/src/listen.ts',
-    ],
-  },
-  {
-    title: 'start-time fair queueing',
-    body: (
-      <>
-        each tenant has a virtual time. the claim picks the lowest one, charges the estimated
-        service time over the tenant&apos;s weight, and corrects it when the attempt settles. a
-        floor that only moves forward stops idle tenants from banking time and bursting later.{' '}
-        <Code>SCHED_POLICY=fifo|sfq</Code> switches it on the same binary.
-      </>
-    ),
-    files: ['packages/db/src/claim.ts', 'packages/db/src/scheduling.ts'],
-  },
-  {
-    title: 'quotas',
-    body: (
-      <>
-        <Code>max_running</Code> is enforced at claim. <Code>max_queued</Code> is enforced at create
-        under a tenant row lock, so two racing creates can&apos;t both slip in. over the cap is a
-        429 with a <Code>Retry-After</Code> sized from the tenant&apos;s backlog.
-      </>
-    ),
-    files: [
-      'packages/db/src/scheduling.ts',
-      'apps/api/src/app.ts',
-      'packages/db/test/contention.int.test.ts',
-    ],
-  },
-  {
-    title: 'fleet sized per tenant cap',
-    body: (
-      <>
-        the autoscaler that sizes the spot fleet now counts demand per tenant, clipped to each
-        tenant&apos;s <Code>max_running</Code>, so a capped tenant&apos;s backlog can&apos;t buy
-        hosts it will never use. expired leases count as backlog, not as busy.
-      </>
-    ),
-    files: ['apps/fleet/src/demand.ts', 'apps/fleet/src/plan.ts'],
-  },
-  {
-    title: 'noisy-neighbour load harness',
-    body: (
-      <>
-        <Code>load.ts --tenants A:0.6@0-1000,B:0.1@60-1000 --policy sfq</Code> replays seeded
-        Poisson arrivals per tenant, each on its own key, and reports wait percentiles per tenant
-        and claim latency. the pass criteria are written down before the run.
-      </>
-    ),
-    files: ['apps/worker/scripts/load.ts', 'apps/worker/scripts/lib/stats.ts'],
-  },
-];
+const UNITS: Unit[] = SENTENCE.flatMap((t): Unit[] => {
+  if (typeof t === 'string') return t.split(/\s+/).map((text) => ({ kind: 'word', text }));
+  if ('serif' in t) return [{ kind: 'serif', text: t.serif }];
+  return [{ kind: 'icon', Icon: t }];
+});
+
+function Reveal() {
+  return (
+    <p data-reveal>
+      {UNITS.map((u, n) => {
+        const gap = n > 0 && !(u.kind === 'word' && /^[.,]/.test(u.text)) ? ' ' : '';
+        if (u.kind === 'icon') {
+          return (
+            <span key={n}>
+              {gap}
+              <span data-u className="ico" aria-hidden>
+                <u.Icon />
+              </span>
+            </span>
+          );
+        }
+        return (
+          <span key={n}>
+            {gap}
+            <span data-u className={u.kind === 'serif' ? 'w serif' : 'w'}>
+              {u.text}
+            </span>
+          </span>
+        );
+      })}
+    </p>
+  );
+}
 
 export default function Landing() {
   return (
-    <div className="overflow-x-hidden">
-      <nav className="sticky top-3.5 z-50 mx-auto mt-3.5 max-w-[1200px] px-4 md:px-8">
-        <div className="flex items-center justify-between rounded-full border border-line bg-[var(--nav-bg)] py-2.5 pr-2.5 pl-[18px] backdrop-blur-md">
-          <a href="#top" aria-label="vouch home">
-            <Logo />
-          </a>
-          <div className="flex items-center gap-6 text-sm text-muted">
-            <a href="#demo" className="hidden transition hover:text-fg md:inline">
-              demo
-            </a>
-            <a href="#modes" className="hidden transition hover:text-fg md:inline">
-              modes
-            </a>
-            <a href="#codex" className="hidden transition hover:text-fg md:inline">
-              codex
-            </a>
-            <a href="#scheduling" className="hidden transition hover:text-fg md:inline">
-              scheduling
-            </a>
-            <ThemeToggle />
-            <Pill href={REPO} className="px-4 py-2">
-              github
-            </Pill>
-          </div>
-        </div>
-      </nav>
+    <>
+      <Motion />
+      <Nav />
 
-      <header
-        id="top"
-        className="relative z-[2] mx-auto max-w-[1200px] px-6 pt-20 text-center md:px-8 md:pt-24"
-      >
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-line-strong py-[5px] pr-3.5 pl-3.5 text-[13px] text-muted">
-          open source on{' '}
-          <a href={REPO} className="font-mono text-xs text-fg underline underline-offset-2">
-            github
-          </a>
-        </div>
-        <h1 className="mt-7 mb-6 text-[52px] leading-[0.96] font-medium tracking-[-0.058em] md:text-[104px]">
-          point{' '}
-          <AnimatedChick
-            pose="idle"
-            title="vouch"
-            className="inline-block size-[0.82em] align-[-0.06em]"
-          />{' '}
-          at a repo.
-          <br />
-          get a PR back.
-        </h1>
-        <p className="mx-auto max-w-[640px] text-lg leading-[1.8] text-muted">
-          a coding agent that lives in the cloud. point it at a GitHub repo, ask for a fix or a
-          feature in chat, watch it work in its own sandbox, and get the result back as a pull
-          request.
-        </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-2.5">
-          <Pill href="#demo">watch it work</Pill>
-          <Pill href={REPO} kind="mono">
-            $ <b className="font-medium text-fg">git clone</b> abhilashHQ/vouch
-          </Pill>
-        </div>
-        <p className="mt-3.5 text-[13px] text-faint">
-          typescript monorepo. next.js, express, postgres, redis, docker.
-        </p>
-      </header>
-
-      <section id="demo" className="relative mt-6 scroll-mt-24">
-        <MeadowBackdrop className="absolute inset-0" />
-        <div className="relative z-[4] mx-auto w-[min(1120px,calc(100%-32px))] pt-[120px] pb-[160px] lg:pt-[180px]">
-          <Frame
-            src="/media/vouch-demo.gif"
-            alt="vouch working through a chat: picking a repo, streaming tool calls, opening a pull request"
-            size={[960, 543]}
-            eager
-          />
-        </div>
-      </section>
-
-      <main className="mx-auto max-w-[1200px] px-6 md:px-8">
-        <section id="how" className="scroll-mt-24 pt-24 md:pt-36">
-          <Split
-            title={
-              <>
-                every turn walks
-                <br />
-                the same fence.
-              </>
-            }
-          >
-            <p>
-              clone, seal the box, work, verify, ship. the chick only reaches the mailbox if the
-              repo&apos;s tests pass in a fresh sandbox with only its diff applied. scroll to walk
-              it.
+      <main id="top">
+        <section className="hero" aria-labelledby="hero-title">
+          <div className="wrap">
+            <a className="hero-tag" href={ADR_0019}>
+              <b>new</b>
+              <span>an LLM gateway with failover and budgets</span>
+            </a>
+            <h1 className="display" id="hero-title">
+              <span className="line">
+                Point it at a repo
+                <span className="head-tile">
+                  <Image src={idleHead} alt="" width={80} height={80} priority />
+                </span>
+              </span>
+              <span className="line soft">
+                get a PR it’ll <span className="serif">vouch</span> for
+              </span>
+            </h1>
+            <p className="lead">
+              vouch is a coding agent that works in a sealed gVisor sandbox, reruns your repo’s own
+              tests on a clean copy with only its diff applied, then opens the PR. If the tests
+              fail, it says so. No “should work now”.
             </p>
-          </Split>
-          <FenceWalk />
-        </section>
-
-        <section id="modes" className="scroll-mt-24 pt-24 md:pt-36">
-          <Split
-            title={
-              <>
-                you decide what
-                <br />
-                waits for you.
-              </>
-            }
-          >
-            <p>
-              four permission modes, picked per message. when a call needs approval the run parks as{' '}
-              <Code>waiting</Code>, the worker is freed, and an approval card shows the exact edit
-              or command. your decision puts the run back in the queue and any worker resumes it.
-            </p>
-          </Split>
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[1.4fr_1fr]">
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              {MODES.map((m) => (
-                <div key={m.id} className="rounded-3xl border border-line bg-surface p-[22px]">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xl font-medium tracking-[-0.03em]">{m.label}</h3>
-                    <span className="font-mono text-xs text-faint">{m.id}</span>
-                  </div>
-                  <p className="mt-2 text-[14.5px] leading-[1.6] text-muted">{m.detail}</p>
-                  <p className="mt-3 font-mono text-xs text-faint">waits on: {m.waits}</p>
-                </div>
+            <ul className="chips">
+              {CHIPS.map(([Icon, label]) => (
+                <li key={label} className="chip">
+                  <span className="tile">
+                    <Icon size={14} aria-hidden />
+                  </span>
+                  {label}
+                </li>
               ))}
-            </div>
-            <div className="grid content-center gap-4 rounded-[28px] border border-line bg-surface-2 p-[22px]">
-              <div className="flex items-center gap-3">
-                <AnimatedChick pose="wait" size={56} />
-                <div className="text-sm">
-                  <div className="flex items-center gap-2 font-medium">
-                    <span className="size-2 rounded-full bg-warn" /> needs you
-                  </div>
-                  <div className="font-mono text-xs text-muted">turn 3 · ask before acting</div>
-                </div>
-              </div>
-              <div className="rounded-2xl border border-line-strong bg-surface p-4">
-                <div className="font-mono text-xs text-faint">run_command</div>
-                <pre className="mt-2 overflow-x-auto rounded-xl bg-surface-2 p-3 font-mono text-[13px] leading-relaxed">
-                  npm test -- src/cache.test.js
-                </pre>
-                <div className="mt-3 flex gap-2">
-                  <span className="rounded-full bg-fg px-4 py-1.5 text-[13px] font-medium text-bg">
-                    approve
-                  </span>
-                  <span className="rounded-full border border-line-strong px-4 py-1.5 text-[13px] font-medium">
-                    deny
-                  </span>
-                </div>
-              </div>
-              <p className="font-mono text-xs text-faint">a sample card, drawn for this page.</p>
-            </div>
-          </div>
-        </section>
-
-        <section id="codex" className="scroll-mt-24 pt-24 md:pt-36">
-          <Split
-            title={
-              <>
-                codex as a
-                <br />
-                second runtime.
-              </>
-            }
-          >
-            <p>
-              pick ChatGPT and the turn runs <Code>codex exec --json</Code> headless inside the same
-              sandbox instead of vouch&apos;s own loop. its JSON events are translated into
-              vouch&apos;s agent events, so the work log looks the same. the host&apos;s Codex login
-              and the network go into the box for that phase only and are taken out when that phase
-              ends. Codex can&apos;t pause for approvals, so with it only plan and auto are offered.
-            </p>
-          </Split>
-          <Frame
-            src="/media/codex-run.gif"
-            alt="a vouch turn running on the Codex runtime"
-            size={[1479, 812]}
-          />
-        </section>
-
-        <section id="scheduling" className="scroll-mt-24 pt-24 md:pt-36">
-          <Split
-            title={
-              <>
-                many tenants,
-                <br />
-                one fleet.
-              </>
-            }
-          >
-            <p>
-              the newest work, on the{' '}
-              <a href={BRANCH} className="text-fg underline underline-offset-2">
-                phase-4/tenancy
-              </a>{' '}
-              branch: several tenants share one sandbox fleet, and one tenant&apos;s burst
-              can&apos;t starve the others. the design and the alternatives that lost are in{' '}
-              <a href={ADR_0018} className="text-fg underline underline-offset-2">
-                ADR 0018
+            </ul>
+            <div className="ctas">
+              <a className="btn ink lg" href={REPO}>
+                Read the code
+                <span className="knob">
+                  <ArrowUpRight size={14} aria-hidden />
+                </span>
               </a>
-              .
-            </p>
-          </Split>
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-            {SCHED.map((s) => (
-              <div
-                key={s.title}
-                className="flex flex-col gap-3 rounded-3xl border border-line bg-surface p-[22px]"
-              >
-                <h3 className="text-xl leading-[1.2] font-medium tracking-[-0.03em]">{s.title}</h3>
-                <p className="flex-1 text-[14.5px] leading-[1.65] text-muted">{s.body}</p>
-                <div className="grid gap-0.5 border-t border-line pt-3 font-mono text-[11.5px] text-faint">
-                  {s.files.map((f) => (
-                    <a
-                      key={f}
-                      href={`${REPO}/blob/phase-4/tenancy/${f}`}
-                      className="truncate transition hover:text-fg"
-                    >
-                      {f}
-                    </a>
-                  ))}
-                </div>
-              </div>
-            ))}
+              <a className="btn white lg" href="#how">
+                <span className="knob lead-knob">
+                  <Play size={14} aria-hidden />
+                </span>
+                See how it works
+              </a>
+            </div>
+            <p className="fine">The code is public on GitHub. Run it yourself.</p>
           </div>
-          <div className="mt-3.5 flex flex-wrap items-center gap-4 rounded-3xl border border-line bg-surface-2 p-[22px]">
-            <Prop name="carton" className="size-14" />
-            <p className="max-w-[820px] text-[14.5px] leading-[1.65] text-muted">
-              status: the code is in and tested, including contention tests on real Postgres in CI.
-              the noisy-neighbour experiment (FIFO against SFQ, three seeds each) hasn&apos;t run
-              yet, so there are no fairness numbers here. they go into ADR 0018 when it does.
+          <div className="hero-stage">
+            <div className="float-card a" aria-hidden>
+              <span className="tile sq md">
+                <FlaskConical size={16} />
+              </span>
+              <div>
+                <b>13 of 13 pass</b>
+                <span>rerun with only the diff</span>
+              </div>
+            </div>
+            <div className="float-card b" aria-hidden>
+              <span className="tile sq md ink">
+                <GitPullRequest size={16} />
+              </span>
+              <div>
+                <b>PR #42 opened</b>
+                <span>fix: limiter never resets</span>
+              </div>
+            </div>
+            <div className="float-card c" aria-hidden>
+              <span className="tile sq md gray">
+                <ShieldCheck size={16} />
+              </span>
+              <div>
+                <b>Sealed box</b>
+                <span>network cut after install</span>
+              </div>
+            </div>
+            <div className="float-card d" aria-hidden>
+              <span className="tile sq md gray">
+                <FileDiff size={16} />
+              </span>
+              <div>
+                <b>
+                  <span className="plus">+18</span> <span className="minus">−4</span>
+                </b>
+                <span>3 files, all readable</span>
+              </div>
+            </div>
+            <Image
+              className="hero-mascot"
+              src={hero}
+              alt="The vouch builder cloud in its hard hat, holding a wrench and a code bracket"
+              width={440}
+              height={440}
+              sizes="(max-width: 600px) 280px, (max-width: 860px) 340px, 440px"
+              priority
+            />
+            <span className="stage-note mono">
+              sample run<span className="hide-sm">, drawn for this page</span>
+            </span>
+          </div>
+        </section>
+
+        <section className="reveal sec" id="how" aria-label="How it works">
+          <div className="wrap">
+            <span className="eyebrow">How it works</span>
+            <Reveal />
+          </div>
+        </section>
+
+        <section className="sec flush" aria-labelledby="steps-title">
+          <div className="wrap">
+            <div className="sec-head">
+              <div>
+                <span className="eyebrow">One run</span>
+                <h2 className="h1" id="steps-title">
+                  Four steps.
+                  <br />
+                  <span className="soft">None of them skippable.</span>
+                </h2>
+              </div>
+              <p className="lead">
+                The agent works in one gVisor sandbox and the check runs in a fresh one. What comes
+                out is a diff and a test result.
+              </p>
+            </div>
+            <ol className="pipeline">
+              {STEPS.map(({ icon: Icon, title, body, ink }, n) => (
+                <li key={title} className="step-card rise">
+                  <div className="num">
+                    <span className={`tile sq lg${ink ? ' ink' : ''}`}>
+                      <Icon size={20} aria-hidden />
+                    </span>
+                    <span>0{n + 1}</span>
+                  </div>
+                  <h3 className="h3">{title}</h3>
+                  <p>{body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section className="sec flush" id="moods" aria-label="The mascot">
+          <div className="wrap">
+            <div className="moods-card rise on-dark">
+              <Head eyebrow="The mascot" title="One builder cloud." soft="Five moods.">
+                <p className="lead">
+                  Hard hat on, wrench in hand. It sits in the chat header and wears the current
+                  run’s mood, so you can tell what it’s doing at a glance.
+                </p>
+              </Head>
+              <ul className="moods">
+                {MOODS.map((m) => (
+                  <li key={m.state} className="mood">
+                    <div className="state">
+                      <i className={`st ${m.dot}`} aria-hidden />
+                      {m.state}
+                    </div>
+                    <div className="art">
+                      <Image src={m.img} alt={m.alt} width={200} height={200} sizes="200px" />
+                    </div>
+                    <h3 className="h3">{m.title}</h3>
+                    <p>{m.body}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="moods-bar rise">
+              <span>It never pretends a red run is green.</span>
+              <span className="flow">
+                {FLOW.map(([Icon, label], n) => (
+                  <Fragment key={label}>
+                    {n > 0 && <span aria-hidden>→</span>}
+                    <b>
+                      <Icon size={14} aria-hidden />
+                      {label}
+                    </b>
+                  </Fragment>
+                ))}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="sec flush" id="numbers" aria-label="Under the hood">
+          <div className="wrap">
+            <Head eyebrow="Under the hood" title="The boring parts," soft="measured.">
+              <a className="adr-link" href={ADRS}>
+                Read the decision records
+                <ArrowUpRight size={14} aria-hidden />
+              </a>
+            </Head>
+            <ul className="num-grid">
+              {STATS.map(({ look, icon: Icon, adr, big, unit, title, body }) => (
+                <li key={title} className={`stat rise${look ? ` ${look}` : ''}`}>
+                  <div className="stat-top">
+                    <span className="tile sq md">
+                      <Icon size={16} aria-hidden />
+                    </span>
+                    <a className="tag" href={adr[1]}>
+                      {adr[0]}
+                    </a>
+                  </div>
+                  <div className="big">
+                    {big}
+                    <small>{unit}</small>
+                  </div>
+                  <h3 className="h3">{title}</h3>
+                  <p>{body}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="fineprint">
+              Measured on GitHub Actions with a mock model and a fake upstream, three seeds per arm.
+              The bars that were missed are written up in the same ADRs.
             </p>
+            <div className="arch rise">
+              <h3 className="h2">
+                One run, end to end. <span className="soft">Just plumbing.</span>
+              </h3>
+              <ol className="pipe">
+                {PIPE.map(([Icon, name, detail], n) => (
+                  <li key={name}>
+                    {n > 0 && (
+                      <span className="to" aria-hidden>
+                        →
+                      </span>
+                    )}
+                    <div className="node">
+                      <span className="tile sq md ink">
+                        <Icon size={16} aria-hidden />
+                      </span>
+                      <div>
+                        <b>{name}</b>
+                        <span>{detail}</span>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
         </section>
       </main>
 
-      <section className="relative mt-32 h-[480px] md:h-[560px]">
-        <Scene light="sunrise" parallax className="absolute inset-0" />
-        <div className="absolute inset-0 z-[4] grid content-center justify-items-center gap-[18px] px-6 pb-[120px] text-center">
-          <h2 className="text-[48px] leading-[0.98] font-medium tracking-[-0.058em] text-white [text-shadow:0_2px_0_rgb(0_0_0/0.08)] md:text-[88px]">
-            read the code.
-          </h2>
-          <p className="text-lg font-medium text-[#0f2a63]">
-            every decision has an ADR with the alternatives that lost.
-          </p>
-          <div className="mt-1.5 flex flex-wrap justify-center gap-2.5">
-            <a
-              href={REPO}
-              className="rounded-full bg-[#141417] px-[18px] py-2.5 text-sm font-medium text-white transition hover:opacity-90"
-            >
-              open on github
-            </a>
-            <a
-              href={`${REPO}/tree/main/docs/decisions`}
-              className="rounded-full bg-white/90 px-[18px] py-2.5 text-sm font-medium text-[#141417] transition hover:bg-white"
-            >
-              decision records
+      <footer className="footer">
+        <div className="wrap">
+          <div className="foot-cta">
+            <div className="left">
+              <Image src={done} alt="" width={120} height={120} sizes="120px" />
+              <h2 className="h1">
+                Stop merging vibes.
+                <br />
+                <span className="soft">
+                  Merge <span className="serif">receipts.</span>
+                </span>
+              </h2>
+            </div>
+            <a className="btn white lg" href={REPO}>
+              Read the code
+              <span className="knob">
+                <ArrowUpRight size={14} aria-hidden />
+              </span>
             </a>
           </div>
-        </div>
-        {(['idle', 'done', 'work', 'eat'] as const).map((pose, i) => (
-          <div
-            key={pose}
-            className="bob absolute z-[4]"
-            style={{
-              bottom: 46 + (i % 2) * 10,
-              left: `${12 + i * 21}%`,
-              animationDelay: `${i * 0.3}s`,
-            }}
-          >
-            <AnimatedChick pose={pose} className="size-12 md:size-[72px]" />
+          <div className="foot-links">
+            <div className="about">
+              <h3>vouch</h3>
+              <p>
+                Built by a CS student who got tired of agents saying “all tests pass” when they very
+                much did not.
+              </p>
+            </div>
+            <nav aria-label="Product">
+              <h3>Product</h3>
+              {LINKS.map((l) => (
+                <a key={l.href} href={l.href}>
+                  {l.label}
+                </a>
+              ))}
+            </nav>
+            <nav aria-label="Nerd stuff">
+              <h3>Nerd stuff</h3>
+              <a href={ARCHITECTURE}>Architecture</a>
+              <a href={ADRS}>Decision records</a>
+              <a href={EVALS}>Evals</a>
+            </nav>
+            <nav aria-label="Elsewhere">
+              <h3>Elsewhere</h3>
+              <a href={REPO}>GitHub</a>
+              <a href={`${REPO}/issues`}>Issues</a>
+            </nav>
           </div>
-        ))}
-      </section>
-
-      <footer className="bg-foot">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-muted md:px-8">
-          <div className="flex items-center gap-4">
-            <Logo />
-            <span>a coding agent that hatches PRs.</span>
+          <div className="wordmark" aria-hidden>
+            vouch
           </div>
-          <div className="flex gap-5">
-            <a href={REPO} className="transition hover:text-fg">
-              github
-            </a>
-            <a href={`${REPO}/blob/main/docs/architecture.md`} className="transition hover:text-fg">
-              architecture
-            </a>
-            <a href={`${REPO}/tree/main/docs/decisions`} className="transition hover:text-fg">
-              decisions
-            </a>
+          <div className="foot-base">
+            <span>© 2026 vouch. The builder is knitted, the code is not.</span>
+            <span>Made in Hyderabad, mostly at 2am.</span>
           </div>
         </div>
       </footer>
-    </div>
+    </>
   );
 }
