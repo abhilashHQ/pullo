@@ -17,7 +17,7 @@ import { Mascot } from '@/components/mascot';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { button } from '@/lib/ui';
 
-const REPO = 'https://github.com/abhilash2429/pullo';
+const REPO = 'https://github.com/abhilashHQ/vouch';
 
 export const metadata: Metadata = {
   title: 'vouch · point it at a repo, get a PR back',
@@ -195,7 +195,7 @@ export default function Landing() {
         <div className="mt-7 flex flex-wrap justify-center gap-2">
           <Pill href="/chat">start a chat</Pill>
           <Pill href={REPO} kind="mono">
-            $ <b className="font-medium text-fg">git clone</b> abhilash2429/pullo
+            $ <b className="font-medium text-fg">git clone</b> abhilashHQ/vouch
           </Pill>
         </div>
         <p className="mt-3 text-[13px] text-faint">

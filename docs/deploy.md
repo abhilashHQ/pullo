@@ -97,7 +97,7 @@ Fetch vouch's deploy folder:
 
 ```bash
 sudo install -d -o ubuntu -g ubuntu /opt/vouch
-git clone --filter=blob:none --no-checkout https://github.com/abhilash2429/pullo.git /opt/vouch
+git clone --filter=blob:none --no-checkout https://github.com/abhilashHQ/vouch.git /opt/vouch
 cd /opt/vouch
 git sparse-checkout set --no-cone '/infra/deploy/'
 git checkout main
