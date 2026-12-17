@@ -277,3 +277,7 @@ what it costs: [docs/decisions](docs/decisions/README.md). 0015 to 0019 are the 
   observability share a single t4g.medium. Sandbox hosts are disposable; the control box is a
   single point of failure.
 - Incremental installs are npm only.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
