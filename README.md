@@ -4,7 +4,7 @@ vouch is a cloud coding agent. It works on your GitHub repo in a sealed gVisor s
 before it acts if you want it to, reruns the repo's own tests on a clean copy with only its diff
 applied, and opens the pull request only when you hit Create PR.
 
-**Live site:** [pullo-agent.vercel.app](https://pullo-agent.vercel.app) ·
+**Live site:** [vouch-coding-agent.vercel.app](https://vouch-coding-agent.vercel.app) ·
 **Decisions:** [docs/decisions](docs/decisions/README.md)
 
 ![vouch landing page: point it at a repo, get a PR it'll vouch for](docs/media/landing-hero.webp)
