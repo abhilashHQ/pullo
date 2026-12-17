@@ -1,6 +1,7 @@
 {
   "name": "vouch",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.14.0",
   "engines": {
